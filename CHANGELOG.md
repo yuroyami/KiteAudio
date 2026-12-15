@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js` and
+  `<artifact>-wasm-wasi` instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`. Gradle finds them
+  through the module metadata, so only a direct dependency on the old ID breaks.
+
 ## 0.4.0 - 2026-12-05
 
 KiteAudio 0.4.0 adds two experimental parts for sound that travels over a network in real
