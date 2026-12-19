@@ -31,6 +31,9 @@ apply:
 # No dependencies. The core module depends on kotlin-stdlib only.
 
 settings:
+  jvm:
+    # The bytecode target it had on JDK 21.
+    release: 21
   android:
     namespace: io.github.yuroyami.kiteaudio.core
     minSdk: 21

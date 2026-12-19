@@ -23,6 +23,9 @@ apply:
   - ../kmp.module-template.yaml
 
 settings:
+  jvm:
+    # The bytecode target it had on JDK 21.
+    release: 21
   kotlin:
     optIns: [ kotlin.experimental.ExperimentalNativeApi ]
   android:

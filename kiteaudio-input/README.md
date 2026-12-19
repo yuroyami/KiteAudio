@@ -160,7 +160,7 @@ The module never asks for a permission and never changes the audio setup of the 
 
 | Target | Backend | Integration requirements and current coverage |
 | --- | --- | --- |
-| JVM | `javax.sound.sampled.TargetDataLine` | JDK 21 toolchain. A Java Sound input line for 48 kHz mono signed 16-bit PCM. The line holds 80 ms. The repository has tests with a fake line, and tests with a real line that are skipped on a machine with none. |
+| JVM | `javax.sound.sampled.TargetDataLine` | Java 21 or later. A Java Sound input line for 48 kHz mono signed 16-bit PCM. The line holds 80 ms. The repository has tests with a fake line, and tests with a real line that are skipped on a machine with none. |
 | Android | `AudioRecord` | minSdk 23. The record holds at least 80 ms. The repository has host tests that drive the input with a fake record. They are not a device test. |
 | iOS arm64 | `AVAudioEngine` with a tap on the input node | `.github/scripts/apple_frameworks.py` links a dynamic framework named `KiteAudioInput`. An `AVAudioConverter` changes the hardware rate to 48 kHz mono. Each `start` builds a new engine. There are no iOS tests. |
 | iOS simulator arm64 | `AVAudioEngine` | The script links the same framework. The simulator does not show how a physical device behaves. |

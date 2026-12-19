@@ -2,7 +2,7 @@
 # Used by :kiteaudio-codec-io only. :kiteaudio-codec depends on kotlin-stdlib and :kiteaudio-core only.
 kotlinx-io = "0.9.3"
 # Used by :kiteaudio-midi-devices and :kiteaudio-midi-coremidi only. The :kiteaudio-midi core depends on kotlin-stdlib only.
-coroutines = "1.11.0"
+coroutines = "1.12.0-rc01"
 
 [libraries]
 kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinx-io" }

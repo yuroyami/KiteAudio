@@ -35,6 +35,8 @@ dependencies:
 
 settings:
   jvm:
+    # The bytecode target it had on JDK 21.
+    release: 21
     test:
       # The allocation guard allows 1 GiB of decoded PCM, and the fuzz suite drives malformed
       # headers up to it. The heap must be large enough that the guard rejects the input first.

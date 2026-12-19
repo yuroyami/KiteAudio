@@ -230,7 +230,7 @@ counter, the count is a measurement. Elsewhere the output estimates it.
 
 | Target | Backend | Integration requirements and current coverage |
 | --- | --- | --- |
-| JVM | `javax.sound.sampled.SourceDataLine` | JDK 21 toolchain; an installed Java Sound output provider supporting signed 16-bit PCM. The repository includes live audio tests. Linux and Windows use this JVM backend; there are no native Linux or Windows targets. |
+| JVM | `javax.sound.sampled.SourceDataLine` | Java 21 or later; an installed Java Sound output provider supporting signed 16-bit PCM. The repository includes live audio tests. Linux and Windows use this JVM backend; there are no native Linux or Windows targets. |
 | Android | Streaming `AudioTrack` | minSdk 23, compileSdk 37.2. Requests low-latency performance mode on API 26 and above; the system may choose a different performance path. The repository includes host tests that drive the output with a fake track; they are not a device test. |
 | iOS arm64 | AudioQueue | `.github/scripts/apple_frameworks.py` links a dynamic framework named `KiteAudioOutput`. The host app owns its audio session: its category, its activation and its background-audio policy. The output never changes them. An interruption that begins, a route change that removes the output device, or a loss or reset of the media services ends the stream with `DeviceLost`. No iOS test sources are included. The macOS tests cover the shared logic with a fake queue, not the iOS observers. |
 | iOS simulator arm64 and x64 | AudioQueue | The script links the same framework for both. Simulator support does not establish physical-device behavior. |

@@ -344,8 +344,8 @@ catch or declare them. Kotlin callers keep the ordinary exception rules of Kotli
 
 The project builds with the [Kotlin Toolchain](https://github.com/JetBrains/kotlin-toolchain):
 the `./kotlin` script in the repository root (`kotlin.bat` on Windows). `kiteaudio-midi` and
-`kiteaudio-midi-devices` use JDK 21. `kiteaudio-midi-coremidi` compiles with JDK 25. The script downloads
-both JDKs. Android builds also need an Android SDK with API level 37.2, and Apple
+`kiteaudio-midi-devices` build with JDK 25 and target Java 21. `kiteaudio-midi-coremidi` builds with JDK 25 too.
+The script downloads the JDK. Android builds also need an Android SDK with API level 37.2, and Apple
 compilation and tests need macOS and the applicable Xcode toolchain.
 
 ```sh

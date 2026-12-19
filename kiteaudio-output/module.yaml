@@ -20,6 +20,9 @@ dependencies:
   - //kiteaudio-core: exported
 
 settings:
+  jvm:
+    # The bytecode target it had on JDK 21.
+    release: 21
   android:
     namespace: io.github.yuroyami.kiteaudio.output
     minSdk: 23

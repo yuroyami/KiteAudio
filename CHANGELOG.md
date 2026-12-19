@@ -5,6 +5,7 @@
 - The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js` and
   `<artifact>-wasm-wasi` instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`. Gradle finds them
   through the module metadata, so only a direct dependency on the old ID breaks.
+- `kiteaudio-midi-devices` and `kiteaudio-midi-coremidi` depend on kotlinx.coroutines 1.12.0-rc01, up from 1.11.0.
 
 ## 0.4.0 - 2026-12-05
 
