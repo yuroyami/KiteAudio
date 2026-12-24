@@ -17,6 +17,8 @@
 - The MP3 encoder is about a fifth faster, with the same output.
 - The MP3 encoder keeps samples past full scale, as the Vorbis and Opus encoders do. Before, it clipped
   them.
+- The MP3 encoder at a constant bitrate divides each frame by what its channels need. Centered stereo
+  gains up to 12 dB at 320 kbit/s.
 - `DecodeOptions(tolerant = true)`: a seek passes over damage in the frames before its target.
 - `DecodeOptions(tolerant = true)`: a damaged AAC block that reads as spectral band replication or a
   coupling channel ends the stream like other damage. Before, it threw `UnsupportedFeatureException`.

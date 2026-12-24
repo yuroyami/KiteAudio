@@ -312,8 +312,8 @@ internal class Mp3Encoder(
         demand[gr][channel] = entropy(gr, channel)
     }
 
-    /** Each channel's demand on an ordinary granule, smoothed over the last few. */
-    private val usualDemand = DoubleArray(2)
+    /** The demand of an ordinary frame, smoothed over the last few. */
+    private var usualDemand = 0.0
 
     /** Each channel's allowed noise at the end of its last granule, per short band. */
     private val lastAllowed = Array(channels) { DoubleArray(13) { Double.MAX_VALUE / 4 } }
@@ -424,36 +424,95 @@ internal class Mp3Encoder(
         val frameBytes = frameBytes(index, padded)
         val slotBits = (frameBytes - 4 - sideInfoBytes) * 8
         val begin = output.beginFor(frameBytes)
-        var reservoir = begin * 8
+        val reservoir = begin * 8
         val reservoirMax = reservoirMaxBits(frameBytes)
-        val mean = slotBits / (2 * channels)
+        var left = shareFrame(slotBits, reservoir, reservoirMax).toDouble()
+        // What the granules leave of their shares goes into the reservoir, as far as it has room, and to the
+        // granules behind them only past that. The second half of a frame would always get more otherwise.
+        val room = maxOf(0.0, reservoirMax - (slotBits + reservoir - left))
+        var planned = shares.sumOf { it.sum() }
         for (gr in 0 until 2) {
             for (channel in 0 until channels) {
-                reservoir += mean
-                var target = mean
-                val carried = reservoir - mean
-                val wanted = demand[gr][channel]
-                val usual = usualDemand[channel].takeIf { it > 0 } ?: wanted
-                // Annex C: a granule that wants more than usual draws on the
-                // reservoir, up to most of what is in it, and a short block
-                // always does; while the reservoir is low, every granule
-                // leaves a little of its share in it for the next one that
-                // needs more; and whatever would overflow it is spent now.
-                val more = maxOf((wanted - usual) * DEMAND_SCALE, if (types[gr] == Mp3ForwardTransform.SHORT) mean.toDouble() else 0.0)
-                if (more > 0) target += minOf(more.toInt(), carried * 6 / 10)
-                val fill = reservoirMax * 8 / 10
-                if (carried < fill) target -= minOf(mean / SAVE_DIVISOR, fill - carried)
-                if (carried > fill) target += carried - fill
-                usualDemand[channel] = usual + (wanted - usual) * DEMAND_SMOOTHING
-                target = target.coerceIn(0, minOf(MAX_GRANULE_BITS, reservoir))
+                val share = if (planned > 0) shares[gr][channel] * maxOf(minOf(left, planned), left - room) / planned else 0.0
+                planned -= shares[gr][channel]
                 val code = coded[gr][channel]
                 quantisers[channel].prepare(spectrum[gr][channel], types[gr], allowed[gr][channel])
-                quantisers[channel].quantiseWithinBudget(target, code)
-                reservoir -= code.part2And3Bits
+                quantisers[channel].quantiseWithinBudget(share.toInt().coerceIn(0, MAX_GRANULE_BITS), code)
+                left -= code.part2And3Bits
             }
         }
         val scfsi = selectScalefactorsShared()
         return Mp3Frame(index, padded, frameBytes, begin, coded, scfsi, types)
+    }
+
+    /** The bits each granule of each channel should get of the frame, by [shareFrame]. */
+    private val shares = Array(2) { DoubleArray(channels) }
+
+    /** For [shareFrame]: `log2(energy / allowed) / 2` of each band, the bits a line there is worth. */
+    private val worth = Array(2) { Array(channels) { DoubleArray(39) } }
+
+    /**
+     * Decides how many bits the frame may use, returns that, and divides it into [shares].
+     *
+     * Annex C: a frame that wants more than usual draws on the reservoir, up
+     * to most of what is in it, and one with short blocks always does; while
+     * the reservoir is low, every frame leaves a little of its bits in it for
+     * the next one that needs more; and whatever would overflow it is spent
+     * now.
+     *
+     * The division aims at the same distance between noise and allowed noise
+     * in every granule and channel: it moves the allowed noise of all of them
+     * by one factor until the bits their bands then need add up to the frame's.
+     */
+    private fun shareFrame(slotBits: Int, reservoir: Int, reservoirMax: Int): Int {
+        var wanted = 0.0
+        for (gr in 0 until 2) wanted += demand[gr].sum()
+        val short = slotBits / 2 * types.count { it == Mp3ForwardTransform.SHORT }
+        val usual = if (usualDemand > 0) usualDemand else wanted
+        usualDemand = usual + (wanted - usual) * DEMAND_SMOOTHING
+        var bits = slotBits
+        val more = maxOf((wanted - usual) * DEMAND_SCALE, short.toDouble())
+        if (more > 0) bits += minOf(more.toInt(), reservoir * 6 / 10)
+        val fill = reservoirMax * 8 / 10
+        if (reservoir < fill) bits -= minOf(slotBits / SAVE_DIVISOR, fill - reservoir)
+        if (reservoir > fill) bits += reservoir - fill
+        bits = bits.coerceIn(0, slotBits + reservoir)
+
+        for (gr in 0 until 2) for (channel in 0 until channels) {
+            val bands = if (types[gr] == Mp3ForwardTransform.SHORT) 39 else 22
+            for (band in 0 until bands) {
+                val energy = energies[gr][channel][band]
+                val limit = allowed[gr][channel][band]
+                worth[gr][channel][band] = if (energy > 0 && limit > 0) 0.5 * ln(energy / limit) / LN2 else Double.NEGATIVE_INFINITY
+            }
+        }
+        var low = -LEVEL_RANGE
+        var high = LEVEL_RANGE
+        repeat(LEVEL_STEPS) {
+            val middle = (low + high) / 2
+            if (sharesAt(middle) > bits) high = middle else low = middle
+        }
+        sharesAt(low)
+        return bits
+    }
+
+    /** Fills [shares] with what each granule needs when a line gets [level] bits more than it is worth. Returns the sum. */
+    private fun sharesAt(level: Double): Double {
+        var total = 0.0
+        for (gr in 0 until 2) {
+            val short = types[gr] == Mp3ForwardTransform.SHORT
+            for (channel in 0 until channels) {
+                var sum = 0.0
+                for (band in 0 until if (short) 39 else 22) {
+                    val bits = worth[gr][channel][band] + level
+                    if (bits <= 0) continue
+                    sum += bits * if (short) shortBands[band / 3 + 1] - shortBands[band / 3] else longBands[band + 1] - longBands[band]
+                }
+                shares[gr][channel] = minOf(sum, MAX_GRANULE_BITS.toDouble())
+                total += shares[gr][channel]
+            }
+        }
+        return total
     }
 
     /** Codes the frame at the bitrate its granules need. */
@@ -895,6 +954,10 @@ internal class Mp3Encoder(
         /** The input's limit, 96 dB above full scale. The coarsest step still codes a spectrum this loud. */
         private const val LARGEST_SAMPLE = 65_536.0
         private const val DEMAND_SCALE = 2.0
+
+        /** How far, in bits a line, [shareFrame] looks for the level that fills a frame, and in how many halvings. */
+        private const val LEVEL_RANGE = 40.0
+        private const val LEVEL_STEPS = 24
         private const val DEMAND_SMOOTHING = 0.1
         private const val SAVE_DIVISOR = 16
 

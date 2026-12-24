@@ -373,9 +373,11 @@ Each granule of 576 samples goes through the stages Annex C of the standard desc
    A test runs it into the decoder's inverse for every block type and transition.
 5. Each frame chooses between left and right and sum and difference by an estimate of the
    bits each needs.
-6. At a constant bitrate, each granule's share of the frame and of the bit reservoir
-   follows its perceptual entropy: one that needs more than usual, or a short block, draws
-   on the reservoir, and the others leave a little in it. Annex C's two loops then
+6. At a constant bitrate, the perceptual entropy of a frame decides how much it takes from
+   the bit reservoir: one that needs more than usual, or has short blocks, draws on it, and
+   the others leave a little in it. The frame's bits are then divided so that the noise of
+   every granule and channel is at the same distance from what the model allows. The sum
+   channel of a centered signal gets nearly all of them. Annex C's two loops then
    quantize the granule within that budget: the inner loop finds the finest global step
    that fits, and the outer loop makes the step finer in every scalefactor band whose
    noise is above what the model allows. The allowed noise is first scaled to the level
@@ -403,10 +405,10 @@ The LAME rows are ffmpeg's `libmp3lame` encoder on the same signal, decoded the 
 
 | Encoder | Bitrate | Error | LAME at the same setting |
 |---|---|---|---|
-| CBR 96 kbit/s | 96 kbit/s | 0.564 | 0.537 |
-| CBR 128 kbit/s | 128 kbit/s | 0.445 | 0.464 |
-| CBR 192 kbit/s (default) | 193 kbit/s | 0.271 | 0.286 |
-| CBR 320 kbit/s | 321 kbit/s | 0.169 | 0.128 |
+| CBR 96 kbit/s | 96 kbit/s | 0.455 | 0.537 |
+| CBR 128 kbit/s | 128 kbit/s | 0.396 | 0.464 |
+| CBR 192 kbit/s (default) | 193 kbit/s | 0.258 | 0.286 |
+| CBR 320 kbit/s | 321 kbit/s | 0.154 | 0.128 |
 | VBR quality 0 | 247 kbit/s | 0.178 | |
 | VBR quality 1 | 222 kbit/s | 0.225 | |
 | VBR quality 2 | 199 kbit/s | 0.263 | |
@@ -423,7 +425,7 @@ at most 0.45 at 192 kbit/s and 0.60 at 128, and at the default variable quality 
 0.45 at no more than 224 kbit/s on average. The error must not rise from 96 to 128, 192
 and 320 kbit/s. Whole numbers of sine periods, including fewer samples than a frame and
 lengths that are not a multiple of 1152, decode to exactly their length in AudioKodec and
-ffmpeg, with no lag, and libmpg123 reports and decodes the exact length of music. A 1 kHz sine at -6 dBFS comes back at 70 dB signal to
+ffmpeg, with no lag, and libmpg123 reports and decodes the exact length of music. A 1 kHz sine at -6 dBFS comes back at 77 dB signal to
 noise at 192 kbit/s, where the test asks for 30, and silence stays below 1e-4. ffmpeg
 decodes every file without a message at its error level, and AudioKodec and libmpg123
 agree with it to within 1e-4 a sample, the bound `MpegOracleTest` uses for LAME's files.

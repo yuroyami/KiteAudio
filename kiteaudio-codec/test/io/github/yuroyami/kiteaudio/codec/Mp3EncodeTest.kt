@@ -60,6 +60,29 @@ class Mp3EncodeTest {
         }
     }
 
+    /** The sum channel of a centered signal needs all of a frame's bits, and the difference channel none. */
+    @Test
+    fun equalChannelsGetTheBitsOfBoth() {
+        val random = Random(1)
+        var slow = 0.0
+        val mono = FloatArray(44_100) {
+            slow = 0.8 * slow + 0.2 * (random.nextDouble() * 2 - 1)
+            (0.5 * slow + 0.2 * sin(it * 0.05) + 0.1 * sin(it * 0.31)).toFloat()
+        }
+        val both = FloatArray(mono.size * 2) { mono[it / 2] }
+        val single = AudioKodec.decode(AudioKodec.encode(mono, AudioFormat(44_100, 1), EncodeTarget.mp3(256_000))).samples
+        val stereo = AudioKodec.decode(AudioKodec.encode(both, AudioFormat(44_100, 2), EncodeTarget.mp3(320_000))).samples
+        val apart = snr(mono, single) - snr(both, stereo)
+        assertTrue(apart < 1, "equal channels are $apart dB worse")
+
+        // The error is as large in the first granules as in the second ones, wherever the frames start.
+        for (shift in 0 until 576 step 96) {
+            val error = DoubleArray(2)
+            for (i in both.indices) error[(i / 2 + shift) / 576 % 2] += (both[i] - stereo[i]).toDouble().let { it * it }
+            assertTrue(abs(10 * log10(error[0] / error[1])) < 0.5, "the halves of a frame differ: ${error.toList()}")
+        }
+    }
+
     @Test
     fun samplesPastFullScaleKeepTheirLevel() {
         for (target in listOf(EncodeTarget.mp3(192_000), EncodeTarget.mp3Vbr(0))) for (amplitude in listOf(2.0, 60_000.0)) {
