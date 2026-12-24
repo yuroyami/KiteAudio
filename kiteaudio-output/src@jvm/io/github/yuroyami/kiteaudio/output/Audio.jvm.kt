@@ -328,7 +328,7 @@ internal fun openJvmOutput(
         line.open(javaFormat, bufferFrames * candidate.channels * 2 * 4)
         return line
     }
-    var firstFailure: Exception? = null
+    var firstFailure: LineUnavailableException? = null
     val opened = openFirstFormat(format, formatPolicy, rates) { candidate ->
         try {
             candidate to openLine(candidate, chosen?.second)
@@ -336,16 +336,16 @@ internal fun openJvmOutput(
             if (firstFailure == null) firstFailure = problem
             null
         } catch (problem: IllegalArgumentException) {
-            // Java Sound throws this for a format that no line supports.
-            if (firstFailure == null) firstFailure = problem
+            // Java Sound throws this for a format that no line supports, also when there is no device at all.
+            if (firstFailure == null) {
+                firstFailure = LineUnavailableException("no audio output line plays $candidate").apply { initCause(problem) }
+            }
             null
         }
     }
     if (opened == null) {
         val problem = firstFailure!!
-        if (problem is LineUnavailableException) {
-            deliverAudioEvent(onEvent, AudioOutputEvent.Failed("no audio output is available", problem))
-        }
+        deliverAudioEvent(onEvent, AudioOutputEvent.Failed("no audio output is available", problem))
         throw problem
     }
     val reopen = {

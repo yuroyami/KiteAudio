@@ -342,6 +342,9 @@ internal class StopFade(sampleRate: Int, private val channels: Int) {
  * A [device] that the platform no longer knows fails the open in the same way as a rejected
  * format, with a reason that names the device. The output never falls back to the default device.
  *
+ * An open that fails after the checks of the arguments sends [AudioOutputEvent.Failed] and throws. On
+ * the JVM it throws `javax.sound.sampled.LineUnavailableException`, also on a machine with no sound device.
+ *
  * @param format the format that the render callback produces. With [AudioFormatPolicy.Nearest]
  *   the output can open another format. Read [AudioOutput.format] after the open.
  * @param bufferFrames how much sound to keep buffered. Smaller is tighter timing and more risk of a click.
@@ -349,7 +352,9 @@ internal class StopFade(sampleRate: Int, private val channels: Int) {
  * @param formatPolicy what to do when the platform rejects [format].
  * @param onEvent receives every [AudioOutputEvent] of the output.
  * @throws IllegalArgumentException for an invalid buffer size or a layout of more than two channels.
- * @throws UnsupportedOperationException on the web, in a host with no Web Audio such as Node.js,
+ *   In a browser, also for a rate or a [device] that the open refuses.
+ * @throws UnsupportedOperationException on Android, when no track opens. On Apple platforms, for a
+ *   [device] that is gone. On the web, in a host with no Web Audio such as Node.js,
  *   and for a [device] in a browser that cannot choose an output.
  */
 @Throws(Exception::class)

@@ -102,6 +102,21 @@ class JvmAudioOutputDeviceTest {
     }
 
     @Test
+    fun aMachineWithNoDeviceSendsFailedAndBlamesNoArgument() {
+        val refusal = IllegalArgumentException("No line matching interface SourceDataLine is supported.")
+        val sound = object : JvmSound {
+            override fun mixers(): List<JvmMixer> = emptyList()
+            override fun defaultLine(info: DataLine.Info): SourceDataLine = throw refusal
+        }
+        for (policy in AudioFormatPolicy.entries) {
+            val events = mutableListOf<AudioOutputEvent>()
+            val problem = assertFailsWith<LineUnavailableException> { openJvmOutput(stereo48, 4, null, policy, { events += it }, sound) }
+            assertTrue(problem.cause === refusal)
+            assertTrue(assertIs<AudioOutputEvent.Failed>(events.single()).cause === problem)
+        }
+    }
+
+    @Test
     fun javaSoundDoesNotSayTheHardwareFormat() {
         // The fake line runs at 96 kHz behind the scenes. Java Sound has no call that says so.
         val output = openJvmOutput(stereo48, 4, null, AudioFormatPolicy.Exact, {}, FakeSound(FakeMixer("Speakers", { _, _ -> true })))

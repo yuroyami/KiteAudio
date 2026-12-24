@@ -48,6 +48,8 @@
 - `kiteaudio-output` on Android: an `AudioTrack` that the system cannot create now sends `Failed` with its
   cause, and `AudioFormatPolicy.Nearest` goes on to the next format.
 - `kiteaudio-output` on Android: `latency` keeps its last value after `close()`. Before, it threw.
+- `kiteaudio-output` on the JVM: an open that finds no line for the format, also on a machine with no sound
+  device, sends `Failed` and throws `LineUnavailableException`. Before, it threw `IllegalArgumentException`.
 
 ## 0.4.0 - 2026-12-05
 
