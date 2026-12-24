@@ -348,7 +348,9 @@ silence.
 
 Samples above 1 or below -1 are coded as they are, and come back that way from a decoder that
 returns floats. A NaN is coded as silence, and samples are limited to 65536, which only an
-infinity or a stream that is not audio reaches.
+infinity or a stream that is not audio reaches. Broadband input thousands of times past full
+scale, such as 16-bit values passed without scaling, can need more bits than a low bitrate has
+even at the format's coarsest step. The encoder then leaves out the highest frequencies.
 
 ### How it works
 

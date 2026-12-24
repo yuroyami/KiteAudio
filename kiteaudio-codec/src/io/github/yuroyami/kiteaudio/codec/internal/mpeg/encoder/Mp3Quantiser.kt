@@ -233,6 +233,7 @@ internal class Mp3Quantiser(sampleRate: Int) {
 
         val granule = trial
         reset(granule)
+        dropWhatNeverFits(granule, maxBits)
         var bestScore = Double.MAX_VALUE
         var globalGain = innerLoop(granule, maxBits, startGain)
         for (iteration in 0 until MAX_OUTER_ITERATIONS) {
@@ -240,7 +241,7 @@ internal class Mp3Quantiser(sampleRate: Int) {
             quantise(granule)
             // Scalefactors can outgrow the budget on their own, and such a
             // pass is never one to keep. The first pass, with none, always
-            // fits: at the coarsest global step everything is zero.
+            // fits, because what does not at the coarsest step is left out.
             val fits = countBits(granule) + granule.part2Bits <= maxBits
             val over = measureNoise(granule)
             val score = overNoise()
@@ -256,6 +257,38 @@ internal class Mp3Quantiser(sampleRate: Int) {
         finish(out)
         for (band in 0 until bands) allowed[band] = original[band]
     }
+
+    /**
+     * Zeroes lines from the top until the rest fits [maxBits] at the coarsest
+     * global step. Input near full scale is all zero there and loses nothing;
+     * only broadband input tens of decibels past it does.
+     */
+    private fun dropWhatNeverFits(granule: Mp3CodedGranule, maxBits: Int) {
+        if (magnitude34.max() * STEP34[MAX_STEP + STEP_OFFSET] + ROUNDING < 1) return
+        granule.globalGain = 255
+        scalefactorBits(granule)
+        fun fits() = quantise(granule) && countBits(granule) + granule.part2Bits <= maxBits
+        if (!fits()) {
+            magnitude34.copyInto(whole)
+            var low = 0
+            var high = 576
+            while (high - low > 2) {
+                val middle = (low + high) / 4 * 2
+                keepLines(middle)
+                if (fits()) low = middle else high = middle
+            }
+            keepLines(low)
+        }
+        granule.globalGain = START_GAIN
+    }
+
+    private fun keepLines(count: Int) {
+        whole.copyInto(magnitude34, 0, 0, count)
+        magnitude34.fill(0.0, count, 576)
+        trialStep.fill(NO_STEP)
+    }
+
+    private val whole = DoubleArray(576)
 
     private val original = DoubleArray(39)
 
@@ -287,7 +320,11 @@ internal class Mp3Quantiser(sampleRate: Int) {
             granule.copyFrom(best)
             trialStep.fill(NO_STEP)
             granule.globalGain = innerLoop(granule, maxBits, granule.globalGain)
-            quantise(granule)
+            if (!quantise(granule) || countBits(granule) + granule.part2Bits > maxBits) {
+                // The scalefactors keep it above the budget even at the coarsest step.
+                quantiseWithinBudget(maxBits, out)
+                return
+            }
             best.copyFrom(granule)
         }
         out.copyFrom(best)

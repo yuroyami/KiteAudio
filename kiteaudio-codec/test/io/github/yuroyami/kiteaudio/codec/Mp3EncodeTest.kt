@@ -94,6 +94,22 @@ class Mp3EncodeTest {
         }
     }
 
+    /** No step is coarse enough to make this input small, so what does not fit has to be left out. */
+    @Test
+    fun theLoudestNoiseFitsTheSmallestFrames() {
+        val random = Random(2)
+        val signs = FloatArray(6_000) { if (random.nextBoolean()) 1f else -1f }
+        for (level in listOf(32_768f, 65_536f, Float.POSITIVE_INFINITY)) for (channels in 1..2) {
+            val input = FloatArray(signs.size) { signs[it] * level }
+            val targets = listOf(32, 48, 64, 96, 128).map { EncodeTarget.mp3(it * 1_000) } + EncodeTarget.mp3Vbr(0) + EncodeTarget.mp3Vbr(9)
+            for (rate in listOf(32_000, 48_000)) for (target in targets) {
+                val decoded = AudioKodec.decode(AudioKodec.encode(input, AudioFormat(rate, channels), target))
+                assertEquals(input.size / channels, decoded.frames, "$target, $channels ch, $level")
+                assertTrue(decoded.samples.all { it.isFinite() } && decoded.samples.any { abs(it) > 1_000 }, "$target, $channels ch, $level")
+            }
+        }
+    }
+
     @Test
     fun samplesThatAreNotNumbersLeaveAPlayableFile() {
         val input = tone(12_000, 2, 48_000)

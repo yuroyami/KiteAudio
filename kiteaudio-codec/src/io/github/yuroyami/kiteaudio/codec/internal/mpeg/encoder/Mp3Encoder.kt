@@ -951,7 +951,7 @@ internal class Mp3Encoder(
         private const val PSYCHO_CENTRE = BUFFER - 576 - 240
         private const val MAX_GRANULE_BITS = 4095
 
-        /** The input's limit, 96 dB above full scale. The coarsest step still codes a spectrum this loud. */
+        /** The input's limit, 96 dB above full scale. The coarsest step can still code the values of a spectrum this loud. */
         private const val LARGEST_SAMPLE = 65_536.0
         private const val DEMAND_SCALE = 2.0
 
