@@ -235,7 +235,8 @@ internal open class BlockStreamDecoder(
         }
         if (failure == null) return good
         corruptionReached = true
-        if (good == 0 && !decodedAny) throw locate(failure, read.at)
+        // Good blocks of the run-up are not played either, so they do not count as usable.
+        if (good.toLong() * framesPerBlock <= pendingSkip && !decodedAny) throw locate(failure, read.at)
         return good
     }
 

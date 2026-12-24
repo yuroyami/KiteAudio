@@ -137,6 +137,25 @@ class CafImaTest {
         }
     }
 
+    @Test
+    fun damageInTheFirstPacketToBePlayedThrows() {
+        // Packets 0 to 2 decode, but a decoder that goes straight to packet 3 has played none of them.
+        val bytes = file(1, 4, packets = 10)
+        bytes[68 + 3 * 34 + 1] = 89
+        val tolerant = DecodeOptions(tolerant = true)
+        for (target in longArrayOf(192, 193, 255)) {
+            AudioKodec.open(bytes, tolerant).use { decoder ->
+                decoder.seek(target)
+                assertFailsWith<CorruptStreamException>("frame $target") { decoder.nextFrame() }
+            }
+        }
+        // One frame of packet 2 is enough to end quietly instead.
+        AudioKodec.open(bytes, tolerant).use { decoder ->
+            decoder.seek(191)
+            assertEquals(1, rest(decoder).size)
+        }
+    }
+
     private fun rest(decoder: AudioDecoder): FloatArray {
         var all = FloatArray(0)
         while (true) all += (decoder.nextFrame() ?: return all).samples
