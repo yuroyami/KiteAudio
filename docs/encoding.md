@@ -113,8 +113,10 @@ See [WavPack](wavpack.md#encode).
 ```
 
 Vorbis is lossy. The decoded audio is close to the input, not equal to it, and
-nothing about it is bit-exact. `quality` runs from 0 to 10 on the same scale as
-oggenc's `-q`, fractions included, and defaults to 4. The encoder aims at a
+nothing about it is bit-exact. `quality` runs from 0 to 10, fractions included, and
+defaults to 4. oggenc's `-q` has the same range, but one number does not mean the same
+size in both. Up to 6, files here were about a quarter smaller in the mean of the 18 items
+the encoder was tuned with. The encoder aims at a
 quality rather than a bitrate, so the size follows the material: quiet or
 simple audio takes far less than the figures below, and silence takes almost
 nothing.
@@ -151,12 +153,14 @@ the steps a decoder undoes:
    frequency hides, from the block's spectrum, its tonality, and spreading on
    the Bark scale. Tonal low notes are held to a minimum signal-to-noise ratio,
    and short blocks borrow the frequency resolution of the last long block
-   below 1 kHz. The quality setting moves the noise relative to that threshold.
-4. The noise level becomes the floor, a line of up to 34 points on a
+   below 1 kHz. There, no block may allow more than twice the noise of the one
+   before it, so noise does not sound ahead of a soft note. The quality setting moves the noise relative to that threshold.
+4. The noise level becomes the floor, a line of up to 22 points on a
    logarithmic scale, and each coefficient divided by the floor is rounded to an
    integer. Stereo pairs are coupled as magnitude and angle, which loses nothing
-   on integers, and the integers are coded in partitions with codebooks the
-   encoder designs and ships in the setup header.
+   on integers, and the integers are coded in partitions with codebooks that
+   were counted on rendered instruments, drums, speech and mixes, and that
+   travel in the setup header.
 
 ### Measured quality
 
@@ -171,11 +175,11 @@ uses, and both sides are rounded to 16 bits.
 
 | Encoder | Bitrate | Error |
 |---|---|---|
-| AudioKodec, quality 1 | 83 kbit/s | 0.578 |
-| AudioKodec, quality 3 | 124 kbit/s | 0.440 |
-| AudioKodec, quality 4 (default) | 145 kbit/s | 0.379 |
-| AudioKodec, quality 5 | 171 kbit/s | 0.315 |
-| AudioKodec, quality 7 | 224 kbit/s | 0.218 |
+| AudioKodec, quality 1 | 48 kbit/s | 0.620 |
+| AudioKodec, quality 3 | 105 kbit/s | 0.437 |
+| AudioKodec, quality 4 (default) | 143 kbit/s | 0.355 |
+| AudioKodec, quality 5 | 176 kbit/s | 0.298 |
+| AudioKodec, quality 7 | 251 kbit/s | 0.217 |
 | libvorbis, quality 0 | 66 kbit/s | 0.575 |
 | libvorbis, quality 3 | 112 kbit/s | 0.461 |
 | libvorbis, quality 6 | 206 kbit/s | 0.197 |
@@ -188,8 +192,24 @@ bounds `VorbisEncodeOracleTest` holds the encoder to were fixed before it was
 written: at the default quality at most 160 kbit/s and an error of 0.50, and at
 quality 7, the highest it tests, at most 256 kbit/s and 0.35. The error has to
 fall and the bitrate rise at every step of quality. A 1 kHz sine at -6 dBFS
-comes back with a signal-to-noise ratio of 34.5 dB at the default quality,
+comes back with a signal-to-noise ratio of 43.3 dB at the default quality,
 where the test asks for 30.
+
+A dense signal like that one hides a lot. The suite also scores five seconds each of
+plucked, blown and bowed notes, drums and speech, all synthesized by the tests, and
+compares the size at the default quality with the libvorbis file of equal error. Every
+item has to stay under 1.2 times that size and the mean under 1.0, and quality 0 has to
+save at least a quarter of the default's size.
+
+| Item | Quality 0 | Quality 4 | Size against libvorbis at equal error |
+|---|---|---|---|
+| Plucked strings | 38 kbit/s | 78 kbit/s | 0.56 |
+| Flute-like tone | 30 kbit/s | 71 kbit/s | 0.72 |
+| Bowed string | 69 kbit/s | 107 kbit/s | 1.07 |
+| Drums | 52 kbit/s | 125 kbit/s | 0.78 |
+| Speech | 83 kbit/s | 124 kbit/s | 0.76 |
+
+This error is one measure, and the encoder was tuned with it. No listening test was made.
 
 ## Opus
 

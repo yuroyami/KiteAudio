@@ -79,6 +79,55 @@ class VorbisEncodeOracleTest {
         }
     }
 
+    /**
+     * Single instruments, drums and speech, against libvorbis at equal error.
+     *
+     * The bounds hold a file at the default quality to 1.2 times the size of
+     * the libvorbis file with the same error for every item, and to the same
+     * size in the mean. Before issue 235 the bowed item took 2.6 times.
+     */
+    @Test
+    fun instrumentsAndSpeechStayNearTheSizeOfLibvorbis() {
+        val tools = tools()
+        assumeTrue("ffmpeg has no libvorbis encoder", hasLibvorbis(tools))
+        val rate = VorbisTestItems.RATE
+        val format = AudioFormat(rate, 2)
+        var logSum = 0.0
+        for ((name, render) in VorbisTestItems.all) {
+            val pcm = render()
+            val reference = OpusCompare.Reference(sixteenBit(pcm), 2)
+            fun measure(file: ByteArray): Pair<Double, Double> {
+                val decoded = AudioKodec.decode(file)
+                assertEquals(pcm.size, decoded.samples.size, "$name: decoded length")
+                val kbps = file.size * 8.0 / (pcm.size / 2.0 / rate) / 1000.0
+                return kbps to OpusCompare.compare(reference, sixteenBit(decoded.samples), rate).error
+            }
+            val lowest = measure(AudioKodec.encode(pcm, format, EncodeTarget.vorbis(0f)))
+            val default = measure(AudioKodec.encode(pcm, format, EncodeTarget.vorbis(DEFAULT_QUALITY)))
+
+            val wav = temp("item_$name.wav")
+            wav.writeBytes(AudioKodec.encode(pcm, format, EncodeTarget.wav()))
+            val theirs = (0..10).map { quality ->
+                val ogg = temp("item_${name}_libvorbis_$quality.ogg")
+                run(
+                    listOf(tools.ffmpeg, "-v", "error", "-y", "-i", wav.path, "-c:a", "libvorbis", "-q:a", "$quality", ogg.path),
+                    "$name in libvorbis at quality $quality",
+                )
+                measure(ogg.readBytes())
+            }
+            val ratio = default.first / sizeAtError(theirs, default.second)
+            logSum += ln(ratio)
+            println(
+                "Vorbis %s: quality 0 %.0f kbit/s, error %.3f; quality 4 %.0f kbit/s, error %.3f, %.2f times libvorbis at that error"
+                    .format(name, lowest.first, lowest.second, default.first, default.second, ratio),
+            )
+            assertTrue(lowest.first <= 0.75 * default.first, "$name: quality 0 takes ${lowest.first} of ${default.first} kbit/s")
+            assertTrue(ratio <= 1.2, "$name takes $ratio times the size of libvorbis at equal error")
+        }
+        val mean = exp(logSum / VorbisTestItems.all.size)
+        assertTrue(mean <= 1.0, "the items take $mean times the size of libvorbis at equal error")
+    }
+
     @Test
     fun aSineComesBackCleanAtTheDefaultQuality() {
         val tools = tools()
@@ -306,6 +355,31 @@ class VorbisEncodeOracleTest {
             at += size
         }
         return at
+    }
+
+    private fun hasLibvorbis(tools: Tools): Boolean {
+        val process = ProcessBuilder(tools.ffmpeg, "-v", "quiet", "-encoders").redirectErrorStream(true).oracleStart()
+        val list = process.inputStream.bufferedReader().readText()
+        process.waitFor(60, TimeUnit.SECONDS)
+        return " libvorbis " in list
+    }
+
+    /**
+     * The size at which [points], pairs of size and error by rising size,
+     * reach [error]. The error does not fall at every step, so only the points
+     * that improve on all before them count, with the logarithm of the error
+     * taken as linear between them.
+     */
+    private fun sizeAtError(points: List<Pair<Double, Double>>, error: Double): Double {
+        val best = ArrayList<Pair<Double, Double>>()
+        for (point in points) if (best.isEmpty() || point.second < best.last().second) best.add(point)
+        if (error >= best.first().second) return best.first().first
+        for ((low, high) in best.zipWithNext()) {
+            if (error < high.second) continue
+            val t = ln(low.second / error) / ln(low.second / high.second)
+            return low.first + t * (high.first - low.first)
+        }
+        return best.last().first
     }
 
     private fun run(command: List<String>, what: String) {

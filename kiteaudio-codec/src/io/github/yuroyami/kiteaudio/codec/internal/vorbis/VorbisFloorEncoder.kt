@@ -214,24 +214,24 @@ internal class VorbisFloorEncoder(
     }
 
     companion object {
-        /** Each coded height step is two of the curve's 0.55 dB steps. */
-        const val MULTIPLIER = 2
+        /** Each coded height step is four of the curve's 0.55 dB steps. */
+        const val MULTIPLIER = 4
 
-        /** Heights a point can take with [MULTIPLIER] two. */
-        const val RANGE = 128
+        /** Heights a point can take with [MULTIPLIER] four. */
+        const val RANGE = 64
 
         /**
          * How sharply a point's height leans to the lowest wanted under it,
          * in the curve's 0.55 dB steps: an average of exponentials this many
          * steps wide.
          */
-        private const val SOFTNESS = 4.0
+        private const val SOFTNESS = 8.0
 
         /** Rounds of raising points over a tone before the fit gives up. */
         private const val RAISE_ROUNDS = 4
 
-        /** A point within this many steps of its prediction is left on the line. */
-        private const val TOLERANCE = 1
+        /** A point within this many coded steps of its prediction is left on the line. */
+        const val TOLERANCE = 2
 
         /**
          * Picks [count] bins evenly spaced in Bark between the ends, then

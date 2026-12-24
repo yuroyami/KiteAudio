@@ -7,10 +7,10 @@ import io.github.yuroyami.kiteaudio.codec.internal.bits.BitWriterLsb
  * a vector book the lattice the entries stand for.
  *
  * Every codebook a Vorbis stream uses travels in its setup header, so the
- * encoder is free to design its own. These are built from a model of how
- * likely each entry is: the lengths are a Huffman code for that model, and the
- * codewords follow from the lengths by the rule in section 3.2.1 of the
- * Vorbis I specification, which is what the decoder reproduces.
+ * encoder is free to design its own. The lengths are a Huffman code, either
+ * for a model of how likely each entry is or for the counts behind
+ * [VorbisEncodeTables]. The codewords follow from the lengths by the rule in
+ * section 3.2.1 of the Vorbis I specification, which the decoder reproduces.
  *
  * A vector book is a lattice, lookup type 1: [dimensions] axes that each take
  * the [values] integers `minimum, minimum + delta, ...`, every combination one
@@ -82,36 +82,31 @@ internal class VorbisEncodeBook private constructor(
         /** The longest codeword the encoder makes, well inside the format's 32. */
         private const val MAX_LENGTH = 24
 
+        /** A book of plain numbers, entry `i` as likely as `weights[i]`. */
+        fun scalar(weights: DoubleArray): VorbisEncodeBook = VorbisEncodeBook(1, huffmanLengths(weights), 0, 0, 0)
+
         /**
-         * A book of plain numbers, entry `i` as likely as `weights[i]`.
-         *
-         * [dimensions] matters only to a residue's classification book, which
-         * reads it as how many partitions one entry classifies.
+         * A book of plain numbers with the codeword [lengths] that
+         * [VorbisEncodeTables] writes out. A residue's classification book
+         * reads [dimensions] as how many partitions one entry classifies.
          */
-        fun scalar(weights: DoubleArray, dimensions: Int = 1): VorbisEncodeBook =
-            VorbisEncodeBook(dimensions, huffmanLengths(weights), 0, 0, 0)
+        fun scalar(lengths: String, dimensions: Int): VorbisEncodeBook =
+            VorbisEncodeBook(dimensions, parseLengths(lengths), 0, 0, 0)
 
         /**
          * A lattice of [dimensions] axes over `-reach..reach` in steps of
-         * [delta], where `reach` is `half * delta`, each axis value as likely
-         * as [weight] says and the axes independent.
+         * [delta], where `reach` is `half * delta`, with the codeword [lengths]
+         * that [VorbisEncodeTables] writes out.
          */
-        fun lattice(dimensions: Int, half: Int, delta: Int, weight: (Int) -> Double): VorbisEncodeBook {
+        fun lattice(dimensions: Int, half: Int, delta: Int, lengths: String): VorbisEncodeBook {
             val values = 2 * half + 1
             var entries = 1
             repeat(dimensions) { entries *= values }
-            val axis = DoubleArray(values) { weight(it - half) }
-            val weights = DoubleArray(entries) { entry ->
-                var product = 1.0
-                var rest = entry
-                repeat(dimensions) {
-                    product *= axis[rest % values]
-                    rest /= values
-                }
-                product
-            }
-            return VorbisEncodeBook(dimensions, huffmanLengths(weights), values, -half * delta, delta)
+            require(lengths.length == entries) { "a lattice of $entries entries has ${lengths.length} lengths" }
+            return VorbisEncodeBook(dimensions, parseLengths(lengths), values, -half * delta, delta)
         }
+
+        private fun parseLengths(text: String): IntArray = IntArray(text.length) { text[it].digitToInt(36) }
 
         /**
          * Codeword lengths for [weights], a Huffman code no longer than

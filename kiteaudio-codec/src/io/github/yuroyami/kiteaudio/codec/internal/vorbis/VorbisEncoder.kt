@@ -219,6 +219,25 @@ internal class VorbisEncoder(
                     }
                 }
             }
+            // The same at low frequencies in every block, where ears resolve
+            // time better than a long block does. Its noise would sound before
+            // a soft note that starts inside it.
+            if (havePrevious[c]) {
+                for (k in 0 until half) {
+                    if ((k + 0.5) * rate / n > RISE_LIMIT_HZ) break
+                    val before = when {
+                        long && previousWasLong[c] -> previous[k]
+                        long -> previous[k / ratio] / ratio
+                        previousWasLong[c] -> {
+                            var sum = 0f
+                            for (j in k * ratio until (k + 1) * ratio) sum += previous[j]
+                            sum
+                        }
+                        else -> previous[k]
+                    }
+                    threshold[k] = minOf(threshold[k], before * PRE_ECHO_RISE)
+                }
+            }
             threshold.copyInto(previous, 0, 0, half)
             previousWasLong[c] = long
             havePrevious[c] = true
@@ -289,6 +308,9 @@ internal class VorbisEncoder(
             half,
             { (it + 0.5) * binHz },
             minimumSnrDb = ::minimumSnrDb,
+            // The usual extra decibel per Bark spends most of the bits on the
+            // high partials of single instruments, for little less error.
+            toneOffsetPerBarkDb = 0.0,
         )
 
         // Turning the window's samples by half a bin before an ordinary FFT
@@ -530,10 +552,10 @@ internal class VorbisEncoder(
      * What the quality setting changes, interpolated between the whole
      * steps of three tables.
      *
-     * The tables were set by measuring the encoder on the music-like signal
-     * of the oracle suite, so that the bitrate climbs steadily with quality
-     * and the measured error falls with it, from about oggenc's quality 0
-     * at the bottom to well past its quality 8 at the top.
+     * The tables were set by measuring the encoder on 18 stereo items: single
+     * instruments that are plucked, struck, bowed and blown, drums, speech,
+     * and mixes of them. Up to quality 6, the mean size over the items is below
+     * oggenc's at the same number, and so is the measured error.
      */
     private class Tuning(quality: Float) {
         private val q = quality.toDouble()
@@ -543,8 +565,8 @@ internal class VorbisEncoder(
 
         /**
          * Extra noise allowed for every Bark above [TILT_FROM_BARK], in dB.
-         * The top octave costs the most bits, as the widest stretch of
-         * spectrum, and hides noise the best.
+         * High frequencies cost the most bits, as the widest stretch of
+         * spectrum, and hide noise the best.
          */
         val tiltDbPerBark: Double = interpolate(TILT)
 
@@ -559,13 +581,13 @@ internal class VorbisEncoder(
 
         companion object {
             /** Noise over the masked threshold by whole quality step, in dB. */
-            private val OFFSET = doubleArrayOf(4.0, 2.5, 1.0, -0.2, -1.5, -2.8, -4.0, -5.3, -6.8, -8.8, -12.0)
+            private val OFFSET = doubleArrayOf(-3.0, -5.0, -6.3, -7.4, -8.3, -9.1, -9.9, -10.8, -14.0, -19.0, -27.0)
 
             /** Extra noise per Bark above [TILT_FROM_BARK] by whole quality step, in dB. */
-            private val TILT = doubleArrayOf(2.5, 2.5, 2.0, 2.0, 2.0, 1.75, 1.5, 1.25, 1.0, 0.5, 0.0)
+            private val TILT = doubleArrayOf(0.8, 0.7, 0.58, 0.47, 0.37, 0.29, 0.21, 0.13, 0.0, 0.0, 0.0)
 
-            /** Where the tilt starts, about 7.7 kHz. */
-            const val TILT_FROM_BARK = 21.0
+            /** Where the tilt starts, about 630 Hz. */
+            const val TILT_FROM_BARK = 6.0
 
             /** Lowpass corner by whole quality step. At 10, nothing a supported rate carries is cut. */
             private val LOWPASS = doubleArrayOf(
@@ -597,7 +619,7 @@ internal class VorbisEncoder(
         private const val TRANSIENT_RATIO = 8.0
 
         /** How far rounding leans towards zero, in residue steps. */
-        private const val ROUNDING_BIAS = 0.2f
+        private const val ROUNDING_BIAS = 0.35f
 
         private const val READ_FRAMES = 1024
         private const val ONSET_RING = 512
@@ -622,8 +644,11 @@ internal class VorbisEncoder(
          */
         private const val SHORT_LOW_NOISE = 0.01f
 
-        /** How far a block holding an onset may raise the noise over the block before, as a power ratio. */
+        /** How far a block may raise the noise over the block before, as a power ratio. */
         private const val PRE_ECHO_RISE = 2f
+
+        /** Below this, [PRE_ECHO_RISE] holds in every block and not only at an onset. */
+        private const val RISE_LIMIT_HZ = 1_000.0
 
         /**
          * How far below a coefficient its floor may be drawn, in the floor's

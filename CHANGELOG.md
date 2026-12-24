@@ -226,6 +226,9 @@
 - A second of 128 kbit/s stereo Opus allocates about 75 KiB with `reuseBuffers`, down from 1.3 MiB.
 - The documentation promised samples and packets identical to libopus on every target. They are on the JVM,
   and it now says what JavaScript does.
+- Vorbis encodes single instruments, drums and speech much smaller. Twelve rendered items at the default quality
+  take 88 kbit/s in the mean, down from 134, with less than half the measured error, and quality 0 now takes
+  half of that. The files differ from those of earlier versions.
 
 ## 0.4.0 - 2026-12-05
 

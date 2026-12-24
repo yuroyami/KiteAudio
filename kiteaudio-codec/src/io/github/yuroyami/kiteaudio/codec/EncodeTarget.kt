@@ -30,7 +30,7 @@ public class EncodeTarget private constructor(
     /**
      * The quality setting of a lossy coding that takes one, or null.
      *
-     * For Vorbis this is on oggenc's scale, 0 to 10.
+     * For Vorbis this is 0 to 10.
      */
     public val quality: Float? = null,
     /**
@@ -309,7 +309,8 @@ public class EncodeTarget private constructor(
         }
 
         /**
-         * Ogg Vorbis at [quality], on oggenc's scale from 0 to 10.
+         * Ogg Vorbis at [quality], from 0 to 10. One number does not mean the
+         * same size as in oggenc, whose scale has the same range.
          *
          * Vorbis is lossy: what comes back is close to what went in, not the
          * same, and a higher quality buys closeness with size. The encoder
