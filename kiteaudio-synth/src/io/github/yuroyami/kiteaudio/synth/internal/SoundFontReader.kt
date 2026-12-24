@@ -397,7 +397,7 @@ private fun buildInstrumentZones(
     var globalModulators = emptyList<Modulator>()
 
     for (index in from until minOf(to, zones.size)) {
-        val set = generatorsOf(zones, generators, index)
+        val set = generatorsOf(zones, generators, index, Generator.SampleId)
         val sampleId = set[Generator.SampleId]
 
         if (sampleId == null) {
@@ -438,7 +438,7 @@ private fun buildPresetZones(
     var globalModulators = emptyList<Modulator>()
 
     for (index in from until minOf(to, zones.size)) {
-        val set = generatorsOf(zones, generators, index)
+        val set = generatorsOf(zones, generators, index, Generator.Instrument)
         val instrumentId = set[Generator.Instrument]
 
         if (instrumentId == null) {
@@ -463,11 +463,18 @@ private fun buildPresetZones(
     return built
 }
 
-/** The generators belonging to one zone: from its own index up to the next zone's. */
+/**
+ * The generators belonging to one zone: from its own index up to the next zone's.
+ *
+ * The order of the records counts, and one out of place is skipped (SoundFont 2.04, sections 7.5,
+ * 7.9 and 8.1.2). A key range is the first record, a velocity range has at most the key range
+ * before it, and nothing after [pointer], the record that names the sample or the instrument, counts.
+ */
 private fun generatorsOf(
     zones: List<RawZone>,
     generators: List<Pair<Int, Int>>,
     index: Int,
+    pointer: Generator,
 ): GeneratorSet {
     val start = zones[index].generatorIndex
     val end = if (index + 1 < zones.size) zones[index + 1].generatorIndex else generators.size
@@ -476,8 +483,11 @@ private fun generatorsOf(
     val values = LinkedHashMap<Int, Int>()
     for (i in start until minOf(end, generators.size)) {
         val (operator, amount) = generators[i]
+        if (operator == Generator.KeyRange.id && i != start) continue
+        if (operator == Generator.VelRange.id && i != start && !(i == start + 1 && Generator.KeyRange.id in values)) continue
         // A later generator of the same kind in one zone wins, which is what a map gives.
         values[operator] = amount
+        if (operator == pointer.id) break
     }
     return GeneratorSet(values)
 }

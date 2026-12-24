@@ -71,6 +71,8 @@
   0.4.0, and a hard-panned one plays as before.
 - Synth: the attack of the modulation envelope is convex, as SoundFont 2.04 says. Pitch and filter
   sweeps on the attack rise fast and then level off, and no longer rise in a straight line.
+- Synth: the font reader skips generators that SoundFont 2.04 says to ignore: any after the sample
+  or instrument record, a key range that is not first and a misplaced velocity range.
 
 ## 0.4.0 - 2026-12-05
 
