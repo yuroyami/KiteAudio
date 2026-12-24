@@ -9,6 +9,8 @@
   best codes. Tones gain 1 to 23 dB and noise about 1 dB. Encoding takes longer.
 - QuickTime IMA ADPCM (`ima4` in AIFF-C and CAF) decodes to ffmpeg's samples, with up to 19 dB less
   noise in quiet audio. A seek back decodes from the start, so with `allowSlowSeek = false` it throws.
+- Integer PCM decodes and encodes several times as fast on the JVM and 5 to 35 times as fast in
+  JavaScript.
 - An MP3 cut out of a longer one keeps its full length: the first frames, whose data stayed behind,
   are silent instead of missing. The same cut in MP4 or Matroska decodes instead of throwing.
 - MP3 seeks start as far back as the bit reservoir reaches, so they are exact at 8 kbit/s too. All

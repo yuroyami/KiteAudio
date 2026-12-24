@@ -75,6 +75,13 @@ internal class LinearPcmCodec(
 
     override val storedBitDepth: Int? = if (layout.isFloat) null else layout.bitDepth
 
+    /** The width of a sample that fills its bytes and needs no change of sign past 8 bits, or 0. */
+    private val plainWidth: Int = when {
+        layout.isFloat || layout.bitDepth != layout.storageBytes * 8 -> 0
+        layout.signed || layout.bitDepth == 8 -> layout.bitDepth
+        else -> 0
+    }
+
     override fun decode(
         src: ByteArray,
         srcOffset: Int,
@@ -102,10 +109,7 @@ internal class LinearPcmCodec(
             return blocks
         }
         val scale = (1.0 / integerScale(layout.bitDepth)).toFloat()
-        repeat(samples) {
-            out[output++] = readIntSample(src, input) * scale
-            input += step
-        }
+        readIntSamples(src, srcOffset, samples) { index, value -> out[outOffset + index] = value * scale }
         return blocks
     }
 
@@ -119,14 +123,7 @@ internal class LinearPcmCodec(
         if (layout.isFloat) {
             throw UnsupportedOperationException("float PCM has no exact integer form")
         }
-        val samples = blocks * channels
-        var input = srcOffset
-        var output = outOffset
-        val step = layout.bytesPerSample
-        repeat(samples) {
-            out[output++] = readIntSample(src, input)
-            input += step
-        }
+        readIntSamples(src, srcOffset, blocks * channels) { index, value -> out[outOffset + index] = value }
         return blocks
     }
 
@@ -157,15 +154,13 @@ internal class LinearPcmCodec(
         val scale = integerScale(layout.bitDepth)
         val min = integerMinimum(layout.bitDepth)
         val max = integerMaximum(layout.bitDepth)
-        repeat(samples) {
-            val noise = when (val d = dither) {
-                Dither.None -> 0.0
-                is Dither.Tpdf -> d.nextSample().toDouble()
+        when (val d = dither) {
+            Dither.None -> writeIntSamples(out, outOffset, samples) { index ->
+                quantise(src[srcOffset + index].toDouble() * scale, min, max)
             }
-            writeIntSample(
-                out, output, quantise(src[input++].toDouble() * scale + noise, min, max),
-            )
-            output += layout.bytesPerSample
+            is Dither.Tpdf -> writeIntSamples(out, outOffset, samples) { index ->
+                quantise(src[srcOffset + index].toDouble() * scale + d.nextSample().toDouble(), min, max)
+            }
         }
         return samples * layout.bytesPerSample
     }
@@ -180,56 +175,100 @@ internal class LinearPcmCodec(
     ): Int {
         require(!layout.isFloat) { "encodeInt is for integer layouts only" }
         val samples = frames * channels
-        var input = srcOffset
-        var output = outOffset
-        repeat(samples) {
-            writeIntSample(out, output, src[input++])
-            output += layout.bytesPerSample
-        }
+        writeIntSamples(out, outOffset, samples) { index -> src[srcOffset + index] }
         return samples * layout.bytesPerSample
     }
 
-    private fun readIntSample(src: ByteArray, at: Int): Int {
-        var raw = 0L
-        if (layout.littleEndian) {
-            for (index in layout.storageBytes - 1 downTo 0) {
-                raw = (raw shl 8) or (src[at + index].toLong() and 0xFF)
+    /**
+     * Reads [samples] integers from [src] at [srcOffset] and hands each to
+     * [store] with its index.
+     *
+     * The layout is looked at once for each call. Samples that fill 1 to 4
+     * bytes, which is what nearly every file holds, get a loop of their own.
+     * Only a layout with padding bits, or unsigned samples wider than a byte,
+     * takes the general path.
+     */
+    private inline fun readIntSamples(src: ByteArray, srcOffset: Int, samples: Int, store: (index: Int, value: Int) -> Unit) {
+        val littleEndian = layout.littleEndian
+        val step = layout.bytesPerSample
+        when (plainWidth) {
+            8 -> {
+                // Flipping the top bit of an unsigned byte subtracts the midpoint.
+                val flip = if (layout.signed) 0 else 0x80
+                for (i in 0 until samples) store(i, (src[srcOffset + i].toInt() xor flip).toByte().toInt())
             }
-        } else {
-            for (index in 0 until layout.storageBytes) {
-                raw = (raw shl 8) or (src[at + index].toLong() and 0xFF)
+            16 -> if (littleEndian) {
+                for (i in 0 until samples) store(i, readInt16(src, srcOffset + 2 * i, littleEndian = true))
+            } else {
+                for (i in 0 until samples) store(i, readInt16(src, srcOffset + 2 * i, littleEndian = false))
             }
+            24 -> if (littleEndian) {
+                for (i in 0 until samples) store(i, readInt24(src, srcOffset + 3 * i, littleEndian = true))
+            } else {
+                for (i in 0 until samples) store(i, readInt24(src, srcOffset + 3 * i, littleEndian = false))
+            }
+            32 -> if (littleEndian) {
+                for (i in 0 until samples) store(i, readInt32(src, srcOffset + 4 * i, littleEndian = true))
+            } else {
+                for (i in 0 until samples) store(i, readInt32(src, srcOffset + 4 * i, littleEndian = false))
+            }
+            else -> for (i in 0 until samples) store(i, readPaddedSample(src, srcOffset + step * i))
         }
-        val padding = layout.storageBytes * 8 - layout.bitDepth
-        val significant = if (layout.highAligned) raw ushr padding else raw
-        val mask = (1L shl layout.bitDepth) - 1
-        val bits = significant and mask
-        val midpoint = 1L shl (layout.bitDepth - 1)
-        val value = if (layout.signed) {
-            if (bits and midpoint != 0L) bits - (1L shl layout.bitDepth) else bits
-        } else {
-            bits - midpoint
-        }
-        return value.toInt()
     }
 
-    private fun writeIntSample(out: ByteArray, at: Int, value: Int) {
-        val mask = (1L shl layout.bitDepth) - 1
-        var raw = if (layout.signed) {
-            value.toLong() and mask
-        } else {
-            (value.toLong() + (1L shl (layout.bitDepth - 1))) and mask
+    /** Writes [samples] integers, each from [value] by its index, into [out] at [outOffset]. */
+    private inline fun writeIntSamples(out: ByteArray, outOffset: Int, samples: Int, value: (index: Int) -> Int) {
+        val littleEndian = layout.littleEndian
+        val step = layout.bytesPerSample
+        when (plainWidth) {
+            8 -> {
+                val flip = if (layout.signed) 0 else 0x80
+                for (i in 0 until samples) out[outOffset + i] = (value(i) xor flip).toByte()
+            }
+            16 -> if (littleEndian) {
+                for (i in 0 until samples) writeInt16(out, outOffset + 2 * i, value(i), littleEndian = true)
+            } else {
+                for (i in 0 until samples) writeInt16(out, outOffset + 2 * i, value(i), littleEndian = false)
+            }
+            24 -> if (littleEndian) {
+                for (i in 0 until samples) writeInt24(out, outOffset + 3 * i, value(i), littleEndian = true)
+            } else {
+                for (i in 0 until samples) writeInt24(out, outOffset + 3 * i, value(i), littleEndian = false)
+            }
+            32 -> if (littleEndian) {
+                for (i in 0 until samples) writeInt32(out, outOffset + 4 * i, value(i), littleEndian = true)
+            } else {
+                for (i in 0 until samples) writeInt32(out, outOffset + 4 * i, value(i), littleEndian = false)
+            }
+            else -> for (i in 0 until samples) writePaddedSample(out, outOffset + step * i, value(i))
         }
-        if (layout.highAligned) raw = raw shl (layout.storageBytes * 8 - layout.bitDepth)
+    }
+
+    private fun readPaddedSample(src: ByteArray, at: Int): Int {
+        var raw = 0
         if (layout.littleEndian) {
-            for (index in 0 until layout.storageBytes) {
-                out[at + index] = (raw ushr (8 * index)).toByte()
+            for (index in layout.storageBytes - 1 downTo 0) {
+                raw = (raw shl 8) or (src[at + index].toInt() and 0xFF)
             }
         } else {
             for (index in 0 until layout.storageBytes) {
-                out[at + index] =
-                    (raw ushr (8 * (layout.storageBytes - 1 - index))).toByte()
+                raw = (raw shl 8) or (src[at + index].toInt() and 0xFF)
             }
+        }
+        // The significant bits go to the top of the word, and come back down with their sign.
+        val unused = 32 - layout.bitDepth
+        val top = if (layout.highAligned) raw shl (32 - layout.storageBytes * 8) else raw shl unused
+        return (if (layout.signed) top else top xor Int.MIN_VALUE) shr unused
+    }
+
+    private fun writePaddedSample(out: ByteArray, at: Int, value: Int) {
+        val unused = 32 - layout.bitDepth
+        var raw = value shl unused
+        if (!layout.signed) raw = raw xor Int.MIN_VALUE
+        raw = if (layout.highAligned) raw ushr unused shl (layout.storageBytes * 8 - layout.bitDepth) else raw ushr unused
+        for (index in 0 until layout.storageBytes) {
+            val byte = if (layout.littleEndian) index else layout.storageBytes - 1 - index
+            out[at + index] = (raw ushr (8 * byte)).toByte()
         }
     }
 }
