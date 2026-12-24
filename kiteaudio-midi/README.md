@@ -140,9 +140,14 @@ timeline.durationMicros          // time of the last event
 `MidiTimeline` is useful for analysis and scheduling because it exposes absolute ticks.
 `KiteMidi.readTimeline(bytes)` combines reading and conversion.
 
-Format 2 tracks are independent sequences. The current `toTimeline()` merges them anyway;
-use a separate timeline for each track when working with format 2 files. Note pairing
-measures key-down time and does not apply sustain-pedal or other controller effects.
+Format 2 tracks are independent sequences, so `toTimeline()` and `KiteMidi.readTimeline(bytes)`
+throw `IllegalArgumentException` for a format 2 file. Choose one track and convert it alone:
+
+```kotlin
+val timeline = SmfFile(0, file.division, listOf(file.tracks[n])).toTimeline()
+```
+
+Note pairing measures key-down time and does not apply sustain-pedal or other controller effects.
 
 ### Create a file
 
