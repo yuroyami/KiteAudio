@@ -52,7 +52,7 @@ class AndroidAudioOutputDeviceTest {
             tried += format.sampleRate to format.channels
             routes += route
             if (!acceptsRoute(route)) throw AndroidOpenFailure("the route is gone", "the route is gone", tryOthers = false)
-            if (!accepts(format.sampleRate, format.channels)) throw AndroidOpenFailure("AudioTrack would not initialise", "AudioTrack would not initialise")
+            if (!accepts(format.sampleRate, format.channels)) throw AndroidOpenFailure("AudioTrack would not initialize", "AudioTrack would not initialize")
             return FakeTrack(hardware, blocks).also { made += it }
         }
     }
@@ -69,7 +69,7 @@ class AndroidAudioOutputDeviceTest {
         val factory = FakeFactory { rate, _ -> rate == 44_100 }
         val events = mutableListOf<AudioOutputEvent>()
         assertFailsWith<UnsupportedOperationException> { openAndroidOutput(stereo48, 4, null, AudioFormatPolicy.Exact, { events += it }, factory) }
-        assertEquals("AudioTrack would not initialise", assertIs<AudioOutputEvent.Failed>(events.single()).reason)
+        assertEquals("AudioTrack would not initialize", assertIs<AudioOutputEvent.Failed>(events.single()).reason)
         assertEquals(listOf(48_000 to 2), factory.tried)
 
         val started = AtomicReference<AudioOutputEvent.Started?>()
@@ -86,11 +86,31 @@ class AndroidAudioOutputDeviceTest {
     }
 
     @Test
+    fun aTrackThatTheBuilderCannotCreateSendsFailedAndNearestGoesOn() {
+        val refusal = UnsupportedOperationException("Cannot create AudioTrack")
+        val factory = AndroidTrackFactory { format, _, _ -> if (format.sampleRate == 48_000) throw refusal else FakeTrack() }
+        val events = mutableListOf<AudioOutputEvent>()
+        val problem = assertFailsWith<UnsupportedOperationException> {
+            openAndroidOutput(stereo48, 4, null, AudioFormatPolicy.Exact, { events += it }, factory)
+        }
+        assertSame(refusal, problem.cause)
+        val failed = assertIs<AudioOutputEvent.Failed>(events.single())
+        assertEquals("AudioTrack would not initialize", failed.reason)
+        assertSame(problem, failed.cause)
+
+        events.clear()
+        val output = openAndroidOutput(stereo48, 4, null, AudioFormatPolicy.Nearest, { events += it }, factory)
+        assertEquals(44_100, output.format.sampleRate)
+        assertTrue(events.isEmpty(), "$events")
+        output.close()
+    }
+
+    @Test
     fun nothingOpensUnderNearestAndTheOpenFailsAsExactDoes() {
         val factory = FakeFactory { _, _ -> false }
         val events = mutableListOf<AudioOutputEvent>()
         assertFailsWith<UnsupportedOperationException> { openAndroidOutput(stereo48, 4, null, AudioFormatPolicy.Nearest, { events += it }, factory) }
-        assertEquals("AudioTrack would not initialise", assertIs<AudioOutputEvent.Failed>(events.single()).reason)
+        assertEquals("AudioTrack would not initialize", assertIs<AudioOutputEvent.Failed>(events.single()).reason)
         assertEquals(DEFAULT_CANDIDATE_RATES.size * 2, factory.tried.size)
     }
 

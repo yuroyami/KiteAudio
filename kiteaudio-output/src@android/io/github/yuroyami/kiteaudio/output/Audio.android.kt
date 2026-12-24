@@ -64,12 +64,15 @@ internal class AndroidAudioOutput(
     // Both are guarded by the state lock. A worker reads the track, and it is replaced only between two streams.
     @Volatile private var track: AndroidPcmTrack = firstTrack
 
+    // A released AudioTrack throws when it is asked for its size, so the size is read once for each track and start.
+    @Volatile private var trackFrames: Int = firstTrack.bufferSizeInFrames
+
     /** True when the track stopped taking sound or did not start. The next start makes a new one. */
     private var trackIsDead = false
 
     // Capacity is an estimate of buffering, not current queued depth or acoustic latency.
     override val latency: Latency
-        get() = Latency(track.bufferSizeInFrames, LatencyQuality.Estimated)
+        get() = Latency(trackFrames, LatencyQuality.Estimated)
 
     override val deviceFormat: AudioFormat? get() = track.deviceFormat
 
@@ -107,6 +110,7 @@ internal class AndroidAudioOutput(
                     track = reopen()
                     trackIsDead = false
                 }
+                trackFrames = track.bufferSizeInFrames
                 track.play()
                 next.active = true
                 next.worker.start()
@@ -213,7 +217,7 @@ internal class AndroidAudioOutput(
      */
     private fun playOut(current: Generation, pcm: ShortArray) {
         pcm.fill(0)
-        var frames = track.bufferSizeInFrames
+        var frames = trackFrames
         while (frames > 0 && current.active) {
             write(current, pcm)
             frames -= bufferFrames
@@ -264,8 +268,8 @@ internal class AndroidAudioOutput(
  * A failed track build. [reason] goes into [AudioOutputEvent.Failed]. A failure with [tryOthers]
  * false is about the device, not the format, so [AudioFormatPolicy.Nearest] tries no other format.
  */
-internal class AndroidOpenFailure(val reason: String, message: String, val tryOthers: Boolean = true) :
-    UnsupportedOperationException(message)
+internal class AndroidOpenFailure(val reason: String, message: String, val tryOthers: Boolean = true, cause: Throwable? = null) :
+    UnsupportedOperationException(message, cause)
 
 /** Builds the platform track. Tests use a fake. */
 internal fun interface AndroidTrackFactory {
@@ -274,6 +278,7 @@ internal fun interface AndroidTrackFactory {
      * [route] is an object that [rememberAndroidDevices] stored.
      *
      * @throws AndroidOpenFailure when the platform rejects the format or the route
+     * @throws UnsupportedOperationException when `AudioTrack.Builder` cannot create the track
      */
     fun create(format: AudioFormat, bufferFrames: Int, route: Any?): AndroidPcmTrack
 }
@@ -352,15 +357,18 @@ internal fun openAndroidOutput(
         if (stop) return@openFirstFormat null
         try {
             candidate to factory.create(candidate, bufferFrames, chosen?.second)
-        } catch (problem: AndroidOpenFailure) {
-            if (firstFailure == null) firstFailure = problem
-            if (!problem.tryOthers) stop = true
+        } catch (problem: UnsupportedOperationException) {
+            // AudioTrack.Builder throws the plain exception when the system cannot make the track.
+            val failure = problem as? AndroidOpenFailure
+                ?: AndroidOpenFailure("AudioTrack would not initialize", "AudioTrack would not initialize: ${problem.message}", cause = problem)
+            if (firstFailure == null) firstFailure = failure
+            if (!failure.tryOthers) stop = true
             null
         }
     }
     if (opened == null) {
         val problem = firstFailure!!
-        deliverAudioEvent(onEvent, AudioOutputEvent.Failed(problem.reason))
+        deliverAudioEvent(onEvent, AudioOutputEvent.Failed(problem.reason, problem))
         throw problem
     }
     val reopen = { factory.create(opened.first, bufferFrames, chosen?.second) }
@@ -413,10 +421,6 @@ private object PlatformTrackFactory : AndroidTrackFactory {
             }
             .build()
 
-        if (track.state != AudioTrack.STATE_INITIALIZED) {
-            track.release()
-            throw AndroidOpenFailure("AudioTrack would not initialise", "AudioTrack would not initialise")
-        }
         if (route != null && !track.setPreferredDevice(route as AudioDeviceInfo)) {
             track.release()
             val reason = "AudioTrack would not play on the audio output device ${route.id} (${route.productName})"

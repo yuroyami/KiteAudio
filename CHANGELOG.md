@@ -45,6 +45,9 @@
   input waited up to 50 ms for its cleanup.
 - `kiteaudio-output` rounds to the nearest 16-bit sample on the JVM, Android and Apple. Decoded 16-bit audio
   now reaches the device bit for bit. Before, every sample was one step closer to zero, which distorted quiet sound.
+- `kiteaudio-output` on Android: an `AudioTrack` that the system cannot create now sends `Failed` with its
+  cause, and `AudioFormatPolicy.Nearest` goes on to the next format.
+- `kiteaudio-output` on Android: `latency` keeps its last value after `close()`. Before, it threw.
 
 ## 0.4.0 - 2026-12-05
 

@@ -26,7 +26,8 @@ class AndroidAudioOutputRegressionTest {
         @Volatile var underruns: (Int) -> Int = { 0 }
         val underrunReads = AtomicInteger()
 
-        override val bufferSizeInFrames: Int = 1024
+        // As AudioTrack.getBufferSizeInFrames answers after a release.
+        override val bufferSizeInFrames: Int get() { check(!released) { "Unable to retrieve AudioTrack pointer" }; return 1024 }
         override fun play() { check(!released && !playFailure) { "injected play failure" } }
         override fun pause() { onPause() }
         override fun flush() {}
@@ -143,6 +144,16 @@ class AndroidAudioOutputRegressionTest {
             assertTrue(deviceEvents(events).isEmpty(), "$events")
             assertTrue(synchronized(events) { events.any { it.first is AudioOutputEvent.Started } })
         } finally { output.close() }
+    }
+
+    @Test
+    fun theLatencyStaysReadableAfterAClose() {
+        val track = FakeTrack()
+        val output = track.open()
+        assertEquals(Latency(1024, LatencyQuality.Estimated), output.latency)
+        output.close()
+        assertTrue(track.released)
+        assertEquals(Latency(1024, LatencyQuality.Estimated), output.latency)
     }
 
     @Test
