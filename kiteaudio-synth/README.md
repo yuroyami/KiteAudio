@@ -321,7 +321,7 @@ a supported concurrent queue. Kotlin/Native's memory manager does not add synchr
 | Interpolation | `BandLimited` stops lowering its cutoff at a step of 4, so aliases return above it. `Voice.render` reads with cubic interpolation, and only `Synth.interpolation` selects `BandLimited`. |
 | Envelope timing | Envelopes and LFOs update every 16 output frames. Envelope times are capped near 100 seconds. |
 | MIDI scope | Channel voice messages only. Bank selection uses CC 0, and there is no portamento/legato mode, NRPN synthesis control, MPE manager or MIDI 2.0 interface. |
-| Resource bounds | Reading defaults to 64 MiB of cumulative retained sample payload, counting overlapping ranges separately and the low bytes of 24-bit samples. Preparation defaults to 4,194,304 examined zone pairs, 16,384 regions and 1,048,576 retained modulator entries. Explicit overloads allow larger trusted fonts; limits are checked before expansion. SF3 decoding still needs a separate host-owned bound. |
+| Resource bounds | Reading defaults to 64 MiB of cumulative retained sample payload, counting overlapping ranges separately and the low bytes of 24-bit samples. The zones of a font may hold 1,048,576 generators and as many modulators, where each zone counts those of its global zone again. Preparation defaults to 4,194,304 examined zone pairs, 16,384 regions and 1,048,576 retained modulator entries. Explicit overloads allow larger trusted fonts; limits are checked before expansion. SF3 decoding still needs a separate host-owned bound. |
 | Output and integration | No bundled sound bank, audio output backend, file I/O, Compose UI or timeline player. |
 | Verification | Tests use synthetic fonts. CI runs them on the JVM, on JS, wasmJs and wasmWasi in Node, and on `macosArm64`, `linuxX64` and `mingwX64` (see [Build and test](#build-and-test)). There is no differential suite against a reference synthesizer and no audio test on a physical device. |
 
@@ -370,7 +370,8 @@ and wasmWasi in Node, and on `macosArm64`, `linuxX64` and `mingwX64`. It also ru
 the Android build.
 
 Common tests construct SoundFont bytes deliberately, then check parsing, round trips, channels,
-voice selection, envelopes, filtering and effects. JVM tests also write a short demonstration WAV
+voice selection, envelopes, filtering and effects. `DamagedFontTest` breaks such fonts with a fixed
+seed, reads, writes and plays what still loads, and bounds the time of the worst cases. JVM tests also write a short demonstration WAV
 under the system temporary directory and measure a 96-voice render workload. The benchmark's
 machine-specific assertions are disabled when `CI` is set; its numbers are not a device guarantee.
 

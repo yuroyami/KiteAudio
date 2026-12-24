@@ -193,6 +193,9 @@ private fun readPdta(
     val instrumentModulators = readModulators(reader, chunks["imod"])
     validateHeaderIndexes(instrumentHeaders.map { it.second }, instrumentZones.size, "inst", need("inst").start)
     validateHeaderIndexes(presetHeaders.map { it.zoneIndex }, presetZones.size, "phdr", need("phdr").start)
+    validateBagOrder(instrumentZones, instrumentModulators.isNotEmpty(), "ibag", need("ibag").start)
+    validateBagOrder(presetZones, presetModulators.isNotEmpty(), "pbag", need("pbag").start)
+    val budget = ZoneBudget()
     val samples = readSampleHeaders(reader, need("shdr"), smpl, sm24, keepCompressed, maxSampleBytes)
 
     val instruments = instrumentHeaders.dropLast(1).mapIndexed { index, header ->
@@ -200,7 +203,7 @@ private fun readPdta(
         val to = instrumentHeaders[index + 1].second
         Instrument(
             name = header.first,
-            zones = buildInstrumentZones(instrumentZones, instrumentGenerators, instrumentModulators, from, to),
+            zones = buildInstrumentZones(instrumentZones, instrumentGenerators, instrumentModulators, from, to, budget),
         )
     }
 
@@ -211,7 +214,7 @@ private fun readPdta(
             name = header.name,
             program = header.program,
             bank = header.bank,
-            zones = buildPresetZones(presetZones, presetGenerators, presetModulators, from, to),
+            zones = buildPresetZones(presetZones, presetGenerators, presetModulators, from, to, budget),
         )
     }
 
@@ -226,6 +229,45 @@ private fun validateHeaderIndexes(indexes: List<Int>, bags: Int, table: String, 
             throw SoundFontFormatException("$table bag indexes must be ordered and within the bag table", offset)
         }
         previous = index
+    }
+}
+
+/**
+ * The record indexes of a bag table must not go back (SoundFont 2.04, sections 7.3 and 7.7). If they
+ * did, many zones of a small file could each cover the whole table. Without a modulator table, its
+ * indexes point at nothing and can be anything.
+ */
+private fun validateBagOrder(zones: List<RawZone>, hasModulators: Boolean, table: String, offset: Int) {
+    for (index in 1 until zones.size) {
+        val before = zones[index - 1]
+        val zone = zones[index]
+        if (zone.generatorIndex < before.generatorIndex || (hasModulators && zone.modulatorIndex < before.modulatorIndex)) {
+            throw SoundFontFormatException("$table record indexes must be ordered, and zone $index goes back", offset + index * 4)
+        }
+    }
+}
+
+/**
+ * How many generators and modulators the zones may hold together, once each has its global zone's.
+ * Each zone keeps a complete list of its own, so a large global zone counts again in every zone.
+ */
+private class ZoneBudget {
+    private var generators = MAX_ZONE_RECORDS
+    private var modulators = MAX_ZONE_RECORDS
+
+    fun takeGenerators(count: Int) {
+        generators -= count
+        if (generators < 0) throw SoundFontFormatException("the zones hold more than $MAX_ZONE_RECORDS generators with their global zones")
+    }
+
+    fun takeModulators(count: Int) {
+        modulators -= count
+        if (modulators < 0) throw SoundFontFormatException("the zones hold more than $MAX_ZONE_RECORDS modulators with their global zones")
+    }
+
+    private companion object {
+        /** 16 times the records that one table can index. */
+        const val MAX_ZONE_RECORDS = 1_048_576
     }
 }
 
@@ -409,6 +451,7 @@ private fun buildInstrumentZones(
     modulators: List<Modulator>,
     from: Int,
     to: Int,
+    budget: ZoneBudget,
 ): List<InstrumentZone> {
     val built = ArrayList<InstrumentZone>(to - from)
     var global = GeneratorSet()
@@ -425,10 +468,11 @@ private fun buildInstrumentZones(
             // the real one, which throws away the settings the global zone existed to supply.
             if (index == from) {
                 global = set
-                globalModulators = layered(emptyList(), modulatorsOf(zones, modulators, index))
+                globalModulators = layered(emptyList(), modulatorsOf(zones, modulators, index), budget)
             }
             continue
         }
+        budget.takeGenerators(set.size + global.size)
         val merged = set.over(global)
         built.add(
             InstrumentZone(
@@ -436,7 +480,7 @@ private fun buildInstrumentZones(
                 keys = merged.raw(Generator.KeyRange)?.let { Span.ofPacked(it) } ?: Span.Full,
                 velocities = merged.raw(Generator.VelRange)?.let { Span.ofPacked(it) } ?: Span.Full,
                 sampleId = sampleId,
-                modulators = layered(globalModulators, modulatorsOf(zones, modulators, index)),
+                modulators = layered(globalModulators, modulatorsOf(zones, modulators, index), budget),
             ),
         )
     }
@@ -450,6 +494,7 @@ private fun buildPresetZones(
     modulators: List<Modulator>,
     from: Int,
     to: Int,
+    budget: ZoneBudget,
 ): List<PresetZone> {
     val built = ArrayList<PresetZone>(to - from)
     var global = GeneratorSet()
@@ -463,10 +508,11 @@ private fun buildPresetZones(
             // As above: only the first zone of the run is the global one.
             if (index == from) {
                 global = set
-                globalModulators = layered(emptyList(), modulatorsOf(zones, modulators, index))
+                globalModulators = layered(emptyList(), modulatorsOf(zones, modulators, index), budget)
             }
             continue
         }
+        budget.takeGenerators(set.size + global.size)
         val merged = set.over(global)
         built.add(
             PresetZone(
@@ -474,7 +520,7 @@ private fun buildPresetZones(
                 keys = merged.raw(Generator.KeyRange)?.let { Span.ofPacked(it) } ?: Span.Full,
                 velocities = merged.raw(Generator.VelRange)?.let { Span.ofPacked(it) } ?: Span.Full,
                 instrumentId = instrumentId,
-                modulators = layered(globalModulators, modulatorsOf(zones, modulators, index)),
+                modulators = layered(globalModulators, modulatorsOf(zones, modulators, index), budget),
             ),
         )
     }
@@ -524,13 +570,19 @@ private fun modulatorsOf(zones: List<RawZone>, modulators: List<Modulator>, inde
  * result, so the list a zone keeps is complete on its own. A link past the end of [raw] becomes
  * [NO_LINK_TARGET], so it stays past the end of the result.
  */
-private fun layered(base: List<Modulator>, raw: List<Modulator>): List<Modulator> {
+private fun layered(base: List<Modulator>, raw: List<Modulator>, budget: ZoneBudget): List<Modulator> {
     if (raw.isEmpty()) return base
+    budget.takeModulators(base.size + raw.size)
     val merged = ArrayList(base)
+    // Where each modulator stands, by everything that sameAs compares. A search of the list instead
+    // would compare every modulator of a long list with every other one.
+    val places = HashMap<Long, Int>()
+    base.forEachIndexed { index, mod -> places[mod.identity] = index }
     val placedAt = IntArray(raw.size)
     raw.forEachIndexed { index, mod ->
-        val at = merged.indexOfFirst { it.sameAs(mod) }
-        placedAt[index] = if (at >= 0) at.also { merged[it] = mod } else merged.size.also { merged.add(mod) }
+        val at = places[mod.identity]
+        placedAt[index] = if (at != null) at.also { merged[it] = mod } else merged.size.also { merged.add(mod) }
+        places[mod.identity] = placedAt[index]
     }
     raw.forEachIndexed { index, mod ->
         // Only a modulator still in its slot: a later identical one may have taken the place.
@@ -543,3 +595,7 @@ private fun layered(base: List<Modulator>, raw: List<Modulator>): List<Modulator
     }
     return merged
 }
+
+/** The four 16-bit fields that [Modulator.sameAs] compares, as one number. */
+private val Modulator.identity: Long
+    get() = (source.toLong() shl 48) or (destinationId.toLong() shl 32) or (amountSource.toLong() shl 16) or transform.toLong()
