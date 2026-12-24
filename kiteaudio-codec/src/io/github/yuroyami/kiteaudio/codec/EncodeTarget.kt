@@ -115,8 +115,12 @@ public class EncodeTarget private constructor(
         }
 
         /**
-         * WAV holding Microsoft ADPCM, at the same size as IMA with a
-         * slightly better predictor.
+         * WAV holding Microsoft ADPCM, at the same size as IMA.
+         *
+         * Each channel of each block has the predictor that fits it best.
+         * A tone comes out closer to the source than in IMA, a low one by
+         * 20 dB and more, and noise about as close. It takes longer to
+         * encode.
          */
         @JvmStatic
         @Throws(IllegalArgumentException::class)
