@@ -95,6 +95,8 @@
   compare by content, so two reads of one file are equal.
 - `AudioKodec.writeTags` for a byte array takes `decodeOptions`, so its allocation limit can be
   lowered. The old signature stays for compiled code.
+- Ogg Vorbis files whose comment header has padding behind its framing bit, which mutagen writes,
+  open and can be tagged.
 
 ## 0.4.0 - 2026-12-05
 

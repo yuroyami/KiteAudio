@@ -838,11 +838,14 @@ internal object OggAnalyser {
         val from = 7
         if (bytes.size <= from) return null
         if ((bytes[0].toInt() and 0xFF) != 0x03 || !matches(bytes, 1, "vorbis")) return null
-        if (bytes.last().toInt() and 0x01 == 0) return null
+        // The framing bit follows the last comment. Taggers leave padding
+        // behind it, which the specification does not look at.
+        val end = VorbisComment.contentEnd(bytes, from, bytes.size) ?: return null
+        if (end == bytes.size || bytes[end].toInt() and 0x01 == 0) return null
         return VorbisComment.parse(
             bytes,
             from,
-            bytes.size - 1,
+            end,
             offset,
             bytes.size.toLong(),
             options,

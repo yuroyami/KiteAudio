@@ -222,14 +222,15 @@ internal object OggTagWriter {
         return when (codec) {
             AudioCodec.VORBIS -> {
                 // A Vorbis comment header is a type byte, the signature, the
-                // comment structure, and a framing bit that must be set.
+                // comment structure, a framing bit that must be set, and
+                // whatever padding the file already had behind it.
                 val payloadSize = checkedCombinedSize(body.size, suffix.size, "Vorbis comment data")
                 val out = ByteArray(checkedArraySize(payloadSize, 8, "Vorbis comment packet"))
                 out[0] = 0x03
                 "vorbis".forEachIndexed { i, c -> out[1 + i] = c.code.toByte() }
                 body.copyInto(out, 7)
-                suffix.copyInto(out, 7 + body.size)
-                out[out.size - 1] = 1
+                out[7 + body.size] = 1
+                suffix.copyInto(out, 8 + body.size)
                 out
             }
             AudioCodec.OPUS -> {
@@ -310,8 +311,8 @@ internal object OggTagWriter {
         val to: Int
         when (codec) {
             AudioCodec.VORBIS -> {
-                from = 7
-                to = packet.size - 1
+                val end = VorbisComment.contentEnd(packet, 7, packet.size) ?: return ByteArray(0)
+                return if (end < packet.size) packet.copyOfRange(end + 1, packet.size) else ByteArray(0)
             }
             AudioCodec.OPUS -> {
                 from = 8
