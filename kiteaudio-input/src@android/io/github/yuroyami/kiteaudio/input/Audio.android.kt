@@ -143,8 +143,9 @@ internal class AndroidAudioInput(
             while (current.active) {
                 val dropped = overruns.droppedBeforeRead()
                 if (dropped > 0) deliverInputEvent(onEvent, AudioInputEvent.Overrun(dropped))
+                overruns.readStarts()
                 val count = record.read(samples, 0, samples.size)
-                overruns.readReturned()
+                overruns.readReturned(if (count > 0) count else 0)
                 // A stop by the app ends the read early. That is not a loss.
                 if (!current.active) break
                 if (count < 0 || count > samples.size) {

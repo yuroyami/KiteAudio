@@ -194,9 +194,10 @@ microphone hears sound.
   - iOS: an audio session interruption that begins, for example a phone call. A change of the
     hardware configuration, for example a new sample rate after a route change. A loss or a reset
     of the system media services.
-- `Overrun` reports samples that the platform dropped because the callback kept its thread too long.
-  The JVM and Android send it. The platforms do not count the lost samples, so the input works them
-  out from the time that the callback took. iOS does not send it.
+- `Overrun` reports samples that the platform dropped because the callback was too slow: once for
+  longer than the buffer lasts, or a little in every call. The JVM and Android send it before the next
+  read. The platforms do not count the lost samples, so the input estimates them from the time that
+  passed and the samples that it read. The estimate is usually a little too low. iOS does not send it.
 
 ## Good to know
 

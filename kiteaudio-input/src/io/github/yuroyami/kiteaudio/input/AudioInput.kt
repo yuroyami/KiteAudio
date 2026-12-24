@@ -53,14 +53,16 @@ public sealed interface AudioInputEvent {
     public data object Stopped : AudioInputEvent
 
     /**
-     * The capture callback kept its thread for longer than the buffer of the platform lasts, so the
-     * platform dropped sound.
+     * The capture callback was too slow, so the buffer of the platform was full and the platform dropped
+     * sound. One long call can cause it, and so can many calls that each take a little longer than their
+     * frame lasts.
      *
-     * The JVM and Android send this event. The platforms do not count the lost samples, so the input
-     * works them out from the time that the callback took. iOS does not send this event.
+     * The JVM and Android send this event before the next read, so a callback that stays too slow gets one
+     * event after another. The platforms do not count the lost samples. The input works them out from the
+     * time that passed and the samples that it read. iOS does not send this event.
      */
     public data class Overrun(
-        /** The samples that were lost at least. */
+        /** An estimate of the samples that were lost since the last event. It is usually a little too low. */
         val droppedFrames: Int,
     ) : AudioInputEvent
 

@@ -8,6 +8,8 @@
 - The AAC decoder starts its noise from a new seed. A file that uses noise substitution decodes to
   other noise samples than in 0.4.0, with the same energy. Other AAC files decode as before.
 - `kiteaudio-midi-devices` and `kiteaudio-midi-coremidi` depend on kotlinx.coroutines 1.12.0-rc01, up from 1.11.0.
+- `kiteaudio-input`: a capture callback that is a little too slow every time now raises `Overrun`, with a
+  count near the real loss. Before, only a single call longer than the 80 ms buffer did.
 
 ## 0.4.0 - 2026-12-05
 

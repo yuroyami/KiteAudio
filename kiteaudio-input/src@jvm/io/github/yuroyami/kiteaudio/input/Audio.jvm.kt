@@ -81,13 +81,14 @@ internal class JvmAudioInput(
             while (current.active) {
                 val dropped = overruns.droppedBeforeRead()
                 if (dropped > 0) deliverInputEvent(onEvent, AudioInputEvent.Overrun(dropped))
+                overruns.readStarts()
                 val count = try {
                     line.read(bytes, 0, bytes.size)
                 } catch (problem: Exception) {
                     lose(current, "TargetDataLine.read failed: $problem")
                     break
                 }
-                overruns.readReturned()
+                overruns.readReturned(if (count > 0) count / 2 else 0)
                 // A stop by the app ends the read early. That is not a loss.
                 if (!current.active) break
                 val whole = if (count > 0) count / 2 else 0
