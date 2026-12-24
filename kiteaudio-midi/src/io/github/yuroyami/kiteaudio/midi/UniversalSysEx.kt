@@ -3,7 +3,14 @@ package io.github.yuroyami.kiteaudio.midi
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
-/** What an instrument answered when asked what it is. */
+/**
+ * What an instrument answered when asked what it is.
+ *
+ * @param manufacturerId the maker's number. A one-byte id is its own value, such as 0x41 for
+ *   Roland. An id of three bytes, 00 and two more, is those two bytes with [LONG_ID] set, so
+ *   00 00 0E is `LONG_ID or 0x0E`. The two forms are separate lists, and the same number in
+ *   each belongs to different makers.
+ */
 public data class DeviceInquiryReply(
     public val deviceId: Int,
     public val manufacturerId: Int,
@@ -14,17 +21,20 @@ public data class DeviceInquiryReply(
     /** The manufacturer's name when this library knows the number, otherwise null. */
     public val manufacturerName: String? get() = MANUFACTURERS[manufacturerId]
 
-    private companion object {
-        val MANUFACTURERS = mapOf(
+    public companion object {
+        /** The bit that marks a [manufacturerId] which took three bytes in the message. */
+        public const val LONG_ID: Int = 0x10000
+
+        private val MANUFACTURERS = mapOf(
+            0x01 to "Sequential",
             0x41 to "Roland",
             0x42 to "Korg",
             0x43 to "Yamaha",
             0x44 to "Casio",
             0x47 to "Akai",
-            0x000E to "Alesis",
-            0x00_00_01 to "Sequential",
-            0x00_20_29 to "Focusrite or Novation",
-            0x00_21_09 to "Native Instruments",
+            LONG_ID or 0x000E to "Alesis",
+            LONG_ID or 0x2029 to "Focusrite or Novation",
+            LONG_ID or 0x2109 to "Native Instruments",
         )
     }
 }
@@ -101,7 +111,7 @@ public object UniversalSysEx {
         val manufacturer: Int
         if ((d[index].toInt() and 0xFF) == 0x00) {
             if (index + 2 >= d.size) return null
-            manufacturer = ((d[index + 1].toInt() and 0xFF) shl 8) or (d[index + 2].toInt() and 0xFF)
+            manufacturer = DeviceInquiryReply.LONG_ID or ((d[index + 1].toInt() and 0xFF) shl 8) or (d[index + 2].toInt() and 0xFF)
             index += 3
         } else {
             manufacturer = d[index].toInt() and 0xFF

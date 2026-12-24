@@ -281,6 +281,9 @@ val cents = UniversalSysEx.centsBetween(from = 440.0, to = 432.0)
 // Pass an incoming SysEx to UniversalSysEx.parseDeviceInquiryReply(...).
 ```
 
+In a reply, `manufacturerId` has the bit `DeviceInquiryReply.LONG_ID` set when the id took three
+bytes in the message. The ids `0E` and `00 00 0E` belong to different makers.
+
 Master fine tuning clamps to its 14-bit range. These messages request an action;
 whether an instrument supports that action depends on its implementation.
 

@@ -194,6 +194,11 @@ final class io.github.yuroyami.kiteaudio.midi/DeviceInquiryReply { // io.github.
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kiteaudio.midi/DeviceInquiryReply.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.yuroyami.kiteaudio.midi/DeviceInquiryReply.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kiteaudio.midi/DeviceInquiryReply.toString|toString(){}[0]
+
+    final object Companion { // io.github.yuroyami.kiteaudio.midi/DeviceInquiryReply.Companion|null[0]
+        final const val LONG_ID // io.github.yuroyami.kiteaudio.midi/DeviceInquiryReply.Companion.LONG_ID|{}LONG_ID[0]
+            final fun <get-LONG_ID>(): kotlin/Int // io.github.yuroyami.kiteaudio.midi/DeviceInquiryReply.Companion.LONG_ID.<get-LONG_ID>|<get-LONG_ID>(){}[0]
+    }
 }
 
 final class io.github.yuroyami.kiteaudio.midi/KeySignature : io.github.yuroyami.kiteaudio.midi/MetaEvent { // io.github.yuroyami.kiteaudio.midi/KeySignature|null[0]

@@ -73,6 +73,8 @@ public final class io/github/yuroyami/kiteaudio/midi/ControlChange$Companion {
 }
 
 public final class io/github/yuroyami/kiteaudio/midi/DeviceInquiryReply {
+	public static final field Companion Lio/github/yuroyami/kiteaudio/midi/DeviceInquiryReply$Companion;
+	public static final field LONG_ID I
 	public fun <init> (IIIILjava/util/List;)V
 	public final fun component1 ()I
 	public final fun component2 ()I
@@ -90,6 +92,9 @@ public final class io/github/yuroyami/kiteaudio/midi/DeviceInquiryReply {
 	public final fun getSoftwareVersion ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteaudio/midi/DeviceInquiryReply$Companion {
 }
 
 public abstract interface class io/github/yuroyami/kiteaudio/midi/Division {

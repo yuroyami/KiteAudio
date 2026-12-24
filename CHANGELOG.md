@@ -10,6 +10,8 @@
 - `kiteaudio-midi-devices` and `kiteaudio-midi-coremidi` depend on kotlinx.coroutines 1.12.0-rc01, up from 1.11.0.
 - `kiteaudio-input`: a capture callback that is a little too slow every time now raises `Overrun`, with a
   count near the real loss. Before, only a single call longer than the 80 ms buffer did.
+- Breaking: `DeviceInquiryReply.manufacturerId` has the new bit `LONG_ID` set for an id of three
+  bytes, so `0E` and `00 00 0E` are no longer the same maker.
 
 ## 0.4.0 - 2026-12-05
 

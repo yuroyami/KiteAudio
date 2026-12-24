@@ -70,12 +70,32 @@ class UniversalSysExTest {
     fun aThreeByteManufacturerIdParses() {
         val reply = SysEx(bytesOf(0x7E, 0x00, 0x06, 0x02, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00))
         val parsed = UniversalSysEx.parseDeviceInquiryReply(reply)!!
-        assertEquals(0x000102, parsed.manufacturerId)
+        assertEquals(DeviceInquiryReply.LONG_ID or 0x0102, parsed.manufacturerId)
     }
 
     @Test
     fun somethingThatIsNotAReplyParsesToNull() {
         assertNull(UniversalSysEx.parseDeviceInquiryReply(UniversalSysEx.deviceInquiry()))
         assertNull(UniversalSysEx.parseDeviceInquiryReply(SysEx(bytesOf(0x43, 0x10, 0x4C))))
+    }
+
+    @Test
+    fun aOneByteIdAndALongIdWithTheSameValueStayApart() {
+        fun reply(vararg id: Int): DeviceInquiryReply = UniversalSysEx.parseDeviceInquiryReply(
+            SysEx(bytesOf(0x7E, 0, 6, 2, *id, 1, 0, 2, 0, 0, 0, 0, 1)),
+        )!!
+
+        // The names are from the MIDI Association's table of ids: https://midi.org/sysexidtable
+        assertEquals("Sequential", reply(0x01).manufacturerName)
+        assertNull(reply(0x00, 0x00, 0x01).manufacturerName, "00 00 01 is Time/Warner Interactive")
+        assertNull(reply(0x0E).manufacturerName, "0E is Garfield Electronics")
+        assertEquals("Alesis", reply(0x00, 0x00, 0x0E).manufacturerName)
+        assertEquals("Roland", reply(0x41).manufacturerName)
+        assertNull(reply(0x00, 0x00, 0x41).manufacturerName, "00 00 41 is not Roland")
+        assertEquals("Focusrite or Novation", reply(0x00, 0x20, 0x29).manufacturerName)
+        assertEquals("Native Instruments", reply(0x00, 0x21, 0x09).manufacturerName)
+
+        assertEquals(0x0E, reply(0x0E).manufacturerId)
+        assertEquals(DeviceInquiryReply.LONG_ID or 0x0E, reply(0x00, 0x00, 0x0E).manufacturerId)
     }
 }
