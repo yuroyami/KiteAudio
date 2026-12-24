@@ -13,11 +13,14 @@ decoder or tool:
   [Known differences](#known-differences).
 - All 86 IETF CELLAR FLAC test vectors run one by one. 69 match FLAC 1.5.0 exactly in samples
   and seeks, six are refused with a typed error, and eleven are strict and tolerant safety cases.
-- Opus decodes bit-exactly against libopus 1.5.2 built without its SIMD kernels. The SIMD build
-  sums in another order, so in concealed frames it drifts from the plain build. Opus also passes
-  all twelve RFC 8251 conformance vectors.
-- The Opus encoder writes the same packets, byte for byte, as libopus 1.5.2's CELT encoder at
-  complexity 10 driven the same way. Its Ogg files decode in libopus, in both of ffmpeg's Opus
+- On the JVM, Opus decodes bit-exactly against libopus 1.5.2 built without its SIMD kernels. The
+  SIMD build sums in another order, so in concealed frames it drifts from the plain build. Opus
+  also passes all twelve RFC 8251 conformance vectors. JavaScript keeps floats in double
+  precision, so there samples are within a millionth of the JVM's. After a lost packet the
+  difference grows: the largest measured was 0.014 of full scale.
+- On the JVM, the Opus encoder writes the same packets, byte for byte, as libopus 1.5.2's CELT
+  encoder at complexity 10 driven the same way. On JavaScript some packets differ, and all are
+  valid. Its Ogg files decode in libopus, in both of ffmpeg's Opus
   decoders and in AudioKodec to exactly the input's length, and `opus_compare` scores them as
   [Encoding](encoding.md#opus) lists.
 - Vorbis decodes to within a ten-thousandth of libvorbis. Vorbis encoding is lossy, so it is

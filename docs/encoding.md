@@ -202,7 +202,9 @@ mono or stereo, in 20 ms frames or, with `frameMillis = 10`, 10 ms ones. It is a
 translation of libopus 1.5.2's CELT encoder at its highest complexity, with transient
 detection and short blocks, the pitch prefilter, time-frequency analysis, dynamic
 allocation, and mid/side and intensity stereo chosen as libopus chooses them. Driven the
-way libopus's CELT-only mode drives it, libopus writes the same packets byte for byte.
+way libopus's CELT-only mode drives it, on the JVM it writes libopus's packets byte for
+byte. JavaScript keeps floats in double precision, so there some packets differ, in length
+too. They are valid Opus, but do not expect a web build and a JVM build to write equal files.
 
 | Option | Effect |
 |---|---|

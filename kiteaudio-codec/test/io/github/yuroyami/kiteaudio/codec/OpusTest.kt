@@ -61,8 +61,34 @@ class OpusTest {
         for (index in EXPECTED.indices) {
             val at = (index / 2) * 241 * 2 + index % 2
             assertTrue(
-                abs(decoded.samples[at] - EXPECTED[index]) < 1e-4f,
+                abs(decoded.samples[at] - EXPECTED[index]) < 1e-6f,
                 "sample $at is ${decoded.samples[at]} and libopus gives ${EXPECTED[index]}",
+            )
+        }
+    }
+
+    @Test
+    fun everyPlatformConcealsLostPacketsAlike() {
+        // Concealment extrapolates from its own output, so a difference in the
+        // last bit of one sample grows. JavaScript is within 1e-4 here, and
+        // the other platforms round as libopus does.
+        val decoder = OpusDecoder(48_000, 2)
+        val pcm = FloatArray(OpusPacket.MAX_SAMPLES * 2)
+        val decoded = FloatArray(RANGES.size * 960 * 2)
+        for ((index, packet) in audioPackets().withIndex()) {
+            val frames = if (index % 5 == 4) {
+                decoder.decode(null, 0, 0, pcm, 960, decodeFec = false)
+            } else {
+                decoder.decode(packet, 0, packet.size, pcm, OpusPacket.MAX_SAMPLES, decodeFec = false)
+            }
+            assertEquals(960, frames, "frames of packet $index")
+            pcm.copyInto(decoded, index * 960 * 2, 0, frames * 2)
+        }
+        for (index in EXPECTED_WITH_LOSSES.indices) {
+            val at = (index / 2) * 241 * 2 + index % 2
+            assertTrue(
+                abs(decoded[at] - EXPECTED_WITH_LOSSES[index]) < 1e-3f,
+                "sample $at is ${decoded[at]} and the JVM gives ${EXPECTED_WITH_LOSSES[index]}",
             )
         }
     }
@@ -228,6 +254,38 @@ class OpusTest {
             0.0423154421f, 0.170733094f, -0.0521969311f, 0.142136186f, -0.100697674f, -0.153335363f,
             0.252831757f, 0.261330754f, 0.125218317f, -0.190372512f, 0.0237375125f, 0.269806981f,
             -0.282623261f, -0.193259701f,
+        )
+
+        /**
+         * Every 241st frame, left then right, with every fifth packet lost and
+         * concealed, as the JVM decodes it. The oracle suites hold the JVM to
+         * libopus for lost packets.
+         */
+        val EXPECTED_WITH_LOSSES: FloatArray = floatArrayOf(
+            0.0f, 0.0f, 0.105438232f, 0.0124206543f, -0.275115967f, -0.12991333f,
+            0.184082031f, 0.259246826f, -0.0578613281f, -0.121337891f, -0.277984619f, 0.11126709f,
+            -0.0202636719f, -0.160766602f, 0.00936889648f, 0.0472412109f, -0.0693969727f, -0.0688476562f,
+            0.200439453f, 0.077545166f, -0.0168762207f, 0.0454101562f, -0.147521973f, -0.284118652f,
+            0.277160645f, 0.0532836914f, -0.0301208496f, 0.105957031f, 0.151184082f, 0.268371582f,
+            -0.284057617f, -0.0445556641f, 0.0755310059f, -0.219665527f, 0.0946960449f, -0.00988769531f,
+            -0.108612061f, 0.122375488f, -0.130554199f, 0.150848389f, -0.156738281f, -0.0211791992f,
+            -0.432647705f, -0.37286377f, 0.0823364258f, 0.062713623f, 0.129577637f, 0.124359131f,
+            -0.0987469628f, -0.101749487f, 0.0333547443f, 0.0455617793f, -0.0130323563f, 0.205532312f,
+            -0.125427932f, -0.213373661f, -0.238064185f, 0.179437399f, 0.0304199047f, 0.120133586f,
+            -0.0340242237f, 0.274194986f, -0.184389427f, -0.123753347f, 0.479899585f, 0.231048986f,
+            -0.133574575f, 0.0406922586f, 0.210496798f, 0.083651796f, -0.278579652f, 0.225188181f,
+            -0.100485869f, -0.29187125f, 0.0260638222f, -0.0813363791f, -0.0929342657f, 0.117505826f,
+            0.0518971682f, -0.0562200733f, 0.189444676f, -0.020649299f, 0.079395242f, 0.303241223f,
+            -0.0176697504f, -0.0762024671f, 0.0535336733f, 0.00549909147f, 0.0636834949f, 0.126394153f,
+            -0.516102731f, -0.528168499f, 0.0652859658f, 0.073334828f, -0.461907685f, -0.461552531f,
+            0.502655923f, 0.506285429f, -0.0456257202f, 0.0182850305f, -0.00781918317f, -0.0158155039f,
+            0.0890422687f, 0.0494753644f, 0.102819659f, -0.0926522613f, 0.0552561507f, 0.162441224f,
+            -0.00469068997f, 0.0399946608f, -0.105198726f, -0.107237689f, 0.105799057f, 0.141601622f,
+            -0.0863071159f, -0.132907659f, 0.130093053f, -0.011087168f, 0.105939008f, 0.0421797f,
+            -0.137086853f, -0.103328943f, 0.0828119889f, 0.003958093f, 0.0352677777f, -0.000498542562f,
+            -0.0738068447f, 0.0684489384f, -0.0715620369f, -0.0894556269f, -0.0147085721f, 0.0099379383f,
+            0.0771750435f, -0.122118697f, 0.0522597767f, 0.0790241212f, -0.025107f, 0.150760531f,
+            0.0194702204f, -0.0202921219f, 0.00616783649f, 0.017545009f, 0.0395454876f, -0.216781318f,
         )
 
         /** The final range the encoder reported for each packet. */

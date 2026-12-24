@@ -219,6 +219,11 @@
   accepted them and then failed on every frame.
 - `OpusPacketDecoder.recover` rebuilds a lost speech frame from the redundant copy in the next packet. The
   support table listed this, and no public function did it.
+- Opus decodes four to six times as fast on JavaScript for speech and hybrid audio, and three times for
+  music, with the same samples. Its integer arithmetic no longer uses emulated 64-bit numbers.
+- A second of 128 kbit/s stereo Opus allocates about 75 KiB with `reuseBuffers`, down from 1.3 MiB.
+- The documentation promised samples and packets identical to libopus on every target. They are on the JVM,
+  and it now says what JavaScript does.
 
 ## 0.4.0 - 2026-12-05
 

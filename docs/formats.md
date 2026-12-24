@@ -14,7 +14,7 @@ complete support tables and how each format is checked against a reference decod
 | AU | PCM 8/16/24/32-bit big-endian, IEEE float 32/64-bit, A-law, mu-law; G.722 and G.726 (Sun's G.721 and G.723) are read only |
 | MP4 and M4A | ALAC 16/20/24/32-bit with one to eight channels, written with packets identical to those of Apple's reference encoder. The other MP4 codings are read only |
 | [WavPack](wavpack.md) | Integers of 1 to 32 bits and 32-bit float on read, exact integers through `IntPcmAccess`, mono to multichannel, hybrid files without their correction file; lossless 8, 16, 24 and 32-bit integers with one to eight channels on write, byte-identical to the reference encoder's. APEv2 tags are read and written |
-| Ogg | Vorbis at quality 0 to 10 with one to eight channels, and Opus, mono or stereo, with packets identical to those of libopus's CELT encoder. FLAC and Speex are read only, and tags can be rewritten in all four |
+| Ogg | Vorbis at quality 0 to 10 with one to eight channels, and Opus, mono or stereo, on the JVM with packets identical to those of libopus's CELT encoder. FLAC and Speex are read only, and tags can be rewritten in all four |
 | MPEG audio | Layers I, II and III (MP1, MP2 and MP3) on read, with gapless trimming and sample-accurate seeking; MPEG-1 Layer III on write, mono or stereo at 32, 44.1 and 48 kHz, at a constant or variable bitrate, gapless |
 
 RF64 and BW64 are read, and a WAV is written as RF64 automatically when it passes 4 GiB.
@@ -226,11 +226,12 @@ Opus decodes the whole format: the SILK speech codec, the CELT music codec, the 
 the two, the joins between them, and every channel mapping, from mono through 7.1 surround
 to ambisonics. `OpusPacketDecoder` conceals a lost packet, or recovers it from the redundant
 copy in the next one ([Encoding](encoding.md#single-packets-for-real-time)). The pre-skip and the end trim are applied, so the samples come out where they
-went in, and one file follows another without a gap. Every layer is checked against
-libopus, sample for sample.
+went in, and one file follows another without a gap. On the JVM every layer is checked against
+libopus, sample for sample. JavaScript keeps floats in double precision, so its samples agree
+closely but not exactly ([Support](support.md)).
 
 The encoder writes Opus's music mode, CELT on its own at full bandwidth, mono or stereo,
-into Ogg. Its packets are byte-identical to those of libopus's CELT encoder at its highest
+into Ogg. On the JVM its packets are byte-identical to those of libopus's CELT encoder at its highest
 complexity, and its files decode to exactly as many samples as went in. See
 [Encoding](encoding.md#opus).
 

@@ -198,7 +198,9 @@ public class EncodeTarget private constructor(
          * transform half of Opus, which libopus uses for music, at its
          * highest complexity. Driven as libopus's CELT-only mode drives it,
          * minus the tonality analysis libopus adds above complexity 6, it
-         * writes the same packets byte for byte. It codes mono and stereo,
+         * writes the same packets byte for byte on the JVM. JavaScript keeps
+         * floats in double precision, so there some packets differ, though
+         * every one is valid. It codes mono and stereo,
          * always at full bandwidth (20 kHz), in frames of [frameMillis], 20
          * or 10 ms, with transient detection and short blocks, the pitch
          * prefilter, dynamic allocation, and mid/side and intensity stereo
