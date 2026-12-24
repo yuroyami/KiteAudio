@@ -465,8 +465,8 @@ internal class MpegStream(
         /**
          * True when the frames from [offset], whose header is [word], hold up
          * without a known start to vouch for them: the headers that follow
-         * differ only where the frames of one recording do, and [frameHolds]
-         * of every frame. Free format, whose length was measured and not
+         * differ only where the frames of one recording do, and every frame
+         * is as large as [leastFrameBytes] asks. Free format, whose length was measured and not
          * read, takes a longer run and wants more in it than silence or the
          * same frame again and again.
          */

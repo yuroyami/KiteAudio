@@ -102,39 +102,49 @@ internal object MatroskaReader {
         val chapters = ArrayList<Chapter>()
         val clusters = ArrayList<Ebml.Header>()
         var truncatedAt: Long? = null
+        var sawTracks = false
 
         children(reader, segment, cut = { truncatedAt = it }) { child ->
-            when (child.id) {
-                MatroskaIds.INFO -> children(reader, child) { info ->
-                    when (info.id) {
-                        MatroskaIds.TIMESTAMP_SCALE -> scale = Ebml.unsigned(reader, info)
-                        MatroskaIds.DURATION -> duration = Ebml.float(reader, info)
-                        MatroskaIds.TITLE -> title = Ebml.string(reader, info, MAX_TEXT)
+            try {
+                when (child.id) {
+                    MatroskaIds.INFO -> children(reader, child) { info ->
+                        when (info.id) {
+                            MatroskaIds.TIMESTAMP_SCALE -> scale = Ebml.unsigned(reader, info)
+                            MatroskaIds.DURATION -> duration = Ebml.float(reader, info)
+                            MatroskaIds.TITLE -> title = Ebml.string(reader, info, MAX_TEXT)
+                        }
+                        true
                     }
-                    true
+                    MatroskaIds.TRACKS -> {
+                        children(reader, child) { entry ->
+                            if (entry.id == MatroskaIds.TRACK_ENTRY) track(reader, entry, options)?.let { tracks.add(it) }
+                            true
+                        }
+                        sawTracks = true
+                    }
+                    MatroskaIds.TAGS -> children(reader, child) { tag ->
+                        if (tag.id == MatroskaIds.TAG) tagBlocks.add(tag(reader, tag))
+                        true
+                    }
+                    MatroskaIds.CHAPTERS -> readChapters(reader, child, chapters)
+                    MatroskaIds.CLUSTER -> {
+                        clusters.add(child)
+                        // Without the frames, the first Cluster is as far as the
+                        // header elements usually go; any after it are found by
+                        // carrying on only when the size is known.
+                        if (!withFrames && child.size == Ebml.UNKNOWN_SIZE) return@children false
+                    }
                 }
-                MatroskaIds.TRACKS -> children(reader, child) { entry ->
-                    if (entry.id == MatroskaIds.TRACK_ENTRY) track(reader, entry, options)?.let { tracks.add(it) }
-                    true
-                }
-                MatroskaIds.TAGS -> children(reader, child) { tag ->
-                    if (tag.id == MatroskaIds.TAG) tagBlocks.add(tag(reader, tag))
-                    true
-                }
-                MatroskaIds.CHAPTERS -> readChapters(reader, child, chapters)
-                MatroskaIds.CLUSTER -> {
-                    clusters.add(child)
-                    // Without the frames, the first Cluster is as far as the
-                    // header elements usually go; any after it are found by
-                    // carrying on only when the size is known.
-                    if (!withFrames && child.size == Ebml.UNKNOWN_SIZE) return@children false
-                }
+            } catch (_: TruncatedStreamException) {
+                // A source of unknown size shows its end only inside an element.
+                truncatedAt = child.offset
+                return@children false
             }
             true
         }
         if (scale <= 0) throw CorruptStreamException("a Matroska TimestampScale of $scale", segment.offset)
         val audio = tracks.firstOrNull()
-        if (audio == null) truncatedAt?.let { throw TruncatedStreamException("a Matroska file ends before its audio track", it) }
+        if (withFrames && !sawTracks) truncatedAt?.let { throw TruncatedStreamException("a Matroska file ends before its tracks", it) }
         val tags = ArrayList<RawTagEntry>()
         for ((target, entries) in tagBlocks) if (target == null || target == audio?.uid) tags.addAll(entries)
         val frames = if (withFrames && audio != null) frames(reader, clusters, audio, scale, options) { truncatedAt = it } else null

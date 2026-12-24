@@ -239,6 +239,28 @@ class MatroskaTest {
         }
     }
 
+    @Test
+    fun aCutBehindTheAudioCostsOnlyWhatFollowsIt() {
+        val tags = element(TAGS, element(TAG, element(TARGETS), element(SIMPLE_TAG, text(TAG_NAME, "ARTIST"), text(TAG_STRING, "somebody"))))
+        val good = matroska(track = pcmTrack(), blocks = List(3) { listOf(pcm(it * 100, 100)) }, trailer = tags)
+        for (length in good.size - tags.size + 1 until good.size) for (known in listOf(true, false)) {
+            val source = { OggDamageFixtures.source(good.copyOf(length), knownSize = known) }
+            assertEquals(300, AudioKodec.probe(source()).durationFrames, "$length bytes, known size $known")
+            assertContentEquals(expected(300), AudioKodec.decode(source(), DecodeOptions(tolerant = true)).samples)
+            assertFailsWith<TruncatedStreamException> { AudioKodec.decode(source()) }
+        }
+    }
+
+    @Test
+    fun aCutFileWithoutAudioKeepsItsTagsAndItsReason() {
+        val video = element(TRACK_ENTRY, uint(TRACK_NUMBER, 1), uint(TRACK_UID, 77), uint(TRACK_TYPE, 1), text(CODEC_ID, "V_VP8"))
+        val good = matroska(track = video, blocks = List(3) { listOf(pcm(it * 100, 100)) }, title = "a film", tags = listOf("ARTIST" to "somebody"))
+        val cut = good.copyOf(good.size - 10)
+        assertEquals("a film", AudioKodec.readTags(cut)[TagField.TITLE])
+        assertEquals("somebody", AudioKodec.readTags(cut)[TagField.ARTIST])
+        assertEquals(AudioContainer.MATROSKA, assertFailsWith<UnsupportedFormatException> { AudioKodec.probe(cut) }.format)
+    }
+
     /** One past the data of block [index] of a file of 400-byte blocks, found by its samples. */
     private fun endOf(file: ByteArray, firstBlock: Int, index: Int): Int = blockStarts(file, firstBlock)[index] + 400
 
