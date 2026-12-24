@@ -181,6 +181,18 @@ class AacTest {
         }
     }
 
+    @Test
+    fun aToolThatAppearsBehindGoodBlocksIsDamage() {
+        val coupling = bits(listOf(2 to 3, 0 to 4) + List(10) { 0 to 8 })
+        val replication = bits(silentSceFields() + listOf(6 to 3, 1 to 4, 13 to 4, 0 to 4, 7 to 3))
+        for (damaged in listOf(coupling, replication)) {
+            val file = adts(listOf(silentSce(), silentSce(), damaged, silentSce()), 4, 1)
+            val at = 2L * adts(listOf(silentSce()), 4, 1).size
+            assertEquals(at, assertFailsWith<CorruptStreamException> { AudioKodec.decode(file) }.offset)
+            assertEquals(2048, AudioKodec.decode(file, DecodeOptions(tolerant = true)).frames)
+        }
+    }
+
     // The definitions the hand-built blocks are checked against.
 
     /** 4.6.11.3.1 for a spectrum whose only coefficient is the first, at one. */

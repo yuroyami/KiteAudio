@@ -92,6 +92,8 @@ decoded.
 A block whose data does not parse, uses a reserved value, or carries a
 different number of channels from the stream throws `CorruptStreamException`
 at the packet's offset, or in tolerant mode ends the stream after the last
-good block. Noise energies and intensity positions are held to the range
+good block. Damage that reads as spectral band replication or a coupling channel
+behind good blocks counts as damage too: a stream that uses either does so from
+its first block. Noise energies and intensity positions are held to the range
 scalefactors reach, so damaged data cannot produce samples that are not
 numbers.

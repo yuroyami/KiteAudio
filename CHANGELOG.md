@@ -13,6 +13,8 @@
 - AAC in channel configurations 11 (6.1) and 12 (7.1 with side and back pairs) decodes. 13 and 14 are
   refused by name. All four were reported as a corrupt file.
 - `DecodeOptions(tolerant = true)`: a seek passes over damage in the frames before its target.
+- `DecodeOptions(tolerant = true)`: a damaged AAC block that reads as spectral band replication or a
+  coupling channel ends the stream like other damage. Before, it threw `UnsupportedFeatureException`.
 - The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js` and
   `<artifact>-wasm-wasi` instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`. Gradle finds them
   through the module metadata, so only a direct dependency on the old ID breaks.

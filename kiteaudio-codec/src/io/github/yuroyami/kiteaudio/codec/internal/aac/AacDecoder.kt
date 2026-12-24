@@ -18,7 +18,9 @@ import kotlin.math.pow
  *
  * Channels are numbered in the order the elements carry them, and written
  * out in AudioKodec's order. Coupling channel elements, which no common
- * encoder writes, are refused by name, as is spectral band replication.
+ * encoder writes, are refused by name, as is spectral band replication. A
+ * stream that uses either does so from its first block, so once a block has
+ * decoded without them, their sudden appearance is damage.
  */
 internal class AacDecoder(private val config: AacStreamConfig) {
 
@@ -40,6 +42,9 @@ internal class AacDecoder(private val config: AacStreamConfig) {
     private val filterBanks = Array(channels) { AacFilterBank() }
     private val scratch = AacFilterBank.Scratch()
     private val noise = AacNoise()
+
+    /** True once a block has decoded, which says what the stream is made of. */
+    private var known = false
     private val msUsed = BooleanArray(8 * AacChannelStream.MAX_BANDS)
 
     fun reset() {
@@ -58,6 +63,13 @@ internal class AacDecoder(private val config: AacStreamConfig) {
             throw CorruptStreamException("an AAC block ends before its data does")
         }
     }
+        known = true
+    }
+
+    /** Refuses [feature] by name, unless the blocks before this one show that the stream does not have it. */
+    private fun refuse(feature: String, message: String): Nothing {
+        if (known) throw CorruptStreamException("a damaged AAC block: it reads as $feature, which the blocks before it do not use")
+        throw UnsupportedFeatureException(feature, message)
 
     private fun decodeElements(bits: BitReaderMsb, out: FloatArray, base: Int) {
         var channel = 0
@@ -80,7 +92,7 @@ internal class AacDecoder(private val config: AacStreamConfig) {
                     output(streams[1], channel + 1, out, base)
                     channel += 2
                 }
-                ID_CCE -> throw UnsupportedFeatureException(
+                ID_CCE -> refuse(
                     "AAC coupling channel elements",
                     "this AAC stream mixes a coupling channel into its other channels, which AudioKodec does not decode",
                 )
@@ -99,7 +111,7 @@ internal class AacDecoder(private val config: AacStreamConfig) {
                     if (count > 0) {
                         val type = bits.peekBits(4)
                         if (type == EXT_SBR_DATA || type == EXT_SBR_DATA_CRC) {
-                            throw UnsupportedFeatureException(
+                            refuse(
                                 "HE-AAC (AAC with spectral band replication)",
                                 "this AAC stream carries spectral band replication data, which AudioKodec does not decode. " +
                                     "Decoding only its AAC-LC core would give muffled audio at half the sample rate.",
