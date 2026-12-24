@@ -1,9 +1,10 @@
 name: Publish
 
 # A release of KiteAudio: every published module and every platform, compiled on one Mac, checked,
-# signed and merged into one Maven Central zip. A consumer project then tests that zip before
-# anything is uploaded. It runs when the owner publishes a GitHub release. Started by hand, it is a
-# dry run that does all of this and uploads nothing to Maven Central. It never runs on a pull request.
+# signed and merged into one Maven Central zip. A consumer project then tests that zip, and the JVM
+# tests of every module run, before anything is uploaded. It runs when the owner publishes a GitHub
+# release. Started by hand, it is a dry run that does all of this and uploads nothing to Maven
+# Central. It never runs on a pull request.
 on:
   release:
     types: [published]
@@ -207,10 +208,97 @@ jobs:
           KOTLIN_CLI_JAVA_OPTIONS: -Dmaven.repo.local=${{ runner.temp }}/maven-repo
         run: ./kotlin test --project-dir=consumer-check -p linuxX64
 
+  # The tests of the code that the tag names. A release commit may have no other run: the test
+  # workflows have path filters, and "[skip ci]" in a commit message stops them. The upload job needs
+  # both test jobs. The codec tests run in the system of the oracles job of ci.yml, which says why.
+  codec-tests:
+    name: Codec tests (Debian 13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container: debian:13
+    steps:
+      # git comes first, so the checkout below is a real clone that the scripts can query.
+      - name: Install the build tools and the codec oracles
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates git curl unzip zstd python3 python3-venv ffmpeg flac lame libopusfile0 libmpg123-dev libimage-exiftool-perl cmake build-essential musepack-tools speex libogg-dev
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The container runs as root and the runner owns the checkout.
+      - name: Let git read the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Hash the build files
+        id: build-files
+        run: echo "hash=${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Kotlin Toolchain downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/JetBrains/Kotlin
+          key: kotlin-toolchain-debian-${{ steps.build-files.outputs.hash }}
+          restore-keys: kotlin-toolchain-debian-
+
+      - name: Build the reference tools
+        run: bash .github/scripts/prepare-codec-oracles.sh
+
+      - name: Codec tests (JVM)
+        run: python3 generate-test-fixtures.py
+
+      - name: Verify oracle comparisons ran
+        if: always()
+        run: python3 .github/scripts/check-oracle-results.py
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-codec
+          path: build/reports/
+
+  # The JVM tests of the other modules. The device tests report themselves as skipped on a runner
+  # that has no device.
+  tests:
+    name: MIDI, synth, output, input and sample tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore the Kotlin Toolchain downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/JetBrains/Kotlin
+          key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
+          restore-keys: kotlin-toolchain-${{ runner.os }}-
+
+      - name: Library tests (JVM)
+        run: >-
+          ./kotlin test -m kiteaudio-core -m kiteaudio-midi -m kiteaudio-midi-devices -m kiteaudio-midi-coremidi
+          -m kiteaudio-synth -m kiteaudio-output -m kiteaudio-input -p jvm
+
+      - name: Sample tests and documentation samples
+        if: ${{ !cancelled() }}
+        run: ./kotlin test -m sample -m docs-samples
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-libraries
+          path: build/reports/
+
   # A dry run skips this job. The job runs no toolchain. It uploads the zip that the consumer job tested.
   upload:
     name: Upload to Maven Central
-    needs: [bundle, consumer]
+    needs: [bundle, consumer, codec-tests, tests]
     if: ${{ github.event_name == 'release' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120

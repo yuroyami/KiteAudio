@@ -240,7 +240,7 @@ GitHub release is published. The release tag must name the version in
 `library.module-template.yaml`, for example `0.4.0` or `v0.4.0`. Started by hand from the
 Actions tab, it is a dry run: it does every step except the upload.
 
-The workflow has three jobs:
+The workflow has five jobs. `upload` starts only after the other four pass:
 
 1. `bundle` runs on macOS. It compiles the release klibs of every platform and checks the
    public JVM and klib API against the committed dumps. Then `scripts/central-zip.sh` signs
@@ -248,7 +248,11 @@ The workflow has three jobs:
 2. `consumer` runs on Linux. It unpacks the zip as a Maven repository and runs the tests of
    `consumer-check/` on the JVM and on `linuxX64`. `consumer-check/` is a separate project that
    uses the published artifacts, as a user's project does.
-3. `upload` runs for a release only. `scripts/central-upload.sh` uploads the zip as one
+3. `codec-tests` runs on Linux. It runs the JVM tests of the codec modules and compares the
+   codecs with the reference tools, as `ci.yml` does.
+4. `tests` runs on Linux. It runs the JVM tests of the other modules, the sample and the
+   documentation samples.
+5. `upload` runs for a release only. `scripts/central-upload.sh` uploads the zip as one
    deployment, so the release goes out complete or not at all. `publishingMode` in
    `library.module-template.yaml` sets what Central does after its checks: `auto` publishes
    the deployment, `manual` waits for a click on the Central Portal.
