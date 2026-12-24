@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An MP3 cut out of a longer one keeps its full length: the first frames, whose data stayed behind,
+  are silent instead of missing. The same cut in MP4 or Matroska decodes instead of throwing.
+- MP3 seeks start as far back as the bit reservoir reaches, so they are exact at 8 kbit/s too. All
+  three MPEG layers skip an ID3 tag between joined files when seeking, and a damaged frame header
+  costs one frame instead of the rest of the stream.
+- `DecodeOptions(tolerant = true)`: a seek passes over damage in the frames before its target.
 - The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js` and
   `<artifact>-wasm-wasi` instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`. Gradle finds them
   through the module metadata, so only a direct dependency on the old ID breaks.

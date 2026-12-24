@@ -26,12 +26,16 @@ unpadded frame size must stay constant, including across seeks; it cannot
 switch between free format and an indexed bitrate within the same track.
 
 Ordinary and fragmented MP4 files use their sample tables for seeking. MP3
-opening and seeking decode up to ten preceding MPEG frames to restore the
-bit reservoir and transform history. Layers I and II decode two preceding
-frames to restore their synthesis history. Output before the requested
-position is discarded, including preroll packets whose reservoir reaches
-before the landing. Missing reservoir data inside the playable recording
-is corruption. `allowSlowSeek = false` still permits these indexed seeks.
+opening and seeking start far enough back to hold every byte the bit
+reservoir can reach, 511 in MPEG-1 and 255 in MPEG-2 and 2.5, and two frames
+more for the transform history. That is a few frames at common bitrates and
+more at the lowest. Layers I and II decode two preceding frames to restore
+their synthesis history. Output before the requested position is discarded.
+`allowSlowSeek = false` still permits these indexed seeks.
+
+A track that was cut out of a longer one starts with frames whose reservoir
+data stayed behind. Those frames are silent and keep their time, so the
+track has the length its sample table gives and the rest stays in place.
 
 The edit list supplies the start trim and playable duration. AudioKodec does
 not apply a second LAME delay or an implicit 529-sample decoder trim to an MP4

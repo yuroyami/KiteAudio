@@ -77,6 +77,22 @@ internal class MpegFrameHeader(
             else -> if (channels == 1) 9 else 17
         }
 
+    /** Bytes of coded audio in this frame, which in Layer III may belong to later frames. */
+    val mainDataBytes: Int get() = frameBytes - 4 - (if (hasCrc) 2 else 0) - sideInfoBytes
+
+    /** The most bytes of main data a frame may reach back for, which is what `main_data_begin` can state. */
+    val reservoirReach: Int get() = if (layer != 3) 0 else if (version == 1) 511 else 255
+
+    /** The most frames of this stream [reservoirReach] can cover, which is when all of them are as small as they can be. */
+    val reservoirFrames: Int
+        get() {
+            if (layer != 3) return 0
+            val lowest = if (version == 1) 32 else 8
+            val smallest = if (isFreeFormat) freeFormatFrameBytes else samplesPerFrame / 8 * lowest * 1000 / sampleRate
+            val mainData = (smallest - 4 - 2 - sideInfoBytes).coerceAtLeast(1)
+            return (reservoirReach + mainData - 1) / mainData
+        }
+
     val codec: AudioCodec
         get() = when (layer) {
             1 -> AudioCodec.MP1
@@ -92,15 +108,15 @@ internal class MpegFrameHeader(
             channels == other.channels &&
             isFreeFormat == other.isFreeFormat
 
-    /** A short description, for an error message. */
-    val description: String
+    /** What every frame of one stream shares, for an error message. */
+    val shapeName: String
         get() {
             val name = when (version) {
                 1 -> "MPEG-1"
                 2 -> "MPEG-2"
                 else -> "MPEG-2.5"
             }
-            return "$name Layer ${"I".repeat(layer)} at $sampleRate Hz, $bitrateKbps kbps"
+            return "$name Layer ${"I".repeat(layer)} at $sampleRate Hz in ${if (channels == 1) "mono" else "stereo"}"
         }
 
     companion object {

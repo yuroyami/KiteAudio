@@ -4,8 +4,22 @@ import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.internal.bits.BitReaderMsb
 
-/** Layer III frame decoding shared by bare streams and packet-indexed containers. */
-internal class Mp3FrameDecoder(private val channels: Int, private val options: DecodeOptions) {
+/**
+ * Decodes Layer III frames.
+ *
+ * A frame's audio is not inside that frame: the encoder writes it wherever
+ * there was room, up to 511 bytes earlier, and each frame says how far back to
+ * look. So decoding is two passes over the same bytes, one that collects main
+ * data into a pool and one that reads granules out of it.
+ *
+ * A frame that points at data the pool does not hold cannot be decoded. Any
+ * lossless cut makes such frames, and so does a lost frame. They take their
+ * time in the recording all the same: what sounds is the end of the frame
+ * before, and then silence.
+ *
+ * Written from ISO/IEC 11172-3 and 13818-3.
+ */
+internal class Mp3FrameDecoder(private val channels: Int, private val options: DecodeOptions) : MpegFrameCodec {
     /** One per channel, kept between granules so scalefactors can carry over. */
     private val granules = Array(channels) { Mp3Granule() }
     private val synthesis = Mp3Synthesis(channels)
@@ -13,36 +27,26 @@ internal class Mp3FrameDecoder(private val channels: Int, private val options: D
     private val timeDomain = Array(channels) { DoubleArray(576) }
     private val mainData = ByteArray(511 + 2048)
 
-    /**
-     * Decodes one frame into [output] and returns how many sample frames it
-     * produced, which is zero when the frame's data was not there to decode.
-     */
-    fun decode(frameBytes: ByteArray, header: MpegFrameHeader, output: FloatArray, offset: Long): Int {
+    override fun decode(bytes: ByteArray, header: MpegFrameHeader, output: FloatArray, offset: Long): Int {
         val sideInfoAt = 4 + if (header.hasCrc) 2 else 0
         val mainStart = sideInfoAt + header.sideInfoBytes
-        val mainLength = header.frameBytes - mainStart
-        if (mainLength <= 0) return 0
-        if (header.hasCrc) {
-            MpegCrc.verify(frameBytes, header.sideInfoBytes * 8, options, offset)
+        val mainLength = header.mainDataBytes
+        val sideInfo: Mp3SideInfo
+        val assembled: Int?
+        try {
+            if (header.hasCrc) MpegCrc.verify(bytes, header.sideInfoBytes * 8, options, offset)
+            sideInfo = Mp3SideInfo.parse(bytes, sideInfoAt, header)
+            assembled = reservoir.assemble(sideInfo.mainDataBegin, bytes, mainStart, mainLength, mainData)
+        } finally {
+            // Later frames may reach into this one's main data even when this one is damaged.
+            reservoir.append(bytes, mainStart, mainLength)
         }
-
-        val sideInfo = Mp3SideInfo.parse(frameBytes, sideInfoAt, header)
-
-        val assembled = reservoir.assemble(
-            sideInfo.mainDataBegin,
-            frameBytes,
-            mainStart,
-            mainLength,
-            mainData,
-        )
-        reservoir.append(frameBytes, mainStart, mainLength)
-        // The pool did not hold what this frame points back at, which is what
-        // the first frames of a file and the first frame after a seek look
-        // like. There is nothing to decode, and the next frame may well be
-        // fine, so this is not an error.
         if (assembled == null) {
-            synthesis.reset()
-            return 0
+            for (g in sideInfo.granules.indices) for (ch in 0 until channels) {
+                synthesis.finishOverlap(ch, timeDomain[ch])
+                synthesis.synthesise(timeDomain[ch], ch, output, outOffset = g * 576 * channels + ch, stride = channels)
+            }
+            return header.samplesPerFrame
         }
 
         val bits = BitReaderMsb(mainData, 0, assembled)
@@ -104,9 +108,14 @@ internal class Mp3FrameDecoder(private val channels: Int, private val options: D
         return samplesPerFrame
     }
 
-    fun reset() {
+    override fun reset() {
         reservoir.clear()
         synthesis.reset()
-        for (granule in granules) granule.spectrum.fill(0.0)
     }
+
+    /** The pool stays, because the damaged frame's own main data is in it. */
+    override fun recover() = synthesis.reset()
+
+    /** The pool ends with the missing frame's main data, which is not there, so nothing in it is where a frame says. */
+    override fun gap() = reservoir.clear()
 }

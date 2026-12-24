@@ -3,12 +3,29 @@ package io.github.yuroyami.kiteaudio.codec.internal.mpeg
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.internal.bits.BitReaderMsb
 
-/** Layer I and II frame decoding shared by bare streams and packet-indexed containers. */
+/**
+ * Decodes Layer I and Layer II frames.
+ *
+ * These are the two layers Layer III was built on top of, and next to it they
+ * are simple: a frame carries its own audio with no borrowing from its
+ * neighbours, and the audio is subband samples rather than a spectrum, so there
+ * is no transform to invert. What a frame holds is how many bits each of the
+ * thirty-two subbands was given, how loud each is, and then the samples
+ * themselves.
+ *
+ * The two differ in how much they pack into a frame and in how the allocation
+ * is coded. Layer I gives every subband four bits to name a width and codes 384
+ * samples. Layer II names a width from a table chosen by the bitrate, lets a
+ * band's loudness be stated once instead of three times, packs the smallest
+ * three widths three samples to a codeword, and codes 1152.
+ *
+ * Written from ISO/IEC 11172-3 and 13818-3.
+ */
 internal class Layer12FrameDecoder(
     private val channels: Int,
     private val layer: Int,
     private val options: DecodeOptions,
-) {
+) : MpegFrameCodec {
     private val filter = PolyphaseFilter(channels)
 
     /** Levels each subband is quantised to, or zero when it carries nothing. */
@@ -24,10 +41,9 @@ internal class Layer12FrameDecoder(
     private var output = FloatArray(0)
     private var frameOffset = 0L
 
-    /** Decodes one frame into [output], returning the sample frames it made. */
-    fun decode(bytes: ByteArray, header: MpegFrameHeader, out: FloatArray, offset: Long): Int {
+    override fun decode(bytes: ByteArray, header: MpegFrameHeader, output: FloatArray, offset: Long): Int {
         frameBytes = bytes
-        output = out
+        this.output = output
         frameOffset = offset
         val start = 4 + if (header.hasCrc) 2 else 0
         val bits = BitReaderMsb(frameBytes, start, header.frameBytes - start)
@@ -238,5 +254,9 @@ internal class Layer12FrameDecoder(
 
     private fun sample(code: Int, count: Int): Double = Layer12Tables.dequantise(code, count)
 
-    fun reset() = filter.reset()
+    override fun reset() = filter.reset()
+
+    override fun recover() = filter.reset()
+
+    override fun gap() = Unit
 }

@@ -316,8 +316,8 @@ HE-AAC is refused by name, rather than played as its half-rate core. See
 [AAC](aac.md).
 
 [MPEG tracks](mpeg-in-mp4.md) use the same frame decoding as bare MPEG files.
-MP3 restores its bit reservoir and synthesis history with up to ten preceding
-frames; Layers I and II use two. Opening an edited start needs the same run-up.
+MP3 restores its bit reservoir and synthesis history from as many preceding
+frames as its bitrate calls for; Layers I and II use two. Opening an edited start needs the same run-up.
 The edit list supplies gapless limits, without applying a second LAME trim.
 FFmpeg copy muxes can retain end padding when they discard the original MP3's
 final padding flag; playback follows the resulting MP4 timeline.
@@ -516,7 +516,13 @@ to determine their size raise a typed error.
 All three layers decode. Layer III, usually called MP3, can draw a frame's
 audio data from a bit reservoir extending into earlier frames. Seeking starts
 far enough before the target to reconstruct that state, then discards samples
-until it lands on the exact requested frame.
+until it lands on the exact requested frame. The start of a file cut out of a
+longer one has frames whose data stayed behind; they are silent and keep their
+time.
+
+A frame header that is damaged costs its own frame. The next header counts only
+when the frames behind it agree, so a pattern in audio data or in a tag's
+artwork is not taken for one.
 
 ```kotlin
 AudioKodec.open(mp3Bytes).use { decoder ->

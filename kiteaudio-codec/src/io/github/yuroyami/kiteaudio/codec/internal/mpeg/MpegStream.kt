@@ -80,9 +80,6 @@ internal class MpegStream(
         /** Pairs of coded lines in a granule of 576. */
         private const val MAX_BIG_VALUES = 288
 
-        /** Maximum damaged gap crossed while counting an unindexed stream. */
-        private const val RESYNC_BYTES = 64 * 1024
-
         fun parse(reader: SourceReader, options: DecodeOptions): MpegStream {
             val size = reader.size
             val start = skipLeadingTags(reader)
@@ -215,12 +212,8 @@ internal class MpegStream(
         )
 
         /**
-         * Counts complete frames and observes their bitrates.
-         *
-         * A few bytes of junk between otherwise valid frames are tolerated in
-         * the same way the decoder resynchronises. A candidate found while
-         * resynchronising still has to be confirmed, so a sync-shaped word in a
-         * frame payload is not counted as audio.
+         * Counts complete frames and observes their bitrates, finding the
+         * same frames as playback does.
          */
         private fun scanFrames(
             reader: SourceReader,
@@ -228,92 +221,21 @@ internal class MpegStream(
             to: Long,
             shape: MpegFrameHeader,
         ): FrameScan {
-            val bytes = ByteArray(4)
-            var at = from
+            val walk = MpegFrameWalk(reader, shape, from, to, begun = false)
             var count = 0L
             var bitrate = -1
             var constant = true
-            var resynchronising = false
-            var skipped = 0
-            var lastFrameEnd = from
-
-            while (at <= to && to - at >= 4) {
-                reader.seek(at)
-                val got = reader.readSome(bytes, 0, bytes.size)
-                // A partial header cannot identify another audio frame.
-                if (got < bytes.size || isTrailingTag(reader, at, bytes)) break
-                val tagEnd = try {
-                    embeddedTagEnd(reader, at, bytes, to)
-                } catch (failure: TruncatedStreamException) {
-                    if (!reader.options.tolerant || count == 0L) throw failure
-                    break
-                }
-                if (tagEnd != null) {
-                    at = tagEnd
-                    resynchronising = true
-                    continue
-                }
-                if (bytes.all { it == 0.toByte() }) {
-                    if (shape.isFreeFormat && count > 0 && !zeroPaddingToEnd(reader, at, to)) {
-                        if (!reader.options.tolerant) throw CorruptStreamException("a free-format MPEG frame changes its measured spacing", at)
-                        break
-                    }
-                    // Padding can be longer than the damaged-gap search limit.
-                    // Keep confirming any frame found on its far side.
-                    at += bytes.size
-                    resynchronising = true
-                    continue
-                }
-                val header = MpegFrameHeader.parse(bytes, 0, shape.freeFormatFrameBytes)
-                val accepted = header != null &&
-                    header.matches(shape) &&
-                    (!resynchronising || confirms(reader, at, header, to))
-                if (!accepted) {
-                    if (shape.isFreeFormat && !resynchronising && count > 0L) {
-                        if (!reader.options.tolerant) {
-                            throw CorruptStreamException("a free-format MPEG frame changes its measured spacing", at)
-                        }
-                        break
-                    }
-                    at++
-                    resynchronising = true
-                    skipped++
-                    if (skipped > RESYNC_BYTES) {
-                        if (!reader.options.tolerant) {
-                            throw CorruptStreamException(
-                                "no MPEG audio frame was found in $RESYNC_BYTES bytes",
-                                at,
-                            )
-                        }
-                        break
-                    }
-                    continue
-                }
-
-                if (header.frameBytes.toLong() > to - at ||
-                    !framePayloadExists(reader, at, header.frameBytes)
-                ) {
-                    if (!reader.options.tolerant) {
-                        throw TruncatedStreamException(
-                            "the final MPEG frame declares ${header.frameBytes} bytes but ends early",
-                            at,
-                        )
-                    }
-                    break
-                }
+            while (true) {
+                val header = walk.next() ?: break
                 if (bitrate < 0) {
                     bitrate = header.bitrateKbps
                 } else if (header.bitrateKbps != bitrate) {
                     constant = false
                 }
                 count++
-                if (at > Long.MAX_VALUE - header.frameBytes) break
-                at += header.frameBytes
-                lastFrameEnd = at
-                resynchronising = false
-                skipped = 0
             }
-            return FrameScan(count, constant, lastFrameEnd)
+            walk.failure?.let { if (!reader.options.tolerant) throw it }
+            return FrameScan(count, constant, walk.frameEnd)
         }
 
         /** True when [reader], whose first bytes name no format, holds MPEG frames behind something else. */
@@ -617,41 +539,46 @@ internal class MpegStream(
             return total
         }
 
-        /** True when the frames after [offset] line up with [header]. */
-        private fun confirms(
+        /**
+         * True when the [followers] frames after [offset] line up with
+         * [header]. The stream may end before all of them do, and unless
+         * [alone] is false, right behind the first.
+         */
+        fun confirms(
             reader: SourceReader,
             offset: Long,
             header: MpegFrameHeader,
             to: Long,
+            // Two equal intervals identify free-format size. Later damaged
+            // boundaries belong to the full walk, rather than making a larger
+            // multiple of the real size look like another possible answer.
+            followers: Int = if (header.isFreeFormat) CONFIRMATIONS - 1 else CONFIRMATIONS,
+            alone: Boolean = true,
         ): Boolean {
             val probe = ByteArray(4)
             var at = offset
             var current = header
-            // Two equal intervals identify free-format size. Later damaged
-            // boundaries belong to the full walk, rather than making a larger
-            // multiple of the real size look like another possible answer.
-            val confirmations = if (header.isFreeFormat) CONFIRMATIONS - 1 else CONFIRMATIONS
-            for (i in 0 until confirmations) {
+            for (i in 0 until followers) {
                 if (at > to || current.frameBytes.toLong() > to - at) return false
                 if (!framePayloadExists(reader, at, current.frameBytes)) return false
                 var next = at + current.frameBytes
                 // Running off the end is not a failure. A file whose last frame
                 // is its first is short, not wrong.
-                if (next > to || to - next < 4) return true
+                if (next > to || to - next < 4) return i > 0 || alone
                 while (true) {
                     reader.seek(next)
-                    if (reader.readSome(probe, 0, 4) < 4) return true
-                    if (isTrailingTag(reader, next, probe)) return true
+                    if (reader.readSome(probe, 0, 4) < 4) return i > 0 || alone
+                    if (isTrailingTag(reader, next, probe)) return i > 0 || alone
                     val tagEnd = try {
                         embeddedTagEnd(reader, next, probe, to)
                     } catch (failure: TruncatedStreamException) {
                         if (!reader.options.tolerant) throw failure
-                        return true
+                        return i > 0 || alone
                     } ?: break
                     next = tagEnd
-                    if (next > to || to - next < 4) return true
+                    if (next > to || to - next < 4) return i > 0 || alone
                 }
-                if (probe.all { it == 0.toByte() } && zeroPaddingToEnd(reader, next, to)) return true
+                if (probe.all { it == 0.toByte() } && zeroPaddingToEnd(reader, next, to)) return i > 0 || alone
                 val following = MpegFrameHeader.parse(probe, 0, header.freeFormatFrameBytes) ?: return false
                 if (!following.matches(current)) return false
                 at = next
@@ -684,7 +611,7 @@ internal class MpegStream(
         }
 
         /** Confirm a lone frame followed by padding without accepting a false sync before later audio. */
-        private fun zeroPaddingToEnd(reader: SourceReader, from: Long, to: Long): Boolean {
+        fun zeroPaddingToEnd(reader: SourceReader, from: Long, to: Long): Boolean {
             val bytes = ByteArray(4_096)
             var at = from
             while (at < to) {

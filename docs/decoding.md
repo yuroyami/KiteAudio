@@ -214,6 +214,11 @@ MPEG Layers I, II and III also stop tolerant playback after the last complete
 frame when decoding encounters damaged frame contents. Later frames are not
 spliced across that boundary, and a damaged first frame still throws.
 
+A seek decodes a few frames before its target to rebuild the codec's state.
+Tolerant mode passes over damage there, in MPEG audio and in the codings that
+play from packets, and plays from the target on. The first frames can then
+differ from the original where their own data leans on the damaged one.
+
 Ogg Vorbis, Opus and FLAC stop at the first damaged page, missing page or
 inconsistent packet continuation. Duration and seeking cover the intact
 prefix, and no later packets are moved earlier on the timeline. Damage before

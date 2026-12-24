@@ -343,6 +343,21 @@ internal class Mp3Synthesis(private val channels: Int) {
         }
     }
 
+    /** The granule after the last one when it has no spectrum: what the last one left to overlap, and nothing new. */
+    fun finishOverlap(channel: Int, into: DoubleArray) {
+        for (subband in 0 until 32) overlapEmpty(channel, subband, into)
+    }
+
+    private fun overlapEmpty(channel: Int, subband: Int, into: DoubleArray) {
+        val previous = overlap[channel]
+        val offset = subband * 18
+        previous.copyInto(into, offset, offset, offset + 18)
+        previous.fill(0.0, offset, offset + 18)
+        if (subband and 1 != 0) {
+            for (i in 1 until 18 step 2) into[offset + i] = -into[offset + i]
+        }
+    }
+
     private fun longTransform(spectrum: DoubleArray, offset: Int, window: Int, out: DoubleArray) {
         val shape = WINDOWS[window]
         for (i in 0 until 36) {

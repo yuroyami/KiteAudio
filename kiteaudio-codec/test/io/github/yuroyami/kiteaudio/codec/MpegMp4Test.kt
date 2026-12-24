@@ -63,28 +63,32 @@ class MpegMp4Test {
     }
 
     @Test
-    fun unavailableReservoirAudioIsDiscardedOnlyBeforeThePlayableStart() {
+    fun unavailableReservoirAudioIsSilentAndKeepsItsTime() {
+        val good = AudioKodec.decode(MpegMp4Fixtures.borrowingFrames(4)).samples
         val packets = MpegMp4Fixtures.packets(MpegMp4Fixtures.borrowingFrames(4)).map { it.copyOf() }
         packets[0][4] = 0
         packets[0][5] = (packets[0][5].toInt() or 0x80).toByte() // main_data_begin = 1
-        for (start in listOf(0L, 1L, 1151L)) {
+        for (start in listOf(0L, 1L, 1151L, 1152L)) {
             val bytes = MpegMp4Fixtures.file(packets, edit = start to (4608L - start))
             for (tolerant in listOf(false, true)) {
-                assertFailsWith<CorruptStreamException> { AudioKodec.decode(bytes, DecodeOptions(tolerant = tolerant)) }
+                val decoded = AudioKodec.decode(bytes, DecodeOptions(tolerant = tolerant))
+                assertEquals((4608 - start).toInt(), decoded.frames)
+                assertTrue(decoded.samples.take((1152 - start).toInt()).all { it == 0f })
+                assertContentEquals(good.copyOfRange(2304, 4608), decoded.samples.copyOfRange(2304 - start.toInt(), decoded.samples.size))
             }
+            checkSeeks(bytes, AudioKodec.decode(bytes).samples, 1)
         }
-        val bytes = MpegMp4Fixtures.file(packets, edit = 1152L to 3456L)
-        assertEquals(3456, AudioKodec.decode(bytes).frames)
-        checkSeeks(bytes, AudioKodec.decode(bytes).samples, 1)
 
-        val damaged = MpegMp4Fixtures.packets(MpegMp4Fixtures.borrowingFrames(4)).map { it.copyOf() }
+        val damaged = MpegMp4Fixtures.packets(MpegMp4Fixtures.borrowingFrames(5)).map { it.copyOf() }
         damaged[1][4] = 0xFF.toByte()
         damaged[1][5] = (damaged[1][5].toInt() or 0x80).toByte() // 511 exceeds one frame's 396 bytes.
         val later = MpegMp4Fixtures.file(damaged)
-        assertFailsWith<CorruptStreamException> { AudioKodec.decode(later) }
-        val prefix = AudioKodec.decode(later, DecodeOptions(tolerant = true))
-        assertEquals(1152, prefix.frames)
-        assertContentEquals(AudioKodec.decode(MpegMp4Fixtures.borrowingFrames(4)).samples.copyOf(1152), prefix.samples)
+        val decoded = AudioKodec.decode(later)
+        assertEquals(5 * 1152, decoded.frames)
+        assertContentEquals(good.copyOf(1152), decoded.samples.copyOf(1152))
+        // The transform's overlap and the synthesis history run out within the first granule.
+        assertTrue(decoded.samples.toList().subList(1152 + 576 + 512, 2304).all { it == 0f })
+        checkSeeks(later, decoded.samples, 1)
     }
 
     @Test
@@ -202,28 +206,44 @@ internal object MpegMp4Fixtures {
         rate: Int = packetHeader(packets[0]).sampleRate,
     ): ByteArray {
         val header = packetHeader(packets[0])
-        val total = packets.size * header.samplesPerFrame
+        return track(packets, entry, objectType, ByteArray(0), header.samplesPerFrame, header.sampleRate, edit, channels, rate)
+    }
+
+    /** One track of [packets], each [frames] long, with [specific] as the decoder's own configuration. */
+    fun track(
+        packets: List<ByteArray>,
+        entry: String,
+        objectType: Int,
+        specific: ByteArray,
+        frames: Int,
+        timescale: Int,
+        edit: Pair<Long, Long>? = null,
+        channels: Int,
+        rate: Int = timescale,
+    ): ByteArray {
+        val total = packets.size * frames
         val ftyp = box("ftyp", "isom".encodeToByteArray(), u32(0), "isom".encodeToByteArray())
         val payload = ByteArray(packets.sumOf { it.size })
         var at = 0
         for (packet in packets) { packet.copyInto(payload, at); at += packet.size }
         val configuration = if (entry == "mp4a") {
-            full("esds", byteArrayOf(3, 18, 0, 1, 0, 4, 13, objectType.toByte(), 0x15), ByteArray(11))
+            val own = if (specific.isEmpty()) specific else byteArrayOf(5, specific.size.toByte()) + specific
+            full("esds", byteArrayOf(3, (18 + own.size).toByte(), 0, 1, 0, 4, (13 + own.size).toByte(), objectType.toByte(), 0x15), ByteArray(11), own)
         } else ByteArray(0)
         val sampleEntry = box(entry, ByteArray(6), u16(1), ByteArray(8), u16(channels), u16(16), ByteArray(4), u32(rate shl 16), configuration)
         val stbl = box("stbl",
             full("stsd", u32(1), sampleEntry),
-            full("stts", u32(1), u32(packets.size), u32(header.samplesPerFrame)),
+            full("stts", u32(1), u32(packets.size), u32(frames)),
             full("stsc", u32(1), u32(1), u32(packets.size), u32(1)),
             full("stsz", u32(0), u32(packets.size), *packets.map { u32(it.size) }.toTypedArray()),
             full("stco", u32(1), u32(ftyp.size + 8)))
         val mdia = box("mdia",
-            full("mdhd", u32(0), u32(0), u32(header.sampleRate), u32(total), ByteArray(4)),
+            full("mdhd", u32(0), u32(0), u32(timescale), u32(total), ByteArray(4)),
             full("hdlr", u32(0), "soun".encodeToByteArray(), ByteArray(13)),
             box("minf", full("smhd", u32(0)), stbl))
         val edts = edit?.let { box("edts", full("elst", u32(1), u32(it.second.toInt()), u32(it.first.toInt()), u32(0x10000))) } ?: ByteArray(0)
         val trak = box("trak", full("tkhd", u32(0), u32(0), u32(1), u32(0), u32(total), ByteArray(60)), edts, mdia)
-        val moov = box("moov", full("mvhd", u32(0), u32(0), u32(header.sampleRate), u32(total), ByteArray(80)), trak)
+        val moov = box("moov", full("mvhd", u32(0), u32(0), u32(timescale), u32(total), ByteArray(80)), trak)
         return ftyp + box("mdat", payload) + moov
     }
 

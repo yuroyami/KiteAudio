@@ -97,6 +97,16 @@ internal interface PacketCodec {
     /** Forgets everything carried between packets, before decoding from somewhere new. */
     fun reset()
 
+    /** Settles the state a damaged packet left half changed, so that the run-up can go on behind it. */
+    fun recover() = reset()
+
+    /**
+     * The packet to start decoding from so that the frame [coded] of [index]
+     * comes out right: the one [preRollFrames] before it, unless the codec's
+     * state reaches back by bytes and not by time.
+     */
+    fun runUpFrom(index: PacketIndex, coded: Long): Int = index.packetAt((coded - preRollFrames).coerceAtLeast(0L))
+
     /**
      * Says which packet of the index the next [decode] call reads, for a
      * codec whose packets differ in ways their bytes do not state.
@@ -251,14 +261,14 @@ internal open class PacketStreamDecoder(
 
     /**
      * Runs [decode], whose damage strictly is an error at the packet's offset
-     * and tolerantly ends the stream, unless nothing has been decoded yet.
+     * and tolerantly ends the stream, unless nothing has been decoded yet. A
+     * damaged packet none of whose frames are wanted is tolerantly passed over.
      */
     private inline fun decodeChecking(length: Int, decode: (Int) -> Int): Int? {
         try {
             val produced = decode(length)
             if (produced == 0) {
-                // An MPEG preroll packet can lack data from before the seek.
-                // It still occupies coded time, and none of it may be audible.
+                // The packet still occupies coded time, and none of it may be audible.
                 val unavailable = index.starts[nextPacket] - index.starts[nextPacket - 1]
                 if (unavailable > pendingSkip) {
                     throw CorruptStreamException("a packet yields no frames inside the playable recording")
@@ -267,6 +277,13 @@ internal open class PacketStreamDecoder(
             }
             return produced
         } catch (failure: CorruptStreamException) {
+            val unheard = index.starts[nextPacket] - index.starts[nextPacket - 1]
+            if (options.tolerant && unheard in 1..pendingSkip) {
+                // Damage in the run-up is not damage in what was asked for.
+                codec.recover()
+                pendingSkip -= unheard
+                return 0
+            }
             ended = true
             if (options.tolerant && decodedAny) return null
             val at = reader.absoluteOffset(index.offsets[nextPacket - 1])
@@ -293,7 +310,7 @@ internal open class PacketStreamDecoder(
 
     /** Opening an edit and seeking to its start need the same packet state. */
     private fun packetFor(coded: Long): Int = if (index.count == 0) 0 else
-        index.packetAt((coded - codec.preRollFrames).coerceAtLeast(0L))
+        codec.runUpFrom(index, coded)
 
     override fun close() {
         if (closed) return

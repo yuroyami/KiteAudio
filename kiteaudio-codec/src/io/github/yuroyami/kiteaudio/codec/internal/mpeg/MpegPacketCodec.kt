@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteaudio.codec.internal.mpeg
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.internal.PacketCodec
+import io.github.yuroyami.kiteaudio.codec.internal.PacketIndex
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 
 /** One complete MPEG audio frame per indexed packet, retaining synthesis and reservoir state. */
@@ -11,15 +12,22 @@ internal class MpegPacketCodec(
     private val first: MpegFrameHeader?,
     private val options: DecodeOptions,
 ) : PacketCodec {
+    private var layer = 0
     override val storedBitDepth: Int? = null
     override val maxFramesPerPacket: Int = first?.samplesPerFrame ?: 1152
-    override val preRollFrames: Long = when (first?.layer) {
-        1, 2 -> 2L * maxFramesPerPacket
-        else -> 10L * maxFramesPerPacket
-    }
+    override val preRollFrames: Long = MpegFrameCodec.SETTLING_FRAMES.toLong() * maxFramesPerPacket
 
-    private var mp3: Mp3FrameDecoder? = null
-    private var layer12: Layer12FrameDecoder? = null
+    private var frames: MpegFrameCodec? = null
+
+    /** Layer III needs earlier packets as well, until they hold all the main data that a packet can reach back for. */
+    override fun runUpFrom(index: PacketIndex, coded: Long): Int {
+        var packet = super.runUpFrom(index, coded)
+        // Without a first header the packets may be of any layer, and a run-up that is too long only costs time.
+        var needed = first?.reservoirReach ?: 511
+        val fixed = 4 + 2 + (first?.sideInfoBytes ?: 32)
+        while (packet > 0 && needed > 0) needed -= (index.sizes[--packet] - fixed).coerceAtLeast(0)
+        return packet
+    }
 
     override fun decode(packet: ByteArray, length: Int, out: FloatArray): Int {
         val header = headerOf(packet, length)
@@ -29,21 +37,20 @@ internal class MpegPacketCodec(
             throw CorruptStreamException("an MPEG packet changes the track's layer, version, sample rate or channels")
         }
         options.checkAllocation(1024L * Double.SIZE_BYTES, "decoding an MPEG synthesis history")
-        if (header.layer == 3) {
-            val decoder = mp3 ?: run {
-                Mp3FrameDecoder(format.channels, options).also { mp3 = it }
-            }
-            return decoder.decode(packet, header, out, 0)
+        val decoder = frames ?: MpegFrameCodec.of(header, options).also {
+            frames = it
+            layer = header.layer
         }
-        val decoder = layer12 ?: run {
-            Layer12FrameDecoder(format.channels, header.layer, options).also { layer12 = it }
-        }
+        if (header.layer != layer) throw CorruptStreamException("an MPEG packet changes the track's layer")
         return decoder.decode(packet, header, out, 0)
     }
 
     override fun reset() {
-        mp3?.reset()
-        layer12?.reset()
+        frames?.reset()
+    }
+
+    override fun recover() {
+        frames?.recover()
     }
 
     companion object {

@@ -13,8 +13,7 @@ import io.github.yuroyami.kiteaudio.codec.internal.container.Wave64Reader
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacDecoder
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacMetadata
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
-import io.github.yuroyami.kiteaudio.codec.internal.mpeg.Layer12Decoder
-import io.github.yuroyami.kiteaudio.codec.internal.mpeg.Mp3Decoder
+import io.github.yuroyami.kiteaudio.codec.internal.mpeg.MpegDecoder
 import io.github.yuroyami.kiteaudio.codec.internal.mpeg.MpegStream
 import io.github.yuroyami.kiteaudio.codec.internal.aac.AacPacketCodec
 import io.github.yuroyami.kiteaudio.codec.internal.ac3.Ac3PacketCodec
@@ -542,11 +541,7 @@ public object AudioKodec {
     private fun openMpeg(reader: SourceReader, options: DecodeOptions): AudioDecoder {
         val stream = MpegStream.parse(reader, options)
         val info = mpegInfoOf(stream)
-        return if (stream.first.layer == 3) {
-            Mp3Decoder(reader, stream, info, options)
-        } else {
-            Layer12Decoder(reader, stream, info, options)
-        }
+        return MpegDecoder(reader, stream, info, options)
     }
 
     /**
