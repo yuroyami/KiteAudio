@@ -91,8 +91,8 @@ internal object ContainerWriter {
             VorbisEncoder(pcm.format, target.quality ?: VorbisEncoder.DEFAULT_QUALITY).encode(pcm, tags, sink)
             return
         }
-        writeUncompressed(pcm.format, pcm.frameCount, target, sink, tags) { encoder, writer ->
-            encodeAll(pcm, encoder, writer)
+        writeUncompressed(pcm.format, pcm.frameCount, target, sink, tags) { encoder, writer, limit ->
+            encodeAll(pcm, encoder, writer, limit)
         }
     }
 
@@ -130,8 +130,8 @@ internal object ContainerWriter {
             WavPackWriter(pcm.format, target.bitDepth, target.blockAlign, target.dither.fresh()).encode(pcm, tags, sink)
             return
         }
-        writeUncompressed(pcm.format, pcm.frameCount, target, sink, tags) { encoder, writer ->
-            encodeAllIntegers(pcm, encoder as LinearPcmCodec, conversion, writer)
+        writeUncompressed(pcm.format, pcm.frameCount, target, sink, tags) { encoder, writer, limit ->
+            encodeAllIntegers(pcm, encoder as LinearPcmCodec, conversion, writer, limit)
         }
     }
 
@@ -152,7 +152,7 @@ internal object ContainerWriter {
         target: EncodeTarget,
         sink: AudioSink,
         tags: TagBundle?,
-        encodeAudio: (SampleEncoder, SinkWriter) -> Long,
+        encodeAudio: (SampleEncoder, SinkWriter, limitFrames: Long) -> Long,
     ) {
         val encoder = encoderFor(format, target, target.dither.fresh())
         val writer = SinkWriter(sink)
@@ -168,13 +168,13 @@ internal object ContainerWriter {
         }
         when (target.container) {
             AudioContainer.WAV -> writeWave(format, target, encoder, writer, declaredFrames, tags) {
-                encodeAudio(encoder, writer)
+                encodeAudio(encoder, writer, Long.MAX_VALUE)
             }
-            AudioContainer.AIFF -> writeAiff(format, target, encoder, writer, declaredFrames, tags) {
-                encodeAudio(encoder, writer)
+            AudioContainer.AIFF -> writeAiff(format, target, encoder, writer, declaredFrames, tags) { limit ->
+                encodeAudio(encoder, writer, limit)
             }
             AudioContainer.AU -> writeAu(format, target, encoder, writer, declaredFrames) {
-                encodeAudio(encoder, writer)
+                encodeAudio(encoder, writer, Long.MAX_VALUE)
             }
             else -> throw AudioKodecException(
                 "AudioKodec cannot write ${target.container.displayName} files",
@@ -187,8 +187,8 @@ internal object ContainerWriter {
      * speakers from the source.
      *
      * WAV has a positional mask, but the mask also fixes interleaving to
-     * ascending bit order. AIFF and AU carry only a channel count, and FLAC
-     * fixes one layout for each supported count. Silently accepting anything
+     * ascending bit order. AU carries only a channel count, AIFF is written
+     * with the canonical speakers of its count, and FLAC fixes one layout for each supported count. Silently accepting anything
      * else would put the right samples through the wrong speakers.
      */
     private fun validateChannelLayout(format: AudioFormat, target: EncodeTarget) {
@@ -212,7 +212,7 @@ internal object ContainerWriter {
             }
 
             AudioContainer.AIFF, AudioContainer.AU -> require(actual == canonical) {
-                "${target.container.displayName} stores only a channel count, so it cannot " +
+                "${target.container.displayName} is written with canonical layouts only, so it cannot " +
                     "preserve non-canonical channel layout $actual"
             }
 
@@ -334,10 +334,18 @@ internal object ContainerWriter {
      * codecs one block at a time. The last block of a block codec is padded
      * with silence, which is why the frame count goes in the container.
      */
+    /**
+     * Encodes [pcm] to its end and returns the frames it had.
+     *
+     * With a [limitFrames] that a container sets for a coding of one frame a
+     * block, no more than that is written, and a source that has more ends
+     * the work there with a count above the limit.
+     */
     private fun encodeAll(
         pcm: PcmSource,
         encoder: SampleEncoder,
         writer: SinkWriter,
+        limitFrames: Long,
     ): Long {
         val channels = encoder.channels
         val framesPerBlock = encoder.framesPerBlock
@@ -369,6 +377,12 @@ internal object ContainerWriter {
                 total += filled
                 break
             }
+            val over = filled - (limitFrames - total)
+            if (over > 0) {
+                val left = (limitFrames - total).toInt()
+                if (left > 0) writer.writeBytes(output, 0, encoder.encode(input, 0, left, output, 0))
+                return limitFrames + over
+            }
             val written = encoder.encode(input, 0, filled, output, 0)
             writer.writeBytes(output, 0, written)
             if (total > Long.MAX_VALUE - filled) {
@@ -395,6 +409,7 @@ internal object ContainerWriter {
         encoder: LinearPcmCodec,
         conversion: IntegerPcmConverter,
         writer: SinkWriter,
+        limitFrames: Long,
     ): Long {
         val framesPerChunk = 4096
         val inputEntries = framesPerChunk.toLong() * encoder.channels
@@ -414,6 +429,12 @@ internal object ContainerWriter {
             }
             if (filled == 0) break
             conversion.convertInPlace(input, filled * encoder.channels)
+            val over = filled - (limitFrames - total)
+            if (over > 0) {
+                val left = (limitFrames - total).toInt()
+                if (left > 0) writer.writeBytes(output, 0, encoder.encodeInt(input, 0, left, output, 0))
+                return limitFrames + over
+            }
             val written = encoder.encodeInt(input, 0, filled, output, 0)
             writer.writeBytes(output, 0, written)
             if (total > Long.MAX_VALUE - filled) {
@@ -563,7 +584,7 @@ internal object ContainerWriter {
 
         val riffSize = writer.position - (riffSizeAt + 4)
         if (riffSize > MAX_32 || dataBytes > MAX_32) {
-            patchFourCc(writer, 0, "RF64")
+            patchFourCc(writer, riffSizeAt - 4, "RF64")
             writer.patchU32Le(riffSizeAt, MAX_32)
             patchFourCc(writer, slotAt, "ds64")
             writer.patchI64Le(slotAt + 8, riffSize)
@@ -675,7 +696,7 @@ internal object ContainerWriter {
         writer: SinkWriter,
         declaredFrames: Long?,
         tags: TagBundle?,
-        encodeAudio: () -> Long,
+        encodeAudio: (limitFrames: Long) -> Long,
     ) {
         require(format.channels <= 0xFFFF) {
             "AIFF's channel-count field cannot represent ${format.channels} channels"
@@ -738,8 +759,7 @@ internal object ContainerWriter {
             compressionName = compressionName,
         )
         // Everything after the size field: the form type, the version chunk
-        // when this is AIFF-C, the common chunk, and the sound chunk with its
-        // two leading fields. Working it out now means a sink that cannot be
+        // when this is AIFF-C, the common chunk, and the sound chunk with its two leading fields. Working it out now means a sink that cannot be
         // patched still gets a correct header.
         val totalAfterSize = exactDataBytes?.let {
             checkedSum(
@@ -794,10 +814,12 @@ internal object ContainerWriter {
         writer.writeU32Be(0) // Block size.
         val dataStart = writer.position
 
-        val frames = encodeAudio()
-        if (frames > MAX_32) {
-            throw AudioKodecException("AIFF cannot represent more than $MAX_32 frames")
-        }
+        // What the 32-bit sizes leave for the sound of a source that did not
+        // state its length. A stated length was checked above.
+        val room = (MAX_32 - (dataStart - (formSizeAt + 4))) / 2 * 2 / encoder.blockBytes
+        val limit = if (declaredFrames == null) minOf(room, MAX_32) else Long.MAX_VALUE
+        val wanted = encodeAudio(limit)
+        val frames = minOf(wanted, limit)
         val dataBytes = writer.position - dataStart
         if (dataBytes % 2 == 1L) writer.writeU8(0)
 
@@ -805,13 +827,13 @@ internal object ContainerWriter {
         if (!writer.canPatch) {
             return
         }
-        if (writer.position - (formSizeAt + 4) > MAX_32) {
-            throw AudioKodecException("an AIFF file cannot be larger than 4 GiB")
-        }
         writer.patchU32Be(formSizeAt, writer.position - (formSizeAt + 4))
         writer.patchU32Be(ssndSizeAt, dataBytes + 8)
         // Frames sit two bytes into the common chunk.
         writer.patchU32Be(commAt + 2, frames)
+        if (wanted > limit) {
+            throw AudioKodecException("an AIFF file cannot be larger than 4 GiB, so it ends after the first $frames frames")
+        }
     }
 
     private fun buildAiffCommon(
