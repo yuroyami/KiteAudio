@@ -1,5 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
+import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import io.github.yuroyami.kiteaudio.core.AudioChannel
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
@@ -117,6 +119,36 @@ class ContainerSizeTest {
     }
 
     @Test
+    fun taggingAnUnfinishedFileNeverLosesItsAudio() {
+        val sizes = listOf(
+            436L to 400L, 0L to 0L, 36L to 0L, 0L to 400L, 36L to 400L, 436L to 0L,
+            0xFFFF_FFFFL to 0xFFFF_FFFFL, 0x7FFF_F024L to 0x7FFF_F000L,
+        )
+        val tags = TagBundle(mapOf(TagField.TITLE to listOf("a title")))
+        for (audio in listOf(ByteArray(400) { (it * 7 + 1).toByte() }, ByteArray(400) { if (it < 300) 0 else it.toByte() })) {
+            for ((riff, data) in sizes) for (known in listOf(true, false)) {
+                val file = wave(audio).also { le(it, 4, riff, 4); le(it, 40, data, 4) }
+                val what = "sizes $riff and $data, known source size $known"
+                val sink = ByteArrayAudioSink()
+                try {
+                    AudioKodec.writeTags(OggDamageFixtures.source(file, known), tags, sink)
+                } catch (refused: UnsupportedFeatureException) {
+                    assertEquals(0L, sink.position, what)
+                    assertEquals(false, riff == 436L && data == 400L, what)
+                    continue
+                }
+                val tagged = sink.toByteArray()
+                assertContentEquals(AudioKodec.decode(wave(audio)).samples, AudioKodec.decode(tagged).samples, what)
+                assertEquals("a title", AudioKodec.readTags(tagged)[TagField.TITLE], what)
+            }
+        }
+        val piped = aiff(ByteArray(400), 16, 1).also { be(it, 4, 0x7F00_002EL, 4); be(it, 42, 0x7F00_0008L, 4) }
+        val sink = ByteArrayAudioSink()
+        assertFailsWith<AudioKodecException> { AudioKodec.writeTags(piped.asAudioSource(), tags, sink) }
+        assertEquals(0L, sink.position)
+    }
+
+    @Test
     fun anEmptyWaveFileStaysEmpty() {
         assertEquals(0L, AudioKodec.probe(wave(ByteArray(0))).durationFrames)
         val chunk = "LIST".encodeToByteArray() + byteArrayOf(4, 0, 0, 0) + "INFO".encodeToByteArray()
@@ -205,11 +237,20 @@ class ContainerSizeTest {
             Triple((115L shl 16) or 4, 0, listOf(l to 1, r to 2, c to 3, AudioChannel.BACK_CENTER to 4)),
             Triple((116L shl 16) or 4, 0, listOf(l to 2, r to 3, c to 1, AudioChannel.BACK_CENTER to 4)),
             Triple(1L shl 16, 0xF, listOf(l to 1, r to 2, c to 3, lfe to 4)),
+            Triple(
+                (128L shl 16) or 8, 0,
+                listOf(
+                    l to 1, r to 2, c to 3, lfe to 4, AudioChannel.BACK_LEFT to 7, AudioChannel.BACK_RIGHT to 8,
+                    AudioChannel.SIDE_LEFT to 5, AudioChannel.SIDE_RIGHT to 6,
+                ),
+            ),
+            // ffmpeg and Apple disagree on the order under this one.
+            Triple((126L shl 16) or 8, 0, List(8) { AudioChannel.UNKNOWN to it + 1 }),
         )
         for ((tag, bitmap, expected) in cases) for (behind in listOf(false, true)) {
             val chunk = "CHAN".encodeToByteArray() + ByteArray(16).also { be(it, 0, 12, 4); be(it, 4, tag, 4); be(it, 8, bitmap.toLong(), 4) }
-            val audio = ByteArray(8).also { for (i in 0 until 4) be(it, i * 2, (i + 1) * 1000L, 2) }
-            val file = aiff(audio, 16, 4, if (behind) ByteArray(0) else chunk, if (behind) chunk else ByteArray(0))
+            val audio = ByteArray(expected.size * 2).also { for (i in expected.indices) be(it, i * 2, (i + 1) * 1000L, 2) }
+            val file = aiff(audio, 16, expected.size, if (behind) ByteArray(0) else chunk, if (behind) chunk else ByteArray(0))
             val decoded = AudioKodec.decode(file)
             assertEquals(expected.map { it.first }, decoded.format.channelLayout.channels, "tag $tag, behind $behind")
             assertEquals(expected.map { it.second }, decoded.samples.map { (it * 32768 / 1000).toInt() }, "tag $tag, behind $behind")

@@ -106,7 +106,8 @@
   file whose audio starts at an offset that is not a multiple of 8. Alignment bytes that ffmpeg and
   sox count as audio in 24-bit and GSM files no longer make a strict decode fail.
 - WAV files whose sizes were never written, or were written by sox to a pipe, play to the end of the
-  file. Sizes of piped sox AIFF files are recognized too.
+  file. Sizes of piped sox AIFF files are recognized too. `writeTags` refuses a WAV file like that
+  before it writes anything.
 - `AudioInfo.durationFrames` and `dataSize` of a WAV, Wave64, AIFF, CAF or AU file that was cut
   short now give what the file holds and not what its header promises. A strict decode still throws.
 - The frame count that RF64, BW64 and `fact` state is used only for codings with padded blocks, such
@@ -116,6 +117,7 @@
   reserved bits, is read as `ChannelLayout.fromWaveMask` documents instead of being refused.
 - AIFF reads its speakers from the `CHAN` chunk and writes that chunk for three or more channels.
   Without it, three or more channels are now `UNKNOWN`; they were given the canonical layout before.
+- The 7.1 layout tag of Core Audio is understood in AIFF, CAF and MP4 files, in the order Apple gives it.
 - A last G.726 block that is cut short counts in `durationFrames`, so the length matches what is
   decoded.
 - DSF and DSDIFF files behind an ID3v2 tag decode from the right place; they gave noise before.

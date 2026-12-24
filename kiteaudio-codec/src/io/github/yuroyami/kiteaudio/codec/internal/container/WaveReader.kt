@@ -62,8 +62,10 @@ internal object WaveReader {
             "RF64", "BW64" -> true
             else -> throw CorruptStreamException("expected 'RIFF' or 'RF64' but found '$riffId'", 0)
         }
-        val declaredRiffSize = reader.readU32Le()
+        reader.readU32Le()
         reader.expectFourCc("WAVE", "RIFF form type")
+        val sizes = if (isRf64) null else statedSizes(reader)
+        reader.seek(12)
 
         var fmt: WaveFormat? = null
         var dataOffset = -1L
@@ -73,12 +75,8 @@ internal object WaveReader {
         var chunkIndex = 0
 
         val sourceSize = reader.size
-        // A writer that never came back to the header leaves 0 or -1 here.
-        var declaredRiffEnd = if (isRf64 || declaredRiffSize == 0L || declaredRiffSize == 0xFFFF_FFFFL) {
-            -1L
-        } else {
-            declaredRiffSize + 8L
-        }
+        // RF64 states its end in ds64.
+        var declaredRiffEnd = sizes?.formEnd ?: -1L
         var riffEnd = if (declaredRiffEnd < 0) {
             sourceSize
         } else {
@@ -99,13 +97,7 @@ internal object WaveReader {
                 // A chunk header is eight bytes. Stopping when exactly eight are
                 // left would skip a final zero-length chunk, and an empty 'data'
                 // chunk is exactly that.
-                if (riffEnd in 1 until reader.position + 8) {
-                    // A form that ends before its audio while the file goes on
-                    // has the size of a file that was never finished.
-                    if (audioFound || isRf64 || declaredRiffEnd < 0 || sourceSize in 0..declaredRiffEnd) break
-                    declaredRiffEnd = -1L
-                    riffEnd = sourceSize
-                }
+                if (riffEnd in 1 until reader.position + 8) break
                 if (sourceSize in 1 until reader.position + 8) break
                 val chunkId = try {
                     reader.readFourCc()
@@ -146,8 +138,7 @@ internal object WaveReader {
                 // body. Physical EOF is left for the decoder so tolerant mode can
                 // salvage a truncated payload, but no chunk may escape the form
                 // boundary stated by the container itself.
-                val unknownDataSize = !isRf64 && chunkId == "data" && dataOffset < 0 &&
-                    isUnknownDataSize(reader, bodyStart, chunkSize, fmt)
+                val unknownDataSize = chunkStart == sizes?.unknownDataAt
                 if (!unknownDataSize && chunkSize > Long.MAX_VALUE - bodyStart) {
                     throw CorruptStreamException("chunk '$chunkId' size overflows 64 bits", chunkStart)
                 }
@@ -166,14 +157,10 @@ internal object WaveReader {
                     throw CorruptStreamException("chunk '$chunkId' does not advance", chunkStart)
                 }
                 if (!unknownDataSize && declaredRiffEnd >= 0 && next > declaredRiffEnd) {
-                    if (audioFound || isRf64 || sourceSize in 0..declaredRiffEnd) {
-                        throw CorruptStreamException(
-                            "RIFF chunk '$chunkId' extends past the end of its enclosing form",
-                            chunkStart,
-                        )
-                    }
-                    declaredRiffEnd = -1L
-                    riffEnd = sourceSize
+                    throw CorruptStreamException(
+                        "RIFF chunk '$chunkId' extends past the end of its enclosing form",
+                        chunkStart,
+                    )
                 }
 
                 when (chunkId) {
@@ -284,27 +271,80 @@ internal object WaveReader {
         )
     }
 
+    /** The sizes in the header of a RIFF file that can be relied on. */
+    class StatedSizes(
+        /** Where the form ends, or -1 when that was never written. */
+        val formEnd: Long,
+        /** Where the `data` chunk starts when its size was never written, and otherwise -1. */
+        val unknownDataAt: Long,
+        /** True when the file has audio and one of the two is unknown. */
+        val unfinished: Boolean,
+    )
+
+    /**
+     * Tells which sizes of a RIFF file mean something.
+     *
+     * A program that stops early, or writes to a pipe, never comes back to its
+     * header. That leaves 0, -1 or the sizes of an empty file there, or the
+     * ones sox makes up. The form is unknown when it ends before its audio
+     * does and the file goes on.
+     *
+     * Reading and tag writing both ask here, so that a file is never edited by
+     * sizes that it is not played by.
+     */
+    fun statedSizes(reader: SourceReader): StatedSizes {
+        reader.seek(4)
+        val size = reader.readU32Le()
+        val stated = if (size == 0L || size == 0xFFFF_FFFFL) -1L else size + 8L
+        val sourceSize = reader.size
+        fun escapes(end: Long) = stated in 0 until end && sourceSize !in 0..stated
+        var formEnd = stated
+        var blockAlign = 1
+        var at = 12L
+        val head = ByteArray(16)
+        while (true) {
+            reader.seek(at)
+            if (reader.readSome(head, 0, 8) < 8) break
+            val body = at + 8
+            val chunkSize = readU32Le(head, 4)
+            val next = body + chunkSize + chunkSize % 2
+            when (head.decodeToString(0, 4)) {
+                "fmt " -> if (chunkSize >= 14 && reader.readSome(head, 0, 14) == 14) {
+                    blockAlign = maxOf(1, readU16Le(head, 12))
+                }
+                "data" -> {
+                    val unknown = isUnknownDataSize(reader, body, chunkSize, blockAlign)
+                    if (escapes(if (unknown) body else next)) formEnd = -1L
+                    return StatedSizes(formEnd, if (unknown) at else -1L, unknown || formEnd < 0)
+                }
+            }
+            if (escapes(next)) formEnd = -1L
+            at = next
+        }
+        // Without audio there is nothing to go by but what is stated.
+        return StatedSizes(stated, -1L, false)
+    }
+
     /**
      * True when a `data` size states nothing: -1, the size sox writes to a
      * pipe when the file is shorter, or 0 in front of bytes that are no other
      * chunk, which an interrupted recorder leaves.
      */
-    private fun isUnknownDataSize(reader: SourceReader, bodyStart: Long, size: Long, format: WaveFormat?): Boolean {
+    private fun isUnknownDataSize(reader: SourceReader, bodyStart: Long, size: Long, blockAlign: Int): Boolean {
         if (size == 0xFFFF_FFFFL) return true
         val left = if (reader.size >= 0) reader.size - bodyStart else Long.MAX_VALUE
         if (size > 0) {
-            return format != null && (reader.size < 0 || size > left) &&
-                WaveForm.isPipeSize(size, WaveForm.WAVE_PIPE_BYTES, format.sampleCodec.blockBytes)
+            return (reader.size < 0 || size > left) && WaveForm.isPipeSize(size, WaveForm.WAVE_PIPE_BYTES, blockAlign)
         }
         val head = ByteArray(9)
         reader.seek(bodyStart)
-        val got = reader.readSome(head, 0, head.size)
-        reader.seek(bodyStart)
-        if (got < head.size) return false
+        if (reader.readSome(head, 0, head.size) < head.size) return false
         val named = (0 until 4).all { head[it] in 0x20..0x7E }
-        val following = (4 until 8).fold(0L) { sum, i -> sum or ((head[i].toLong() and 0xFF) shl (8 * (i - 4))) }
-        return !(named && following <= left - 8)
+        return !(named && readU32Le(head, 4) <= left - 8)
     }
+
+    private fun readU32Le(bytes: ByteArray, at: Int): Long =
+        readU16Le(bytes, at).toLong() or (readU16Le(bytes, at + 2).toLong() shl 16)
 
     private fun readDs64(
         reader: SourceReader,

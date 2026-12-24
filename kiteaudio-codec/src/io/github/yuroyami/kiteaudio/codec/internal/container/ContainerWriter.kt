@@ -43,9 +43,10 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
  */
 internal object ContainerWriter {
 
-    /** The largest value a 32-bit size field can hold. */
     /** Core Audio's layout tag for speakers given as a bitmap, whose bits are those of a WAV mask. */
     private const val CHANNEL_BITMAP_TAG = 0x1_0000L
+
+    /** The largest value a 32-bit size field can hold. */
     private const val MAX_32 = 0xFFFF_FFFFL
 
     fun write(
@@ -336,9 +337,6 @@ internal object ContainerWriter {
      * Codecs whose block holds one frame are fed in large chunks, and block
      * codecs one block at a time. The last block of a block codec is padded
      * with silence, which is why the frame count goes in the container.
-     */
-    /**
-     * Encodes [pcm] to its end and returns the frames it had.
      *
      * With a [limitFrames] that a container sets for a coding of one frame a
      * block, no more than that is written, and a source that has more ends

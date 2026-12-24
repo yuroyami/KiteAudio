@@ -773,8 +773,13 @@ internal object CafReader {
      * pair, matching the WAV assignment for five and six channels, and its
      * centre surround to the back centre. Arrangements that would need
      * a guess between side and back speakers are refused rather than
-     * relabelled. The two tags that state no positions at all give unknown
-     * channels, which is what they mean.
+     * relabelled. MPEG 7.1 C names a surround and a rear surround pair, which
+     * are the side and the back pair, so it needs no guess. MPEG 7.1 A is left
+     * out: Apple puts the surround pair before the two center speakers, and
+     * ffmpeg writes the centers first under the same tag, so that either order
+     * would play somebody's files from the wrong speakers. The two tags that
+     * state no positions at all give unknown channels, which is what they
+     * mean.
      */
     fun storedOrderForTag(tag: Long): List<AudioChannel>? {
         val count = (tag and 0xFFFF).toInt()
@@ -795,6 +800,7 @@ internal object CafReader {
             123 -> listOf(L, C, R, LS, RS, LFE) // MPEG 5.1 C
             124 -> listOf(C, L, R, LS, RS, LFE) // MPEG 5.1 D
             125 -> listOf(L, R, C, LFE, LS, RS, CS) // MPEG 6.1 A
+            128 -> listOf(L, R, C, LFE, AudioChannel.SIDE_LEFT, AudioChannel.SIDE_RIGHT, LS, RS) // MPEG 7.1 C
             131 -> listOf(L, R, CS) // ITU 2.1
             133 -> listOf(L, R, LFE) // DVD 4
             134 -> listOf(L, R, LFE, CS) // DVD 5

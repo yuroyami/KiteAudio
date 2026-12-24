@@ -7,6 +7,7 @@ import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.internal.container.RiffSizeTable
+import io.github.yuroyami.kiteaudio.codec.internal.container.WaveReader
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.internal.mp4.Mp4Metadata
 import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggTagWriter
@@ -399,6 +400,12 @@ internal object TagWriter {
     ): Long? {
         return when (container) {
             AudioContainer.WAV -> {
+                if (WaveReader.statedSizes(reader).unfinished) {
+                    throw UnsupportedFeatureException(
+                        "tags in a WAV whose sizes were never written",
+                        "the recording was not finished or went to a pipe; decode it and encode it again to complete the file",
+                    )
+                }
                 reader.seek(4)
                 val size = reader.readU32Le()
                 if (size < 4L) {

@@ -609,6 +609,7 @@ class HandBuiltFileTest {
             Case(121, intArrayOf(100, 200, 300, 400, 500, 600), ChannelLayout.SURROUND_5_1), // L R C LFE Ls Rs
             Case(122, intArrayOf(100, 200, 500, 600, 300, 400), ChannelLayout.SURROUND_5_1), // L R Ls Rs C LFE
             Case(124, intArrayOf(200, 300, 100, 600, 400, 500), ChannelLayout.SURROUND_5_1), // C L R Ls Rs LFE
+            Case(128, intArrayOf(100, 200, 300, 400, 700, 800, 500, 600), ChannelLayout.SURROUND_7_1), // L R C LFE Ls Rs Rls Rrs
             Case(138, intArrayOf(100, 200, 500, 300, 400), ChannelLayout.of(l, r, lfe, bl, br)), // L R Ls Rs LFE
         )
         for (case in cases) {
@@ -651,13 +652,12 @@ class HandBuiltFileTest {
         assertEquals(ChannelLayout.MONO, AudioKodec.probe(buildLayoutCaf(1, null, intArrayOf(1))).format.channelLayout)
 
         // A tag naming a count that disagrees with the description is corrupt,
-        // and a layout that would need a guess about side or back speakers is
-        // refused by name.
+        // and a layout whose order writers disagree on is refused by name.
         assertFailsWith<CorruptStreamException> {
             AudioKodec.probe(buildLayoutCaf(6, (121L shl 16) or 5L, stored))
         }
         assertFailsWith<UnsupportedFeatureException> {
-            AudioKodec.probe(buildLayoutCaf(8, (128L shl 16) or 8L, IntArray(8)))
+            AudioKodec.probe(buildLayoutCaf(8, (126L shl 16) or 8L, IntArray(8)))
         }
     }
 
