@@ -6,6 +6,7 @@ import io.github.yuroyami.kiteaudio.codec.AudioInfo
 import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
+import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFormatException
 import io.github.yuroyami.kiteaudio.codec.internal.PacketCodec
 import io.github.yuroyami.kiteaudio.codec.internal.PacketIndex
@@ -25,8 +26,8 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagFormat
  * Matroska times its Blocks in TimestampScale units, a millisecond by
  * default, which cannot place a sample. So the timeline is built from the
  * frames themselves: each is counted from its own header, and the track's
- * CodecDelay and the last Block's DiscardPadding trim the two ends, which is
- * how the format carries Opus's pre-skip and end trim.
+ * CodecDelay trims the start and each Block's DiscardPadding the end of that
+ * Block, which is how the format carries Opus's pre-skip and end trim.
  */
 internal object MatroskaContainer {
 
@@ -39,6 +40,8 @@ internal object MatroskaContainer {
         val trimStart: Long,
         val playFrames: Long,
         val info: AudioInfo,
+        /** Where the file ends early, or null when it does not. */
+        val truncatedAt: Long?,
     )
 
     fun info(reader: SourceReader, options: DecodeOptions): AudioInfo = open(reader, options).info
@@ -49,6 +52,9 @@ internal object MatroskaContainer {
             AudioContainer.MATROSKA,
             "this Matroska file holds ${opened.choice.name}, which AudioKodec cannot decode yet. Its headers, tags and chapters are readable.",
         )
+        if (opened.truncatedAt != null && opened.index.count == 0) {
+            throw TruncatedStreamException("a Matroska file ends before its first whole frame", reader.absoluteOffset(opened.truncatedAt))
+        }
         val largest = opened.index.largestPacket
         options.checkAllocation(largest.toLong(), "reading a $largest-byte frame")
         val inner = build(opened.largestRestored)
@@ -93,22 +99,39 @@ internal object MatroskaContainer {
     private fun open(reader: SourceReader, options: DecodeOptions): Opened {
         val file = MatroskaReader.read(reader, options, withFrames = true)
         val track = file.audio ?: throw UnsupportedFormatException(AudioContainer.MATROSKA, "this Matroska file has no audio track")
+        val walk = reader.sparse()
         val frames = file.frames ?: throw CorruptStreamException("a Matroska file's frames could not be placed")
-        val first = if (frames.count > 0) restored(reader, track, frames.offsets[0], frames.sizes[0], options, frames.sizes[0]) else null
+        // A source of unknown size shows its end only in a frame's bytes.
+        var truncatedAt = file.truncatedAt
+        var count = frames.count
+        val first = if (count == 0) null else try {
+            restored(reader, track, frames.offsets[0], frames.sizes[0], options, frames.sizes[0])
+        } catch (_: TruncatedStreamException) {
+            truncatedAt = frames.offsets[0]
+            count = 0
+            null
+        }
         val choice = MatroskaCodecs.choose(track, reader, options, first)
         val rate = choice.format.sampleRate
 
         // Count every frame's samples from its own header.
-        val starts = LongArray(frames.count + 1)
+        var starts = LongArray(count + 1)
+        var paddings: IntArray? = null
         val counter = choice.counter?.invoke()
         var total = 0L
         var largestRestored = 0
-        for (i in 0 until frames.count) {
+        for (i in 0 until count) {
             starts[i] = total
             val samples = if (counter == null) {
                 0
             } else {
-                val head = if (choice.headerBytes == 0 && !track.zlib) EMPTY else restored(reader, track, frames.offsets[i], frames.sizes[i], options, choice.headerBytes)
+                val head = if (choice.headerBytes == 0 && !track.zlib) EMPTY else try {
+                    restored(walk, track, frames.offsets[i], frames.sizes[i], options, choice.headerBytes)
+                } catch (_: TruncatedStreamException) {
+                    truncatedAt = frames.offsets[i]
+                    count = i
+                    break
+                }
                 val size = if (track.zlib) head.size else frames.sizes[i] + (track.strippedHeader?.size ?: 0)
                 if (size > largestRestored) largestRestored = size
                 try {
@@ -117,13 +140,22 @@ internal object MatroskaContainer {
                     throw CorruptStreamException(failure.message ?: "a damaged Matroska frame", reader.absoluteOffset(frames.offsets[i]))
                 }
             }
-            total += samples
+            // What the last Block discards is trimmed off the whole below.
+            val padding = if (i < frames.count - 1) framesOf(frames.paddings?.get(i) ?: 0L, rate).coerceAtMost(samples.toLong()).toInt() else 0
+            if (padding > 0) (paddings ?: IntArray(frames.count).also { paddings = it })[i] = padding
+            total += samples - padding
         }
-        starts[frames.count] = total
-        val index = PacketIndex(frames.offsets, frames.sizes, starts)
+        starts[count] = total
+        if (count < frames.count) starts = starts.copyOf(count + 1)
+        val index = PacketIndex(
+            if (count < frames.count) frames.offsets.copyOf(count) else frames.offsets,
+            if (count < frames.count) frames.sizes.copyOf(count) else frames.sizes,
+            starts, paddings,
+            truncatedAt?.let(reader::absoluteOffset),
+        )
 
-        val trimStart = (track.codecDelay.toDouble() * rate / 1e9).let { kotlin.math.round(it).toLong() }.coerceIn(0L, total)
-        val endTrim = (frames.discardPadding.toDouble() * rate / 1e9).let { kotlin.math.round(it).toLong() }.coerceIn(0L, total - trimStart)
+        val trimStart = framesOf(track.codecDelay, rate).coerceIn(0L, total)
+        val endTrim = framesOf(if (count == frames.count && count > 0) frames.paddings?.get(count - 1) ?: 0L else 0L, rate).coerceIn(0L, total - trimStart)
         val playFrames = if (counter == null) {
             // Without a decoder the frames cannot be counted; the segment's stated duration is the length.
             ((file.durationNs ?: 0.0) * rate / 1e9).toLong()
@@ -144,10 +176,12 @@ internal object MatroskaContainer {
             dataSize = audioBytes,
         )
         if (counter == null) largestRestored = frames.sizes.maxOrNull() ?: 0
-        return Opened(choice, track, index, largestRestored, trimStart, playFrames, info)
+        return Opened(choice, track, index, largestRestored, trimStart, playFrames, info, truncatedAt)
     }
 
     private val EMPTY = ByteArray(0)
+
+    private fun framesOf(nanoseconds: Long, rate: Int): Long = kotlin.math.round(nanoseconds.toDouble() * rate / 1e9).toLong()
 
     /** The first [limit] bytes of a frame as the codec sees it, with its content encoding undone. */
     private fun restored(reader: SourceReader, track: MatroskaReader.Track, offset: Long, size: Int, options: DecodeOptions, limit: Int): ByteArray {

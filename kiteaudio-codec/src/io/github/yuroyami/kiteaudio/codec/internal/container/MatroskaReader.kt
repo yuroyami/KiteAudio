@@ -43,8 +43,8 @@ internal object MatroskaReader {
         val sizes: IntArray,
         /** Each frame's Block timestamp in nanoseconds; laced frames share their Block's. */
         val timestamps: LongArray,
-        /** Nanoseconds the last frame's Block says to discard from its end. */
-        val discardPadding: Long,
+        /** Nanoseconds to discard from the end of a frame that ends a Block with DiscardPadding, or null when none does. */
+        val paddings: LongArray?,
         val count: Int,
     )
 
@@ -62,6 +62,8 @@ internal object MatroskaReader {
         /** Every SimpleTag that applies to the whole segment or to [audio]. */
         val tags: List<RawTagEntry>,
         val chapters: List<Chapter>,
+        /** Where the first element starts that the file ends inside of, or null for a whole file. */
+        val truncatedAt: Long?,
     )
 
     private const val EBML = 0x1A45DFA3L
@@ -71,9 +73,14 @@ internal object MatroskaReader {
 
     /**
      * Reads the file. With [withFrames] false the Clusters are skipped, which
-     * is enough to probe it and read its tags.
+     * is enough to read its tags.
+     *
+     * A file that ends early gives what lies before the first element that
+     * does not fit in it, with [File.truncatedAt] set.
      */
-    fun read(reader: SourceReader, options: DecodeOptions, withFrames: Boolean): File {
+    fun read(source: SourceReader, options: DecodeOptions, withFrames: Boolean): File {
+        // Blocks of other tracks, video above all, are stepped over.
+        val reader = source.sparse()
         val ebml = Ebml.header(reader, 0) ?: throw TruncatedStreamException("a Matroska file is empty", 0)
         if (ebml.id != EBML || ebml.size == Ebml.UNKNOWN_SIZE) throw CorruptStreamException("a Matroska file does not begin with an EBML header", 0)
         var docType = "matroska"
@@ -94,8 +101,9 @@ internal object MatroskaReader {
         val tagBlocks = ArrayList<Pair<Long?, List<RawTagEntry>>>()
         val chapters = ArrayList<Chapter>()
         val clusters = ArrayList<Ebml.Header>()
+        var truncatedAt: Long? = null
 
-        children(reader, segment) { child ->
+        children(reader, segment, cut = { truncatedAt = it }) { child ->
             when (child.id) {
                 MatroskaIds.INFO -> children(reader, child) { info ->
                     when (info.id) {
@@ -126,10 +134,11 @@ internal object MatroskaReader {
         }
         if (scale <= 0) throw CorruptStreamException("a Matroska TimestampScale of $scale", segment.offset)
         val audio = tracks.firstOrNull()
+        if (audio == null) truncatedAt?.let { throw TruncatedStreamException("a Matroska file ends before its audio track", it) }
         val tags = ArrayList<RawTagEntry>()
         for ((target, entries) in tagBlocks) if (target == null || target == audio?.uid) tags.addAll(entries)
-        val frames = if (withFrames && audio != null) frames(reader, clusters, audio, scale, options) else null
-        return File(docType, scale, duration?.let { it * scale }, title, tracks, audio, frames, tags, chapters)
+        val frames = if (withFrames && audio != null) frames(reader, clusters, audio, scale, options) { truncatedAt = it } else null
+        return File(docType, scale, duration?.let { it * scale }, title, tracks, audio, frames, tags, chapters, truncatedAt)
     }
 
     /**
@@ -137,14 +146,32 @@ internal object MatroskaReader {
      * skipping CRC-32 and Void elements. An element of unknown size, as a
      * live writer leaves a Segment or Cluster, ends where the data does or at
      * the first element that cannot be its child, RFC 8794 section 6.2.
+     *
+     * The walk also ends at a child the file ends inside of, and [cut] is
+     * told where. Only a Cluster is still visited then, for the Blocks in it
+     * that are whole.
      */
-    private inline fun children(reader: SourceReader, parent: Ebml.Header, visit: (Ebml.Header) -> Boolean) {
+    private inline fun children(
+        reader: SourceReader,
+        parent: Ebml.Header,
+        cut: (Long) -> Unit = { throw TruncatedStreamException("a Matroska element is cut short", it) },
+        visit: (Ebml.Header) -> Boolean,
+    ) {
         val unknown = parent.size == Ebml.UNKNOWN_SIZE
         var at = parent.dataOffset
         val end = if (unknown) (if (reader.size >= 0) reader.size else Long.MAX_VALUE) else parent.end
         while (at < end) {
-            val child = Ebml.header(reader, at) ?: return
+            val child = headerOrNull(reader, at)
+            if (child == null) {
+                if (!unknown || !endsAt(reader, at)) cut(at)
+                return
+            }
             if (unknown && ends(parent.id, child.id)) return
+            if (child.size != Ebml.UNKNOWN_SIZE && reader.size >= 0 && child.end > reader.size && (unknown || child.end <= end)) {
+                if (child.id == MatroskaIds.CLUSTER) visit(child)
+                cut(at)
+                return
+            }
             if (child.size != Ebml.UNKNOWN_SIZE && child.size > end - child.dataOffset) {
                 throw CorruptStreamException("a Matroska element runs past its parent", child.offset)
             }
@@ -154,11 +181,23 @@ internal object MatroskaReader {
         }
     }
 
+    /** The element header at [at], or null when the file ends before or inside it. */
+    private fun headerOrNull(reader: SourceReader, at: Long): Ebml.Header? = try {
+        Ebml.header(reader, at)
+    } catch (_: TruncatedStreamException) {
+        null
+    }
+
+    private fun endsAt(reader: SourceReader, at: Long): Boolean {
+        reader.seek(at)
+        return reader.exhausted()
+    }
+
     /** Where an element of unknown size ends: at the first element that cannot be its child, or at [limit]. */
     private fun endOfUnknown(reader: SourceReader, element: Ebml.Header, limit: Long): Long {
         var at = element.dataOffset
         while (at < limit) {
-            val child = Ebml.header(reader, at) ?: return limit
+            val child = headerOrNull(reader, at) ?: return limit
             if (ends(element.id, child.id)) return at
             if (child.size != Ebml.UNKNOWN_SIZE && child.size > limit - child.dataOffset) return limit
             if (child.size == Ebml.UNKNOWN_SIZE) checkUnknownAllowed(element, child)
@@ -344,47 +383,59 @@ internal object MatroskaReader {
         return Chapter(start, end, title, uid)
     }
 
-    /** Places every frame of [track] in the file, from the Clusters' Blocks. */
-    private fun frames(reader: SourceReader, clusters: List<Ebml.Header>, track: Track, scale: Long, options: DecodeOptions): Frames {
+    /** Places every frame of [track] in the file, from the Clusters' Blocks, up to where the file is [cut] short. */
+    private inline fun frames(reader: SourceReader, clusters: List<Ebml.Header>, track: Track, scale: Long, options: DecodeOptions, cut: (Long) -> Unit): Frames {
         val list = FrameList(options)
-        var discard = 0L
         for (cluster in clusters) {
             var base = 0L
-            children(reader, cluster) { e ->
-                when (e.id) {
-                    MatroskaIds.TIMESTAMP -> base = Ebml.unsigned(reader, e)
-                    MatroskaIds.SIMPLE_BLOCK -> block(reader, e, track, base, scale, list)
-                    MatroskaIds.BLOCK_GROUP -> {
-                        var mine = false
-                        var padding = 0L
-                        children(reader, e) { g ->
-                            when (g.id) {
-                                MatroskaIds.BLOCK -> mine = block(reader, g, track, base, scale, list)
-                                MatroskaIds.DISCARD_PADDING -> padding = Ebml.unsigned(reader, g).let { v ->
-                                    // A signed integer of the element's own width.
-                                    val bits = (g.size * 8).toInt()
-                                    if (bits in 1..63 && v and (1L shl (bits - 1)) != 0L) v - (1L shl bits) else v
+            var truncated: Long? = null
+            var current = cluster.offset
+            // A source of unknown size shows its end only inside an element.
+            try {
+                children(reader, cluster, cut = { truncated = it }) { e ->
+                    current = e.offset
+                    when (e.id) {
+                        MatroskaIds.TIMESTAMP -> base = Ebml.unsigned(reader, e)
+                        MatroskaIds.SIMPLE_BLOCK -> block(reader, e, track, base, scale, list)
+                        MatroskaIds.BLOCK_GROUP -> {
+                            var mine = false
+                            var padding = 0L
+                            children(reader, e) { g ->
+                                when (g.id) {
+                                    MatroskaIds.BLOCK -> mine = block(reader, g, track, base, scale, list)
+                                    MatroskaIds.DISCARD_PADDING -> padding = Ebml.unsigned(reader, g).let { v ->
+                                        // A signed integer of the element's own width.
+                                        val bits = (g.size * 8).toInt()
+                                        if (bits in 1..63 && v and (1L shl (bits - 1)) != 0L) v - (1L shl bits) else v
+                                    }
                                 }
+                                true
                             }
-                            true
+                            if (mine && padding > 0) list.discard(padding)
                         }
-                        if (mine) discard = padding
                     }
+                    true
                 }
-                true
+            } catch (_: TruncatedStreamException) {
+                truncated = current
+            }
+            truncated?.let {
+                cut(it)
+                return list.done()
             }
         }
-        return list.done(discard)
+        return list.done()
     }
 
     /** Adds the frames of one Block when it belongs to [track], and says whether it did. */
     private fun block(reader: SourceReader, element: Ebml.Header, track: Track, base: Long, scale: Long, list: FrameList): Boolean {
         if (element.size < 4) throw CorruptStreamException("a Matroska Block of ${element.size} bytes", element.offset)
         reader.seek(element.dataOffset)
-        val head = reader.readBytes(minOf(element.size, 8L + 255L * 9).toInt())
+        var head = reader.readBytes(minOf(element.size, UNLACED_HEAD).toInt())
         val (number, numberLength) = Ebml.vint(head, 0, head.size) ?: throw CorruptStreamException("a Matroska Block's track number is cut short", element.offset)
         if (number != track.number) return false
         var at = numberLength
+        if (at + 3 > head.size) throw CorruptStreamException("a Matroska Block of ${element.size} bytes", element.offset)
         val relative = ((head[at].toInt() shl 8) or (head[at + 1].toInt() and 0xFF)).toShort().toLong()
         val flags = head[at + 2].toInt() and 0xFF
         at += 3
@@ -395,6 +446,9 @@ internal object MatroskaReader {
             list.add(element.dataOffset + at, dataEnd - at, time, element.offset)
             return true
         }
+        if (at >= element.size) throw CorruptStreamException("a Matroska Block's lacing is cut short", element.offset)
+        reader.seek(element.dataOffset)
+        head = reader.readBytes(minOf(element.size, UNLACED_HEAD + 255L * 9).toInt())
         val count = (head[at].toInt() and 0xFF) + 1
         at++
         val sizes = LongArray(count)
@@ -437,19 +491,24 @@ internal object MatroskaReader {
         return true
     }
 
+    /** The most a Block has in front of its frames without lacing, and the lacing's frame count. */
+    private const val UNLACED_HEAD = 12L
+
     private class FrameList(private val options: DecodeOptions) {
         var offsets = LongArray(256)
         var sizes = IntArray(256)
         var times = LongArray(256)
+        var paddings: LongArray? = null
         var count = 0
 
         fun add(offset: Long, size: Long, time: Long, at: Long) {
             if (size > Int.MAX_VALUE) throw CorruptStreamException("a Matroska frame of $size bytes", at)
             if (count == offsets.size) {
-                options.checkAllocation(count * 2L * 20L, "indexing Matroska frames")
+                options.checkAllocation(count * 2L * 28L, "indexing Matroska frames")
                 offsets = offsets.copyOf(count * 2)
                 sizes = sizes.copyOf(count * 2)
                 times = times.copyOf(count * 2)
+                paddings = paddings?.copyOf(count * 2)
             }
             offsets[count] = offset
             sizes[count] = size.toInt()
@@ -457,6 +516,12 @@ internal object MatroskaReader {
             count++
         }
 
-        fun done(discard: Long) = Frames(offsets.copyOf(count), sizes.copyOf(count), times.copyOf(count), discard, count)
+        /** Records [padding] nanoseconds at the end of the frame added last. */
+        fun discard(padding: Long) {
+            val all = paddings ?: LongArray(offsets.size).also { paddings = it }
+            all[count - 1] = padding
+        }
+
+        fun done() = Frames(offsets.copyOf(count), sizes.copyOf(count), times.copyOf(count), paddings?.copyOf(count), count)
     }
 }

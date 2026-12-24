@@ -24,6 +24,11 @@ internal class SourceReader(
     bufferSize: Int = 64 * 1024,
     /** Absolute source position represented by logical position zero. */
     val baseOffset: Long = 0L,
+    /**
+     * For a walk over headers that lie far apart: each refill takes a few
+     * bytes after a jump, and more only while the reads stay close together.
+     */
+    private val sparse: Boolean = false,
 ) {
     init {
         require(baseOffset >= 0) { "base offset must not be negative, was $baseOffset" }
@@ -39,6 +44,8 @@ internal class SourceReader(
     )
     private var bufferStart = -1L
     private var bufferLength = 0
+    private var window = if (sparse) minOf(SPARSE_WINDOW, buffer.size) else buffer.size
+    private var nearSteps = 0
 
     /** Position of the next byte relative to [baseOffset]. */
     var position: Long = 0L
@@ -258,18 +265,30 @@ internal class SourceReader(
         }
     }
 
+    /** A second reader of the same bytes, positioned at their start, for a walk over headers that lie far apart. */
+    fun sparse(): SourceReader = SourceReader(source, options, baseOffset = baseOffset, sparse = true)
+
     private fun fill(at: Long): Boolean {
+        if (sparse) {
+            val gap = at - (bufferStart + bufferLength)
+            nearSteps = if (bufferStart >= 0 && gap in 0..SPARSE_GAP) nearSteps + 1 else 0
+            window = when {
+                nearSteps == 0 -> minOf(SPARSE_WINDOW, buffer.size)
+                nearSteps < SPARSE_STEPS -> window
+                else -> minOf(window * 2L, buffer.size.toLong()).toInt()
+            }
+        }
         // A short read can overwrite part of the old window before a later read fails.
         // Publish the new range only after the whole refill succeeds.
         bufferLength = 0
         var got = 0
-        while (got < buffer.size) {
+        while (got < window) {
             val logical = if (got > Long.MAX_VALUE - at) return false else at + got
             val n = readAtChecked(
                 absoluteOffset(logical),
                 buffer,
                 got,
-                buffer.size - got,
+                window - got,
             )
             if (n <= 0) break
             got += n
@@ -304,6 +323,15 @@ internal class SourceReader(
             throw CorruptStreamException("a source position overflows 64 bits", position)
         }
         position += count
+    }
+
+    private companion object {
+        /** What a sparse reader takes after a jump: an element's header and the few bytes behind it. */
+        const val SPARSE_WINDOW = 64
+
+        /** The farthest step that still counts as close, and how many of them in a row make the refills grow. */
+        const val SPARSE_GAP = 1_024L
+        const val SPARSE_STEPS = 16
     }
 }
 

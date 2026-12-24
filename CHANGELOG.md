@@ -80,6 +80,12 @@
   controller or transform is now ignored.
 - Synth: a note that an exclusive class cuts, or whose voice another note takes, fades out over 5
   ms. Before, it stopped within one sample, which is a click.
+- Probing or opening a Matroska or WebM file reads the header of each block and steps over the rest.
+  It read almost the whole file, video included.
+- A Matroska or WebM file that is cut short can be probed, and tolerant mode decodes its whole
+  blocks. It was refused in both modes.
+- DiscardPadding in Matroska is dropped from the block that states it. The end of the file lost
+  audio instead when an earlier block had it, as in files that mkvmerge appended.
 
 ## 0.4.0 - 2026-12-05
 

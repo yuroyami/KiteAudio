@@ -77,8 +77,9 @@ public object AudioKodec {
      * window. Ogg walks pages through the stream end and reads their payloads
      * to verify checksums. MPEG without a stored Xing or VBRI frame count, and
      * ADTS AAC, scan frame headers across the file for an exact duration.
-     * These paths can read the whole file; other formats read metadata and
-     * index tables.
+     * These paths can read the whole file. Matroska and WebM visit the header
+     * of every Block, which takes many small reads across the file but steps
+     * over the data. Other formats read metadata and index tables.
      * Opening Ogg performs the same page walk before playback.
      *
      * The source is not closed.

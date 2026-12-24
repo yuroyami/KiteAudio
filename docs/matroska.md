@@ -40,11 +40,13 @@ frames themselves: each frame's sample count comes from its own header, the
 way each codec's own container would count it, and the totals give the exact
 length and the index that seeking uses.
 
-Two elements trim the ends, which is how Matroska carries Opus's pre-skip and
+Two elements trim the audio, which is how Matroska carries Opus's pre-skip and
 end trim:
 
 - the track's CodecDelay, in nanoseconds, is taken from the start;
-- the last Block's DiscardPadding, in nanoseconds, is taken from the end.
+- a Block's DiscardPadding, in nanoseconds, is taken from the end of that
+  Block. It sits on the last Block of a file with one source, and where two
+  sources meet in an appended one.
 
 Matroska has no field for any other encoder delay. An MP3 or AAC stream
 copied in from its own container keeps the priming and padding its old
@@ -57,6 +59,11 @@ coding AudioKodec names but cannot decode.
 
 ## Structure
 
+- `probe` and `open` count the frames, so they visit the header of every Block
+  and step over the data. Video costs a few dozen bytes a Block.
+- A file that ends early opens, and its length is that of the whole Blocks
+  before the end. Tolerant mode decodes them. Strict mode raises
+  `TruncatedStreamException` after them.
 - Elements of unknown size, as live writers leave Segments and Clusters,
   end at the first element that cannot be their child.
 - SimpleBlocks and Blocks inside BlockGroups, with all three lacing schemes:

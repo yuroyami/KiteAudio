@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * Checks Matroska reading on every target, with files built here: every
@@ -207,6 +208,104 @@ class MatroskaTest {
         }
     }
 
+    @Test
+    fun aFileCutShortKeepsItsWholeBlocks() {
+        for (unknownSizes in listOf(false, true)) for (clusters in listOf(1, 5)) {
+            val good = matroska(track = pcmTrack(), blocks = List(20) { listOf(pcm(it * 100, 100)) }, unknownSizes = unknownSizes, clusters = clusters)
+            val firstBlock = AudioKodec.probe(good).dataOffset.toInt()
+            for (length in firstBlock - 60..good.size) for (hideSize in listOf(false, true)) {
+                val bytes = good.copyOf(length)
+                val source = { OggDamageFixtures.source(bytes, knownSize = !hideSize) }
+                val what = "$length of ${good.size} bytes, $clusters clusters, unknown element sizes $unknownSizes, hidden source size $hideSize"
+                val whole = (0 until 20).count { block -> endOf(good, firstBlock, block) <= length }
+                if (whole > 0) {
+                    val kept = AudioKodec.decode(source(), DecodeOptions(tolerant = true))
+                    assertEquals(whole * 100, kept.frames, what)
+                    assertContentEquals(expected(whole * 100), kept.samples, what)
+                } else {
+                    // Between two elements of unknown size, a cut file is a whole one without audio.
+                    val kept = try {
+                        AudioKodec.decode(source(), DecodeOptions(tolerant = true)).frames
+                    } catch (_: TruncatedStreamException) {
+                        0
+                    }
+                    assertEquals(0, kept, what)
+                }
+                if (length < firstBlock) continue
+                assertEquals(AudioCodec.PCM_INTEGER, AudioKodec.probe(source()).codec, what)
+                // Elements of unknown size can end after any block, so there a cut can go unnoticed.
+                if (!unknownSizes && length < good.size) assertFailsWith<TruncatedStreamException>(what) { AudioKodec.decode(source()) }
+            }
+        }
+    }
+
+    /** One past the data of block [index] of a file of 400-byte blocks, found by its samples. */
+    private fun endOf(file: ByteArray, firstBlock: Int, index: Int): Int = blockStarts(file, firstBlock)[index] + 400
+
+    private fun blockStarts(file: ByteArray, firstBlock: Int): List<Int> {
+        cached?.let { (key, value) -> if (key === file) return value }
+        val starts = ArrayList<Int>()
+        var at = firstBlock
+        repeat(20) { index ->
+            val wanted = pcm(index * 100, 100)
+            while (!wanted.indices.all { file[at + it] == wanted[it] }) at++
+            starts.add(at)
+            at += 400
+        }
+        cached = file to starts
+        return starts
+    }
+
+    private var cached: Pair<ByteArray, List<Int>>? = null
+
+    @Test
+    fun discardPaddingIsDroppedFromTheBlockThatStatesIt() {
+        fun padded(k: Int, ns: Long) = element(BLOCK_GROUP, element(BLOCK, byteArrayOf(0x81.toByte(), 0, 0, 0) + pcm(k * 480, 480)), uint(DISCARD_PADDING, ns))
+        fun file(vararg blocks: ByteArray) = element(EBML, text(DOC_TYPE, "matroska")) +
+            element(SEGMENT, element(TRACKS, pcmTrack()), element(CLUSTER, uint(TIMESTAMP, 0), *blocks))
+        fun simple(k: Int) = block(listOf(pcm(k * 480, 480)), Lacing.NONE, 0)
+        val all = expected(3 * 480)
+        fun kept(vararg ranges: IntRange) = ranges.map { all.copyOfRange(it.first * 2, (it.last + 1) * 2) }.reduce { a, b -> a + b }
+        val cases = listOf(
+            // 5 ms are 240 frames.
+            file(padded(0, 5_000_000), simple(1), simple(2)) to kept(0..239, 480..1439),
+            file(padded(0, 5_000_000), padded(1, 0), simple(2)) to kept(0..239, 480..1439),
+            file(padded(0, 5_000_000), padded(1, 2_500_000), padded(2, 5_000_000)) to kept(0..239, 480..839, 960..1199),
+            file(simple(0), padded(1, 10_000_000), simple(2)) to kept(0..479, 960..1439),
+        )
+        for ((bytes, wanted) in cases) {
+            assertEquals(wanted.size / 2L, AudioKodec.probe(bytes).durationFrames)
+            assertContentEquals(wanted, AudioKodec.decode(bytes).samples)
+            AudioKodec.open(bytes).use { decoder ->
+                for (target in listOf(0, 100, 239, 240, 241, 700, wanted.size / 2 - 1)) {
+                    assertEquals(target.toLong(), decoder.seek(target.toLong()))
+                    val frame = decoder.nextFrame()!!
+                    assertEquals(target.toLong(), frame.positionFrames)
+                    assertContentEquals(wanted.copyOfRange(target * 2, (target + frame.frameCount) * 2), frame.samples)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theBlocksOfOtherTracksAreSteppedOver() {
+        // A video track's blocks of 40 kB between the audio blocks.
+        val video = element(SIMPLE_BLOCK, byteArrayOf(0x82.toByte(), 0, 0, 0) + ByteArray(40_000) { 0x5A })
+        val blocks = List(200) { listOf(block(listOf(pcm(it * 100, 100)), Lacing.NONE, 0), video) }.flatten()
+        val bytes = element(EBML, text(DOC_TYPE, "matroska")) +
+            element(SEGMENT, element(TRACKS, pcmTrack()), element(CLUSTER, uint(TIMESTAMP, 0), *blocks.toTypedArray()))
+        var read = 0L
+        val inner = bytes.asAudioSource()
+        val source = object : AudioSource {
+            override val size = inner.size
+            override fun readAt(position: Long, into: ByteArray, offset: Int, count: Int): Int =
+                inner.readAt(position, into, offset, count).also { if (it > 0) read += it }
+            override fun close() = Unit
+        }
+        assertEquals(20_000, AudioKodec.probe(source).durationFrames)
+        assertTrue(read < 300_000, "probe read $read of ${bytes.size} bytes")
+    }
+
     internal fun hostileFixture(): ByteArray = matroska(track = pcmTrack(), blocks = List(2) { listOf(pcm(it * 8, 8)) }, lacing = Lacing.NONE)
 
     // Building files.
@@ -319,6 +418,9 @@ class MatroskaTest {
     }
 
     private companion object {
+        const val BLOCK_GROUP = 0xA0L
+        const val BLOCK = 0xA1L
+        const val DISCARD_PADDING = 0x75A2L
         const val EBML = 0x1A45DFA3L
         const val DOC_TYPE = 0x4282L
         const val SEGMENT = 0x18538067L

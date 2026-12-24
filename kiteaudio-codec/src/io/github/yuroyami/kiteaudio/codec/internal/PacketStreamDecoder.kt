@@ -25,6 +25,10 @@ internal class PacketIndex(
     val offsets: LongArray,
     val sizes: IntArray,
     val starts: LongArray,
+    /** Frames to drop from the end of each packet's output, already left out of [starts], or null when no packet has any. */
+    val paddings: IntArray? = null,
+    /** Where the container turned out to end early in the source, or null. The packets are the whole ones before it. */
+    val truncatedAt: Long? = null,
 ) {
     init {
         require(offsets.size == sizes.size && starts.size == sizes.size + 1) { "a packet index's arrays disagree in length" }
@@ -197,7 +201,7 @@ internal open class PacketStreamDecoder(
     /** Which of [produced] decoded frames to hand out, after skipping and trimming, or null for none. */
     private fun keep(produced: Int): Pair<Int, Int>? {
         var from = 0
-        var count = produced
+        var count = (produced - (index.paddings?.get(nextPacket - 1) ?: 0)).coerceAtLeast(0)
         if (pendingSkip > 0) {
             val drop = minOf(pendingSkip, count.toLong()).toInt()
             pendingSkip -= drop
@@ -212,7 +216,14 @@ internal open class PacketStreamDecoder(
     /** The next packet's length, read into [packet], or null at the end. */
     private fun readPacket(): Int? {
         check(!closed) { "this decoder is closed" }
-        if (ended || positionFrames >= playFrames) return null
+        if (ended) return null
+        if (positionFrames >= playFrames) {
+            if (index.truncatedAt != null && !options.tolerant) {
+                ended = true
+                throw TruncatedStreamException("the file ends after $positionFrames frames, inside its audio or before the end of its structure", index.truncatedAt)
+            }
+            return null
+        }
         if (nextPacket >= index.count) {
             ended = true
             if (!options.tolerant || !decodedAny) {
