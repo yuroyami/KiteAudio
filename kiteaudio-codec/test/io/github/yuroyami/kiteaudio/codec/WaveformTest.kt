@@ -105,4 +105,45 @@ class WaveformTest {
         assertEquals(count, pulled)
         return Triple(min, max, rms)
     }
+
+    @Test
+    fun smallPullsBetweenPushesGiveEveryBucketInOrder() {
+        val random = Random(3)
+        val reducer = WaveformReducer(2, 1)
+        val min = FloatArray(200)
+        val max = FloatArray(200)
+        val rms = FloatArray(200)
+        var pushed = 0
+        var pulled = 0
+        fun pull(most: Int) {
+            val count = reducer.pull(min, max, rms, maxBuckets = most)
+            for (b in 0 until count) {
+                assertEquals(pulled.toFloat(), max[2 * b])
+                assertEquals(-pulled.toFloat(), min[2 * b + 1])
+                assertEquals(pulled.toFloat(), rms[2 * b])
+                pulled++
+            }
+        }
+        repeat(2_000) {
+            val frames = random.nextInt(40)
+            reducer.push(FloatArray(frames * 2) { i -> (pushed + i / 2).toFloat() * if (i % 2 == 0) 1 else -1 })
+            pushed += frames
+            pull(random.nextInt(40))
+            assertEquals(pushed - pulled, reducer.availableBuckets)
+        }
+        reducer.finish()
+        while (reducer.availableBuckets > 0) pull(64)
+        assertEquals(pushed, pulled)
+        // A reset forgets what waits, and where the last pull stopped.
+        reducer.reset()
+        reducer.push(FloatArray(6) { 1f })
+        reducer.pull(min, max, rms, maxBuckets = 1)
+        reducer.reset()
+        assertEquals(0, reducer.availableBuckets)
+        pushed = 0
+        pulled = 0
+        reducer.push(FloatArray(6) { i -> (i / 2).toFloat() * if (i % 2 == 0) 1 else -1 })
+        pull(100)
+        assertEquals(3, pulled)
+    }
 }

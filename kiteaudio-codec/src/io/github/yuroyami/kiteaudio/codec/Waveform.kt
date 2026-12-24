@@ -36,6 +36,9 @@ public class WaveformReducer(
     private var readyMax = FloatArray(0)
     private var readyRms = FloatArray(0)
     private var ready = 0
+
+    /** The first bucket not yet pulled, and how many wait from there. */
+    private var head = 0
     private var finished = false
 
     /** How many finished buckets [pull] can take now. */
@@ -88,25 +91,25 @@ public class WaveformReducer(
         val room = minOf(min.size, max.size, rms.size) / channels - offset
         val count = minOf(ready, maxBuckets, maxOf(room, 0))
         val n = count * channels
-        readyMin.copyInto(min, offset * channels, 0, n)
-        readyMax.copyInto(max, offset * channels, 0, n)
-        readyRms.copyInto(rms, offset * channels, 0, n)
-        readyMin.copyInto(readyMin, 0, n, ready * channels)
-        readyMax.copyInto(readyMax, 0, n, ready * channels)
-        readyRms.copyInto(readyRms, 0, n, ready * channels)
+        val first = head * channels
+        readyMin.copyInto(min, offset * channels, first, first + n)
+        readyMax.copyInto(max, offset * channels, first, first + n)
+        readyRms.copyInto(rms, offset * channels, first, first + n)
         ready -= count
         return count
     }
+        head = if (ready == 0) 0 else head + count
 
     /** Forgets the stream so far, ready for another. */
     public fun reset() {
         clearBucket()
         ready = 0
         finished = false
+        head = 0
     }
 
     private fun emit() {
-        val at = ready * channels
+        val at = (head + ready) * channels
         for (c in 0 until channels) {
             readyMin[at + c] = min[c]
             readyMax[at + c] = max[c]
@@ -125,12 +128,25 @@ public class WaveformReducer(
 
     private fun reserve(buckets: Int) {
         val needed = buckets.toLong() * channels
-        if (needed <= readyMin.size) return
+        if (head.toLong() * channels + needed <= readyMin.size) return
         require(needed <= Int.MAX_VALUE) { "too many buckets are waiting to be pulled" }
-        val size = maxOf(needed, readyMin.size * 2L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        readyMin = readyMin.copyOf(size)
-        readyMax = readyMax.copyOf(size)
-        readyRms = readyRms.copyOf(size)
+        // Moving the waiting buckets to the front pays off only when at least as many were pulled.
+        // Otherwise a caller with many waiting would pay for all of them on every push.
+        val size = if (needed <= readyMin.size && head >= ready) {
+            readyMin.size
+        } else {
+            maxOf(needed, readyMin.size * 2L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
+        readyMin = moved(readyMin, size)
+        readyMax = moved(readyMax, size)
+        readyRms = moved(readyRms, size)
+        head = 0
+    }
+
+    /** The waiting buckets of [from] at the front of an array of [size], which is [from] itself when it has that size. */
+    private fun moved(from: FloatArray, size: Int): FloatArray {
+        val to = if (size == from.size) from else FloatArray(size)
+        return from.copyInto(to, 0, head * channels, (head + ready) * channels)
     }
 
     public companion object {

@@ -127,6 +127,7 @@
 - On WASI, a relative path opens from the `.` preopen when the host also grants `/`. Before, `/` always won.
 - `Dither.Tpdf` gives the same samples on JavaScript as on every other platform, and no longer shifts loud 24-bit samples up by a quarter step. Dithered 16 and 24-bit output differs from before.
 - `Pcm.remapChannels` fills the given output array also when both layouts are the same.
+- `WaveformReducer.pull` takes time for the buckets that it hands out, not for all that wait.
 
 ## 0.4.0 - 2026-12-05
 
