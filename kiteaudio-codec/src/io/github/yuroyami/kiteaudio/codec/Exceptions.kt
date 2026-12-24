@@ -14,6 +14,28 @@ public open class AudioKodecException(
 ) : Exception(message, cause)
 
 /**
+ * Reading from the [AudioSource] failed, which says nothing about its format.
+ *
+ * A disk or network error reported by a source with an [AudioKodecException]
+ * reaches the caller as this type, with the original as its [cause]. No
+ * operation takes it for a sign that the file is damaged or has no tags.
+ * An exception of any other type a source throws is passed on as it is.
+ */
+public class AudioSourceException(
+    message: String,
+    cause: Throwable? = null,
+) : AudioKodecException(message, cause)
+
+/**
+ * Rethrows a failure that does not describe the file: the source could not be
+ * read, or a limit the caller set was reached. Best-effort readers call this
+ * before they treat a failure as "there is nothing to read here".
+ */
+internal fun AudioKodecException.rethrowUnlessAboutTheFile() {
+    if (this is AudioSourceException || this is AllocationGuardException) throw this
+}
+
+/**
  * The bytes were recognised, but AudioKodec has no decoder for that format.
  *
  * The message always names the format, so a caller can route the file to a

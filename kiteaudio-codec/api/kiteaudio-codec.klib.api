@@ -548,6 +548,10 @@ final class io.github.yuroyami.kiteaudio.codec/AudioInfo { // io.github.yuroyami
     final fun toString(): kotlin/String // io.github.yuroyami.kiteaudio.codec/AudioInfo.toString|toString(){}[0]
 }
 
+final class io.github.yuroyami.kiteaudio.codec/AudioSourceException : io.github.yuroyami.kiteaudio.codec/AudioKodecException { // io.github.yuroyami.kiteaudio.codec/AudioSourceException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // io.github.yuroyami.kiteaudio.codec/AudioSourceException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
 final class io.github.yuroyami.kiteaudio.codec/ByteArrayAudioSink : io.github.yuroyami.kiteaudio.codec/AudioSink { // io.github.yuroyami.kiteaudio.codec/ByteArrayAudioSink|null[0]
     constructor <init>(kotlin/Int = ...) // io.github.yuroyami.kiteaudio.codec/ByteArrayAudioSink.<init>|<init>(kotlin.Int){}[0]
 

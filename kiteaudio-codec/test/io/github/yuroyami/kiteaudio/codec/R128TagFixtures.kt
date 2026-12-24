@@ -35,7 +35,7 @@ internal object R128TagFixtures {
     fun id3(key: String, value: String): ByteArray {
         val body = byteArrayOf(3) + key.encodeToByteArray() + byteArrayOf(0) + value.encodeToByteArray() + byteArrayOf(0)
         val frame = "TXXX".encodeToByteArray() + syncsafe(body.size) + byteArrayOf(0, 0) + body
-        return "ID3".encodeToByteArray() + byteArrayOf(4, 0, 0) + syncsafe(frame.size) + frame + ByteArray(32) { 0x55 }
+        return "ID3".encodeToByteArray() + byteArrayOf(4, 0, 0) + syncsafe(frame.size) + frame + TagBytes.mp3Audio
     }
 
     private fun page(packet: ByteArray, sequence: Int, flags: Int, granule: Long): ByteArray {

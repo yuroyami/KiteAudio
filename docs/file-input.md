@@ -22,7 +22,8 @@ extra storage stays bounded independently of file length. Positions and
 lengths are 64-bit, including Android Native's 32-bit targets and Windows.
 Ordinary files and symlinks to ordinary files are accepted; directories
 and other file types are refused. Opening failures use `kotlinx.io.IOException`;
-read failures use `AudioKodecException`. Closing twice has no effect.
+read failures use `AudioSourceException`, a subclass of `AudioKodecException`
+that says the file could not be read rather than that it is damaged. Closing twice has no effect.
 
 | Target or host | Backend |
 |---|---|

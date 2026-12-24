@@ -51,7 +51,7 @@ class TagDateConversionTest {
         val entries = AudioKodec.readTags(written).raw.blocks.single().entries
         assertEquals(listOf("2020-02-01T12:30"), entries.filter { it.key == "TDRC" }.map { it.text })
         assertTrue(entries.none { it.key in listOf("TYER", "TDAT", "TIME") })
-        assertContentEquals(DateConversionFixtures.audio, written.copyOfRange(written.size - 32, written.size))
+        assertContentEquals(DateConversionFixtures.audio, written.copyOfRange(written.size - DateConversionFixtures.audio.size, written.size))
     }
 
     @Test
@@ -66,7 +66,7 @@ class TagDateConversionTest {
                 assertEquals(listOf(value), tags.all(TagField.DATE))
                 assertEquals(listOf("1990"), tags.all(TagField.ORIGINAL_DATE))
                 assertEquals(listOf("2026-10-06T12:34:56"), tags.all(TagField.RELEASE_DATE))
-                assertContentEquals(DateConversionFixtures.audio, written.copyOfRange(written.size - 32, written.size))
+                assertContentEquals(DateConversionFixtures.audio, written.copyOfRange(written.size - DateConversionFixtures.audio.size, written.size))
                 if (version == 4) assertTrue(tags.raw.blocks.single().entries.none { it.key in listOf("TYER", "TDAT", "TIME", "TORY") })
             }
         }
@@ -85,7 +85,7 @@ class TagDateConversionTest {
                 for (target in 3..4) {
                     val written = AudioKodec.writeTags(source, read, TagWriteOptions(id3Version = target, padding = 0))
                     assertEquals(read.fields, AudioKodec.readTags(written).fields)
-                    assertContentEquals(DateConversionFixtures.audio, written.copyOfRange(written.size - 32, written.size))
+                    assertContentEquals(DateConversionFixtures.audio, written.copyOfRange(written.size - DateConversionFixtures.audio.size, written.size))
                 }
             }
         }
@@ -150,7 +150,7 @@ class TagDateConversionTest {
             }
             assertTrue(error.message.orEmpty().contains("DATE"))
             assertEquals(0L, sink.position)
-            assertContentEquals(DateConversionFixtures.audio, kept.copyOfRange(kept.size - 32, kept.size))
+            assertContentEquals(DateConversionFixtures.audio, kept.copyOfRange(kept.size - DateConversionFixtures.audio.size, kept.size))
         }
     }
 
@@ -204,7 +204,7 @@ class TagDateConversionTest {
     @Test
     fun supportedDatesWorkInEmbeddedAndExternalId3Carriers() {
         val fields = mapOf(TagField.DATE to listOf("2020-02-01T12:30"), TagField.ORIGINAL_DATE to listOf("1990"))
-        val prefix = DateConversionFixtures.stream(3, listOf("TYER" to "1990")).let { it.copyOf(it.size - 32) }
+        val prefix = DateConversionFixtures.stream(3, listOf("TYER" to "1990")).let { it.copyOf(it.size - DateConversionFixtures.audio.size) }
         val sources = listOf(DateConversionFixtures.audio to false, NativeTextListFixtures.wave() to false,
             NativeTextListFixtures.rf64() to false, NativeTextListFixtures.aiff() to false,
             NativeTextListFixtures.aiff(EncodeTarget.aiffFloat()) to false,
@@ -260,7 +260,7 @@ class TagDateConversionTest {
 }
 
 internal object DateConversionFixtures {
-    val audio = ByteArray(32) { 0x55 }
+    val audio = TagBytes.mp3Audio
 
     fun stream(version: Int, values: List<Pair<String, String>>, encoding: Int = 0): ByteArray {
         val frames = values.map { (key, value) ->

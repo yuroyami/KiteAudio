@@ -188,6 +188,7 @@ type.
 | `UnsupportedFeatureException` | The format is supported and this corner of it is not |
 | `CorruptStreamException` | The file contradicts its own format |
 | `TruncatedStreamException` | The file ends in the middle of something |
+| `AudioSourceException` | The source reported that it could not be read |
 | `AllocationGuardException` | A header asked for more memory than the options allow |
 
 Nothing else escapes a decoder because of the input, whatever the input.

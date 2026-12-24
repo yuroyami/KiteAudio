@@ -240,7 +240,7 @@ class HostileTagTest {
     @Test
     fun reservedItunesCommentsKeepTypedFailuresUnderTruncationAndMutation() {
         for (version in 2..4) {
-            val original = ItunesCommentFixtures.tag(version, 1) + ByteArray(32) { 0x55 }
+            val original = ItunesCommentFixtures.tag(version, 1) + TagBytes.mp3Audio
             for (length in 0..original.size) {
                 expectOnlyKiteFailures("iTunes comments truncated to $length bytes") {
                     AudioKodec.readTags(original.copyOf(length))
@@ -262,7 +262,7 @@ class HostileTagTest {
     fun artworkKeepsTypedFailuresUnderTruncationAndMutation() {
         val image = TagPicture(mimeType = "image/jpeg", bytes = byteArrayOf(-1, -40, 0, 1))
         val ape = ApeBytes(listOf("Cover Art (Artist)" to ("portrait.jpg\u0000".encodeToByteArray() + image.bytes))).also { it[36] = 2 }
-        val fixtures = (3..4).map { PictureTagFixtures.id3(listOf(image, image), it) + ByteArray(32) { 0x55 } + ape } + listOf(
+        val fixtures = (3..4).map { PictureTagFixtures.id3(listOf(image, image), it) + TagBytes.mp3Audio + ape } + listOf(
             TagStressFixtures.flac(listOf("COVERART=/9gAAQ==", "COVERARTMIME=image/jpeg")),
             PictureTagFixtures.flac(),
             R128TagFixtures.opus(listOf("METADATA_BLOCK_PICTURE=AAAAAwAAAAppbWFnZS9qcGVnAAAABWNvdmVyAAACgAAAAeAAAAAYAAAAAAAAAAT/2AAB")),
@@ -312,7 +312,7 @@ class HostileTagTest {
 
     @Test
     fun rawLoudnessTagsKeepTypedFailuresUnderTruncationAndMutation() {
-        val audio = ByteArray(32) { 0x55 }
+        val audio = TagBytes.mp3Audio
         val fixtures = (2..4).map { LoudnessTagFixtures.id3(it, 1, lists = it == 4) + audio } +
             (1..2).map { audio + LoudnessTagFixtures.ape(it, lists = true) }
         for (original in fixtures) {
@@ -410,7 +410,7 @@ class HostileTagTest {
             return block + block.size.toString().padStart(6, '0').encodeToByteArray() +
                 "LYRICS200".encodeToByteArray()
         }
-        val audio = ByteArray(32) { 0x55 }
+        val audio = TagBytes.mp3Audio
 
         // A key starting with a null once escaped as IllegalArgumentException.
         val nullKey = audio + lyrics3(byteArrayOf(0, 65, 66) + "00001X".encodeToByteArray())

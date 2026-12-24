@@ -56,7 +56,7 @@ class TagRepresentabilityTest {
     fun totalsWithoutNumbersSurviveId3AndApeOutput() {
         val tags = TagBundle(mapOf(TagField.TRACK_TOTAL to listOf("12"), TagField.DISC_TOTAL to listOf("2")))
         for (format in listOf(TagFormat.ID3V2_3, TagFormat.ID3V2_4, TagFormat.APEV2)) {
-            val written = AudioKodec.writeTags(ByteArray(32) { 0x55 }, tags, TagWriteOptions(formats = setOf(format), padding = 0))
+            val written = AudioKodec.writeTags(TagBytes.mp3Audio, tags, TagWriteOptions(formats = setOf(format), padding = 0))
             assertEquals(tags.fields, AudioKodec.readTags(written).fields)
         }
     }
@@ -66,7 +66,7 @@ class TagRepresentabilityTest {
         val tags = TagBundle(emptyMap(), chapters = rich.chapters)
         for ((source, options) in listOf(TagStressFixtures.flac(emptyList()) to TagWriteOptions.DEFAULT,
             R128TagFixtures.opus() to TagWriteOptions.DEFAULT,
-            ByteArray(32) { 0x55 } to TagWriteOptions(formats = setOf(TagFormat.APEV2)))) {
+            TagBytes.mp3Audio to TagWriteOptions(formats = setOf(TagFormat.APEV2)))) {
             val sink = ByteArrayAudioSink()
             val error = assertFailsWith<UnsupportedFeatureException> {
                 AudioKodec.writeTags(source.asAudioSource(), tags, sink, options)
@@ -80,7 +80,7 @@ class TagRepresentabilityTest {
     fun everyModelledFieldHasADefaultCarrier() {
         val fields = TagRepresentabilityFixtures.fields
         for (source in listOf(NativeTextListFixtures.wave(), NativeTextListFixtures.rf64(), NativeTextListFixtures.aiff(),
-            TagStressFixtures.flac(emptyList()), R128TagFixtures.opus(), ByteArray(32) { 0x55 })) {
+            TagStressFixtures.flac(emptyList()), R128TagFixtures.opus(), TagBytes.mp3Audio)) {
             var written = AudioKodec.writeTags(source, TagBundle(fields))
             repeat(2) {
                 val read = AudioKodec.readTags(written)
@@ -103,7 +103,7 @@ class TagRepresentabilityTest {
                     put(TagField.DISC_TOTAL, totals)
                 }
                 for (format in listOf(TagFormat.ID3V2_4, TagFormat.APEV2)) {
-                    var written = AudioKodec.writeTags(ByteArray(32) { 0x55 }, TagBundle(fields),
+                    var written = AudioKodec.writeTags(TagBytes.mp3Audio, TagBundle(fields),
                         TagWriteOptions(formats = setOf(format), padding = 0))
                     repeat(3) {
                         val read = AudioKodec.readTags(written)
@@ -114,7 +114,7 @@ class TagRepresentabilityTest {
                 if (numbers.size > 1 || totals.size > 1) {
                     val sink = ByteArrayAudioSink()
                     assertFailsWith<UnsupportedFeatureException> {
-                        AudioKodec.writeTags(ByteArray(32) { 0x55 }.asAudioSource(), TagBundle(fields), sink,
+                        AudioKodec.writeTags(TagBytes.mp3Audio.asAudioSource(), TagBundle(fields), sink,
                             TagWriteOptions(id3Version = 3))
                     }
                     assertEquals(0L, sink.position)
@@ -168,7 +168,7 @@ class TagRepresentabilityTest {
 
     @Test
     fun nativeChapterRefusalRespectsAnExistingExternalId3Carrier() {
-        val tagged = AudioKodec.writeTags(ByteArray(32) { 0x55 }, rich, TagWriteOptions(padding = 0))
+        val tagged = AudioKodec.writeTags(TagBytes.mp3Audio, rich, TagWriteOptions(padding = 0))
         val length = 10 + (0..3).fold(0) { result, i -> (result shl 7) or (tagged[6 + i].toInt() and 127) }
         val id3 = tagged.copyOf(length)
         val appended = id3.copyOf(length + 10).also { bytes ->
@@ -198,7 +198,7 @@ class TagRepresentabilityTest {
     @Test
     fun anEmptySelectionStillRemovesWritableTagsDeliberately() {
         for (source in listOf(NativeTextListFixtures.wave(), NativeTextListFixtures.rf64(), NativeTextListFixtures.aiff(),
-            TagStressFixtures.flac(emptyList()), ByteArray(32) { 0x55 })) {
+            TagStressFixtures.flac(emptyList()), TagBytes.mp3Audio)) {
             val written = AudioKodec.writeTags(source, rich, TagWriteOptions(formats = emptySet()))
             assertTrue(AudioKodec.readTags(written).isEmpty)
         }
@@ -206,7 +206,7 @@ class TagRepresentabilityTest {
 
     @Test
     fun unrepresentableId3TextAndChapterBoundariesFailBeforeAnExternalPrefix() {
-        val prefix = AudioKodec.writeTags(ByteArray(32) { 0x55 }, TagBundle(mapOf(TagField.TITLE to listOf("Before"))),
+        val prefix = AudioKodec.writeTags(TagBytes.mp3Audio, TagBundle(mapOf(TagField.TITLE to listOf("Before"))),
             TagWriteOptions(padding = 0)).let { bytes ->
             val length = 10 + (0..3).fold(0) { result, i -> (result shl 7) or (bytes[6 + i].toInt() and 127) }
             bytes.copyOf(length)
@@ -232,7 +232,7 @@ class TagRepresentabilityTest {
 
     @Test
     fun nativeLoudnessLimitsAndNumberSeparatorsFailBeforeOutput() {
-        val prefix = AudioKodec.writeTags(ByteArray(32) { 0x55 }, TagBundle(mapOf(TagField.TITLE to listOf("Before"))),
+        val prefix = AudioKodec.writeTags(TagBytes.mp3Audio, TagBundle(mapOf(TagField.TITLE to listOf("Before"))),
             TagWriteOptions(padding = 0)).let { bytes ->
             val length = 10 + (0..3).fold(0) { result, i -> (result shl 7) or (bytes[6 + i].toInt() and 127) }
             bytes.copyOf(length)
@@ -250,7 +250,7 @@ class TagRepresentabilityTest {
                 val sink = ByteArrayAudioSink()
                 val value = if (field == TagField.COMMENT) "first\u0000second" else "3/12"
                 val error = assertFailsWith<UnsupportedFeatureException> {
-                    AudioKodec.writeTags(ByteArray(32) { 0x55 }.asAudioSource(), TagBundle(mapOf(field to listOf(value))),
+                    AudioKodec.writeTags(TagBytes.mp3Audio.asAudioSource(), TagBundle(mapOf(field to listOf(value))),
                         sink, TagWriteOptions(formats = setOf(format)))
                 }
                 assertTrue(error.message.orEmpty().contains(field.name))

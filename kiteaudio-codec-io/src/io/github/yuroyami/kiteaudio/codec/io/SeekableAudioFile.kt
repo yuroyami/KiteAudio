@@ -1,7 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec.io
 
-import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.AudioSource
+import io.github.yuroyami.kiteaudio.codec.AudioSourceException
 import kotlinx.io.IOException
 import kotlinx.io.files.Path
 
@@ -16,7 +16,7 @@ import kotlinx.io.files.Path
  * while reading it. Reads are capped at 64 KiB and temporary storage stays
  * bounded independently of file length. Closing the source releases the handle; [io.github.yuroyami.kiteaudio.codec.AudioKodec.open]
  * takes ownership and closes it with the decoder. Opening failures throw
- * [IOException]; read failures throw [AudioKodecException].
+ * [IOException]; read failures throw [AudioSourceException].
  */
 public fun Path.openAudioSource(): AudioSource {
     require('\u0000' !in toString()) { "a file path must not contain a null character" }
@@ -53,9 +53,9 @@ private class SeekableFileAudioSource(private val handle: FileReadHandle) : Audi
         val got = try {
             handle.readAt(position, into, offset, requested)
         } catch (failure: Throwable) {
-            throw AudioKodecException("reading the audio file at byte $position failed", failure)
+            throw AudioSourceException("reading the audio file at byte $position failed", failure)
         }
-        if (got !in -1..requested) throw AudioKodecException("the file handle returned an invalid $got-byte read")
+        if (got !in -1..requested) throw AudioSourceException("the file handle returned an invalid $got-byte read")
         return if (got == 0) -1 else got
     }
 

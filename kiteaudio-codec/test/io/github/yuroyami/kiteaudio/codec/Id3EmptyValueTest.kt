@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class Id3EmptyValueTest {
-    private val audio = ByteArray(21) { 0x55 }
+    private val audio = TagBytes.mp3Audio
 
     @Test
     fun emptyValuesSurviveReadingAndAnUnrelatedEditInEveryEncoding() {

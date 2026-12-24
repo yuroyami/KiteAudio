@@ -12,6 +12,7 @@ import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
+import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.dsp.InverseMdct
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggAnalyser
@@ -148,6 +149,7 @@ internal class VorbisDecoder(
             val page = try {
                 ogg.pageAt(at)
             } catch (failure: AudioKodecException) {
+                failure.rethrowUnlessAboutTheFile()
                 if (options.tolerant) return 0L
                 throw failure
             } ?: return 0L

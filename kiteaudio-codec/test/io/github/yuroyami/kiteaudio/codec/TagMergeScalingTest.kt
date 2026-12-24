@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class TagMergeScalingTest {
-    private val audio = ByteArray(21) { 0x55 }
+    private val audio = TagBytes.mp3Audio
 
     @Test
     fun publicFlacReadsKeepFirstSeenOrderWithManyCollidingAndRepeatedValues() {

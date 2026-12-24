@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class Id3V22UpgradeTest {
-    private val audio = ByteArray(41) { (it * 19).toByte() }
+    private val audio = TagBytes.mp3Audio
 
     @Test
     fun standardUnmodelledTextAndBinaryFramesUpgradeWithoutBlockingEdits() {

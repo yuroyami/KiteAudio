@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class TagTextPreservationTest {
-    private val audio = ByteArray(32) { 0x55 }
+    private val audio = TagBytes.mp3Audio
 
     @Test
     fun unrelatedEditsKeepExactTextAndEveryIdentityAcrossVersionsAndEncodings() {

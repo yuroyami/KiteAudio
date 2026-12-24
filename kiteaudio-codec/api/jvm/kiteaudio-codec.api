@@ -185,6 +185,11 @@ public abstract interface class io/github/yuroyami/kiteaudio/codec/AudioSource :
 	public abstract fun readAt (J[BII)I
 }
 
+public final class io/github/yuroyami/kiteaudio/codec/AudioSourceException : io/github/yuroyami/kiteaudio/codec/AudioKodecException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
 public final class io/github/yuroyami/kiteaudio/codec/AudioSourceKt {
 	public static final fun asAudioSource ([B)Lio/github/yuroyami/kiteaudio/codec/AudioSource;
 }

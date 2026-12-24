@@ -218,7 +218,7 @@ internal object Sniffer {
         if (available < 8) return -1
         val type = fourCcOf(bytes, at + 4)
         when (type) {
-            "ftyp", "moov", "mdat", "free", "skip", "wide", "uuid" -> Unit
+            "ftyp", "styp", "moov", "mdat", "free", "skip", "wide", "uuid" -> Unit
             else -> return -1
         }
         val small = Mp4Box.readU32(bytes, at)
@@ -236,7 +236,7 @@ internal object Sniffer {
             if (size != 0L && size < headerBytes) return -1
         }
         return when (type) {
-            "ftyp" -> if (available >= headerBytes + 8 && (size == 0L || size >= headerBytes + 8)) 0 else -1
+            "ftyp", "styp" -> if (available >= headerBytes + 8 && (size == 0L || size >= headerBytes + 8)) 0 else -1
             "moov", "mdat" -> 0
             "uuid" -> if (size >= headerBytes + 16) size else -1
             // A zero-sized padding box runs to EOF, so there is no next atom.

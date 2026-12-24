@@ -9,6 +9,7 @@ import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFormatException
+import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacDecoder
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacFrameReader
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacMetadata
@@ -486,6 +487,7 @@ internal object OggAnalyser {
             val packet = try {
                 packets.next()
             } catch (failure: AudioKodecException) {
+                failure.rethrowUnlessAboutTheFile()
                 return 0L
             } ?: return 0L
             if (packet.length > 0) {

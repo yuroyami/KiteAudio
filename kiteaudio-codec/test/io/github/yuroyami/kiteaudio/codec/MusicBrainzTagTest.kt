@@ -13,7 +13,7 @@ class MusicBrainzTagTest {
     private val owner = "http://musicbrainz.org"
     private val recording = "ebf79ba5-085e-48d2-9eb8-2d992fbf0f6d"
     private val replacement = "0383dadf-2a4e-4d10-a46a-e9e041da8eb3"
-    private val audio = ByteArray(31) { (it * 7).toByte() }
+    private val audio = TagBytes.mp3Audio
 
     @Test
     fun recordingIdentifiersAreReadFromAllId3VersionsAndTheLegacyAlias() {

@@ -12,7 +12,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class LoudnessTagPreservationTest {
-    private val audio = ByteArray(32) { 0x55 }
+    private val audio = TagBytes.mp3Audio
 
     @Test
     fun unknownId3LoudnessNamesSurviveEditsInEveryLegalTextEncoding() {

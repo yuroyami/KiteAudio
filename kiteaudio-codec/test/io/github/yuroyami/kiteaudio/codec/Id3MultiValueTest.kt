@@ -14,7 +14,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class Id3MultiValueTest {
-    private val audio = ByteArray(21) { 0x55 }
+    private val audio = TagBytes.mp3Audio
 
     @Test
     fun mappedAndCustomVersion24ListsSurviveAnUnrelatedEditInEveryEncoding() {

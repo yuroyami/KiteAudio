@@ -62,7 +62,7 @@ class DateConversionOracleTest {
         val samples = decode(source)
         val tag = DateConversionFixtures.stream(2,
             listOf("TYE" to "2020", "TDA" to "0102", "TIM" to "1230", "TOR" to "1990"), 1)
-        val file = File(directory, "version-two.mp3").also { it.writeBytes(tag.copyOf(tag.size - 32) + payload) }
+        val file = File(directory, "version-two.mp3").also { it.writeBytes(tag.copyOf(tag.size - TagBytes.mp3Audio.size) + payload) }
         assertEquals(listOf("2020-02-01T12:30"), probeDates(file))
         run(listOf(python, "-c", "from mutagen.id3 import ID3; import sys; t=ID3(sys.argv[1]); " +
             "v=t['TDRC'].text[0]; assert (v.year,v.month,v.day,v.hour,v.minute)==(2020,2,1,12,30)", file.path))

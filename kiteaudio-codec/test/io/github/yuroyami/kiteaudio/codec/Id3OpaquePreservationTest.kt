@@ -9,7 +9,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class Id3OpaquePreservationTest {
-    private val audio = ByteArray(32) { 0x55 }
+    private val audio = TagBytes.mp3Audio
 
     @Test
     fun sameVersionEditsKeepOpaquePayloadsAndRetentionFlags() {

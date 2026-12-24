@@ -65,7 +65,7 @@ class TagDateIdentityTest {
                     DateIdentityFixtures.values(written, "TDRC"))
                 assertEquals(if (field == TagField.RELEASE_DATE) changed else listOf("2026-10-06"),
                     DateIdentityFixtures.values(written, "TDRL"))
-                assertContentEquals(DateIdentityFixtures.audio, written.copyOfRange(written.size - 32, written.size))
+                assertContentEquals(DateIdentityFixtures.audio, written.copyOfRange(written.size - DateIdentityFixtures.audio.size, written.size))
             }
         }
     }
@@ -141,7 +141,7 @@ class TagDateIdentityTest {
 }
 
 internal object DateIdentityFixtures {
-    val audio = ByteArray(32) { 0x55 }
+    val audio = TagBytes.mp3Audio
 
     fun stream(recording: String? = null, release: String? = null, encoding: Int = 3): ByteArray {
         fun frame(key: String, value: String): ByteArray {

@@ -321,7 +321,8 @@ public object AudioKodec {
         val reader = SourceReader(source, options)
         val detected = try {
             containerOf(reader)
-        } catch (_: AudioKodecException) {
+        } catch (failure: AudioKodecException) {
+            failure.rethrowUnlessAboutTheFile()
             null
         }
         val container = detected?.container
@@ -363,7 +364,8 @@ public object AudioKodec {
         val root = SourceReader(source, decodeOptions)
         val detected = try {
             containerOf(root)
-        } catch (_: AudioKodecException) {
+        } catch (failure: AudioKodecException) {
+            failure.rethrowUnlessAboutTheFile()
             null
         }
         if (detected == null) {

@@ -166,7 +166,7 @@ class NativeTextEncodingTest {
         val unicode = AudioKodec.readTags(NativeTextEncodingFixtures.text(NativeTextListFixtures.wave(),
             NativeTextEncodingFixtures.title.encodeToByteArray(), key = "IZZZ"))
         val fields = mapOf(TagField.TITLE to listOf("prefix"))
-        val tagged = AudioKodec.writeTags(ByteArray(32) { 0x55 }, TagBundle(fields), TagWriteOptions(padding = 0))
+        val tagged = AudioKodec.writeTags(TagBytes.mp3Audio, TagBundle(fields), TagWriteOptions(padding = 0))
         val size = 10 + (0..3).fold(0) { value, index -> (value shl 7) or (tagged[6 + index].toInt() and 127) }
         for (source in listOf(base, tagged.copyOf(size) + base)) {
             val sink = ByteArrayAudioSink()

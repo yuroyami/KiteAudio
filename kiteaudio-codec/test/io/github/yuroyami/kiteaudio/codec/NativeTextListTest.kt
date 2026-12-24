@@ -125,7 +125,7 @@ class NativeTextListTest {
         val base = NativeTextListFixtures.append(NativeTextListFixtures.aiff(), fields.getValue(TagField.TITLE).map {
             NativeTextListFixtures.chunk("NAME", it.encodeToByteArray(), true)
         })
-        val tagged = AudioKodec.writeTags(ByteArray(32) { 0x55 }, tags, TagWriteOptions(padding = 0))
+        val tagged = AudioKodec.writeTags(TagBytes.mp3Audio, tags, TagWriteOptions(padding = 0))
         val tagSize = 10 + (0..3).fold(0) { value, index -> (value shl 7) or (tagged[6 + index].toInt() and 127) }
         val id3 = tagged.copyOf(tagSize)
         val inputs = listOf(base, id3 + base, base + id3,

@@ -55,6 +55,15 @@ internal object TagWriter {
             container == AudioContainer.OGG ||
             container == AudioContainer.MP4
         val existing = TagLocator.findAll(reader, container)
+        if (existing.isEmpty() && (container == null || container == AudioContainer.MPEG_AUDIO && isProgramStream(reader))) {
+            // Without a tag around the audio or a frame sync there is no sign
+            // that a block in front of these bytes would leave them readable.
+            throw UnsupportedFeatureException(
+                "writing tags into an unrecognized file",
+                "these bytes are in no format AudioKodec recognizes and carry no tag, " +
+                    "so there is no safe place to write one",
+            )
+        }
         val declaredEnd = if (container == AudioContainer.WAV ||
             container == AudioContainer.RF64 ||
             container == AudioContainer.AIFF
@@ -247,6 +256,13 @@ internal object TagWriter {
                 ape = ape,
             )
         }
+    }
+
+    /** An MPEG program stream holds MPEG audio frames too, inside packets that must come first. */
+    private fun isProgramStream(reader: SourceReader): Boolean {
+        val head = ByteArray(4)
+        reader.seek(0)
+        return reader.readSome(head, 0, 4) == 4 && head.contentEquals(byteArrayOf(0, 0, 1, 0xBA.toByte()))
     }
 
     /**

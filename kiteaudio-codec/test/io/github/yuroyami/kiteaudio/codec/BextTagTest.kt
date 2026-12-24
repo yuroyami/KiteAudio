@@ -144,7 +144,7 @@ class BextTagTest {
 
     @Test
     fun refusesUnrepresentableMetadataBeforeOutputEvenWhenTheInputHasAnId3Prefix() {
-        val prefixed = AudioKodec.writeTags(byteArrayOf(), TagBundle(mapOf(TagField.TITLE to listOf("External")))) +
+        val prefixed = TagBytes.id3(4, TagBytes.frame("TIT2", TagBytes.text("External"))) +
             BextFixtures.audio()
         val invalid = listOf(BextFixtures.tags(BextFixtures.values + ("Originator" to "日本語")),
             BextFixtures.tags(BextFixtures.values + ("Description" to "null\u0000suffix")),

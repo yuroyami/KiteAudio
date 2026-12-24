@@ -2,8 +2,10 @@ package io.github.yuroyami.kiteaudio.codec.internal.tag
 
 import io.github.yuroyami.kiteaudio.codec.AudioContainer
 import io.github.yuroyami.kiteaudio.codec.AllocationGuardException
+import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
+import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.container.RiffSizeTable
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock
@@ -556,7 +558,8 @@ internal object TagLocator {
     private fun readFlacBlocks(reader: SourceReader, into: MutableList<RawTagBlock>) {
         val parsed = try {
             io.github.yuroyami.kiteaudio.codec.internal.flac.FlacMetadata.parse(reader, reader.options, readSeekTable = false)
-        } catch (_: io.github.yuroyami.kiteaudio.codec.AudioKodecException) {
+        } catch (failure: AudioKodecException) {
+            failure.rethrowUnlessAboutTheFile()
             return
         }
         into.addAll(parsed.tagBlocks)
@@ -573,7 +576,8 @@ internal object TagLocator {
     private fun readOggBlocks(reader: SourceReader, into: MutableList<RawTagBlock>) {
         val blocks = try {
             io.github.yuroyami.kiteaudio.codec.internal.ogg.OggAnalyser.readTagBlocks(reader, reader.options)
-        } catch (_: io.github.yuroyami.kiteaudio.codec.AudioKodecException) {
+        } catch (failure: AudioKodecException) {
+            failure.rethrowUnlessAboutTheFile()
             return
         }
         into.addAll(blocks)
@@ -587,7 +591,8 @@ internal object TagLocator {
     private fun readMp4Ilst(reader: SourceReader, into: MutableList<RawTagBlock>) {
         val block = try {
             io.github.yuroyami.kiteaudio.codec.internal.mp4.Mp4Metadata.readIlst(reader)
-        } catch (_: io.github.yuroyami.kiteaudio.codec.AudioKodecException) {
+        } catch (failure: AudioKodecException) {
+            failure.rethrowUnlessAboutTheFile()
             return
         }
         if (block != null) into.add(block)

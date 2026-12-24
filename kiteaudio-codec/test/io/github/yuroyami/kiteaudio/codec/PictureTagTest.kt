@@ -17,7 +17,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class PictureTagTest {
-    private val audio = ByteArray(32) { 0x55 }
+    private val audio = TagBytes.mp3Audio
     private fun picture(value: Int, type: PictureType = PictureType.FRONT_COVER, description: String = "") =
         TagPicture(type, "image/jpeg", description, byteArrayOf(-1, -40, 0, value.toByte()))
 

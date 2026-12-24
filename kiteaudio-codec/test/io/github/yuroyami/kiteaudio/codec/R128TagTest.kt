@@ -109,7 +109,7 @@ class R128TagTest {
 
     @Test
     fun theQ78LimitDoesNotRestrictReplayGainTextOrReferenceConversion() {
-        val audio = ByteArray(32) { 0x55 }
+        val audio = TagBytes.mp3Audio
         for (r128 in listOf(false, true)) {
             val tags = TagBundle(emptyMap(), replayGain = ReplayGain(trackGainDb = 1000.0, isR128 = r128))
             for (format in listOf(TagFormat.ID3V2_4, TagFormat.APEV2)) {
@@ -126,7 +126,7 @@ class R128TagTest {
     private fun inputs(name: String, value: String): List<ByteArray> = listOf(
         R128TagFixtures.opus(listOf("$name=$value")),
         TagStressFixtures.flac(listOf("$name=$value")),
-        ByteArray(32) { 0x55 } + ApeBytes(listOf(name to value.encodeToByteArray())),
+        TagBytes.mp3Audio + ApeBytes(listOf(name to value.encodeToByteArray())),
         R128TagFixtures.id3(name, value),
     )
 

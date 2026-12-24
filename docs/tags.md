@@ -1,7 +1,11 @@
 # Tags
 
-Tag reading works on any file, including the ones AudioKodec cannot decode.
-A tag block does not need a decoder.
+Tag reading works on any file, including the ones AudioKodec cannot decode,
+because a tag block does not need a decoder. Tags can be written to a stream it
+cannot decode too, when the file already carries an ID3 or APE tag. A file in
+an unknown format without one is refused with `UnsupportedFeatureException`
+before any output. A source that cannot be read raises `AudioSourceException`;
+it never looks like a file without tags.
 
 ```kotlin
 --8<-- "ReadTagsSample.kt:imports"

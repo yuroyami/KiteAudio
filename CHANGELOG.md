@@ -97,6 +97,11 @@
   lowered. The old signature stays for compiled code.
 - Ogg Vorbis files whose comment header has padding behind its framing bit, which mutagen writes,
   open and can be tagged.
+- A source that fails to deliver its bytes raises the new `AudioSourceException`. `readTags`
+  returned an empty bundle, and `writeTags` replaced the tags of the file.
+- `AudioKodec.writeTags` refuses a file it does not recognize when that file carries no tag. It put
+  an ID3 tag in front of anything, which broke MP4 files that start with a `styp` box. Those are now
+  recognized as MP4.
 
 ## 0.4.0 - 2026-12-05
 

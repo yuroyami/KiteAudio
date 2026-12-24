@@ -139,7 +139,7 @@ internal object EncoderTagFixtures {
     const val software = "Codec 1.2 -quality 5"
     const val credit = "Some Person"
     const val settings = "quality=5"
-    val audio = ByteArray(32) { 0x55 }
+    val audio = TagBytes.mp3Audio
     val fields: Map<TagField, List<String>> get() = mapOf(
         TagField.ENCODER to listOf(software),
         TagField.ENCODED_BY to listOf(credit),

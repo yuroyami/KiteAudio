@@ -8,6 +8,7 @@ import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFormatException
+import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.PacketIndex
 import io.github.yuroyami.kiteaudio.codec.internal.PacketStreamDecoder
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
@@ -51,7 +52,8 @@ internal object Mp4Container {
      */
     fun chapters(reader: SourceReader, options: DecodeOptions): List<TagChapter> = try {
         Mp4Reader.parse(reader, options).chapters
-    } catch (_: AudioKodecException) {
+    } catch (failure: AudioKodecException) {
+        failure.rethrowUnlessAboutTheFile()
         emptyList()
     }
 

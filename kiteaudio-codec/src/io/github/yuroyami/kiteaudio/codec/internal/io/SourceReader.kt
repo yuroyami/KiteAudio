@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec.internal.io
 
 import io.github.yuroyami.kiteaudio.codec.AudioSource
+import io.github.yuroyami.kiteaudio.codec.AudioSourceException
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.AudioKodecException
@@ -304,9 +305,15 @@ internal class SourceReader(
         offset: Int,
         count: Int,
     ): Int {
-        val got = source.readAt(at, into, offset, count)
+        val got = try {
+            source.readAt(at, into, offset, count)
+        } catch (failure: AudioKodecException) {
+            // Whatever type the source chose, this is not a parse error.
+            throw failure as? AudioSourceException
+                ?: AudioSourceException(failure.message ?: "reading the audio source at byte $at failed", failure)
+        }
         if (got > count || got < -1 || (got == 0 && count != 0)) {
-            throw AudioKodecException(
+            throw AudioSourceException(
                 "AudioSource.readAt returned $got bytes when it was asked for $count",
             )
         }

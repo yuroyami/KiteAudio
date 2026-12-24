@@ -8,6 +8,7 @@ import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFormatException
+import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.PacketCodec
 import io.github.yuroyami.kiteaudio.codec.internal.PacketIndex
 import io.github.yuroyami.kiteaudio.codec.internal.PacketStreamDecoder
@@ -66,7 +67,8 @@ internal object MatroskaContainer {
     fun tags(reader: SourceReader, options: DecodeOptions): List<RawTagBlock> {
         val file = try {
             MatroskaReader.read(reader, options, withFrames = false)
-        } catch (_: AudioKodecException) {
+        } catch (failure: AudioKodecException) {
+            failure.rethrowUnlessAboutTheFile()
             return emptyList()
         }
         val entries = ArrayList<RawTagEntry>()
@@ -92,7 +94,8 @@ internal object MatroskaContainer {
                 title = c.title,
             )
         }
-    } catch (_: AudioKodecException) {
+    } catch (failure: AudioKodecException) {
+        failure.rethrowUnlessAboutTheFile()
         emptyList()
     }
 

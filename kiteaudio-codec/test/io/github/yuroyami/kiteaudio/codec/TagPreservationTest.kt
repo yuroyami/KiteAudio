@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
  */
 class TagPreservationTest {
 
-    private val stream = ByteArray(32) { 0x55 }
+    private val stream = TagBytes.mp3Audio
 
     @Test
     fun clearingTagsRemovesPrivateEntriesAndCanStartAFreshTag() {
@@ -78,14 +78,14 @@ class TagPreservationTest {
             TagWriteOptions(padding = 0),
         )
         val ape = AudioKodec.writeTags(
-            byteArrayOf(),
+            stream,
             TagBundle(
                 emptyMap(),
                 replayGain = ReplayGain(trackGainDb = -12.0, trackPeak = 0.2, albumGainDb = -9.0, albumPeak = 0.5),
             ),
             TagWriteOptions(formats = setOf(TagFormat.APEV2)),
         )
-        val gain = assertNotNull(AudioKodec.readTags(id3 + ape).replayGain)
+        val gain = assertNotNull(AudioKodec.readTags(id3 + ape.drop(stream.size).toByteArray()).replayGain)
         // ID3v2 outranks APE for the values it states, and APE fills the rest.
         assertEquals(-3.0, gain.trackGainDb!!, 0.005)
         assertEquals(0.9, gain.trackPeak!!, 0.0005)

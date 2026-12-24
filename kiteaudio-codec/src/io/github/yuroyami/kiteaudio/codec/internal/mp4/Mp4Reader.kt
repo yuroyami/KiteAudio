@@ -5,6 +5,7 @@ import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
+import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.tag.TagChapter
 
@@ -149,6 +150,7 @@ internal object Mp4Reader {
                 ?: emptyList()
         } catch (failure: AudioKodecException) {
             // Chapters are a nicety; damage to them must not stop the audio.
+            failure.rethrowUnlessAboutTheFile()
             if (!options.tolerant) throw failure
             emptyList()
         }

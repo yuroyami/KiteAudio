@@ -5,6 +5,7 @@ import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
+import io.github.yuroyami.kiteaudio.codec.AudioSourceException
 import io.github.yuroyami.kiteaudio.codec.internal.bits.BitReaderMsb
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 
@@ -67,7 +68,8 @@ internal class FlacFrameReader(
             if (first == 255 && at < Long.MAX_VALUE && reader.readByteOrEof() and 0xFE == 0xF8) {
                 val header = try {
                     headerAt(at)
-                } catch (_: AudioKodecException) {
+                } catch (failure: AudioKodecException) {
+                    if (failure is AudioSourceException) throw failure
                     // A false sync can name an invalid or guarded stream
                     // shape. No samples are allocated while reading headers.
                     null

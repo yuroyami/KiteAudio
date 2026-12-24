@@ -37,7 +37,7 @@ internal object Mp4Metadata {
     /**
      * The file's item list, or null when it has none. A file whose boxes
      * cannot be followed has none as far as tags are concerned; the caller
-     * treats a thrown [AudioKodecException] the same way.
+     * treats an [AudioKodecException] about the file the same way.
      */
     fun readIlst(reader: SourceReader): RawTagBlock? {
         val top = topLevel(reader, if (reader.size >= 0) reader.size else Long.MAX_VALUE)
