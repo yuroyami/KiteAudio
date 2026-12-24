@@ -24,7 +24,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import platform.CoreFoundation.CFRunLoopAddSource
+import platform.CoreFoundation.CFRunLoopGetCurrent
+import platform.CoreFoundation.CFRunLoopRef
 import platform.CoreFoundation.CFRunLoopRunInMode
+import platform.CoreFoundation.CFRunLoopSourceContext
+import platform.CoreFoundation.CFRunLoopSourceCreate
+import platform.CoreFoundation.CFRunLoopSourceInvalidate
+import platform.CoreFoundation.CFRunLoopSourceRef
+import platform.CoreFoundation.CFRunLoopSourceSignal
+import platform.CoreFoundation.CFRunLoopWakeUp
 import platform.CoreFoundation.kCFRunLoopDefaultMode
 import platform.Foundation.NSCondition
 import platform.Foundation.NSRecursiveLock
@@ -541,39 +550,53 @@ private inline fun containNativeCallbackFailure(block: () -> Unit) {
     }
 }
 
-/** Owns the serviced creator run loop and all deferred native teardown. */
-private class NativeMidiLoop(createClient: () -> Unit) {
+/**
+ * Owns the serviced creator run loop and all deferred native teardown.
+ *
+ * The thread sleeps in its run loop until CoreMIDI has a notification, or until [execute] or
+ * [stop] wakes it through a run loop source.
+ */
+internal class NativeMidiLoop(createClient: () -> Unit) {
+    // Guards every field below.
     private val condition = NSCondition()
     private val work = ArrayDeque<() -> Unit>()
     private var ready = false
     private var stopped = false
     private var failure: Throwable? = null
 
+    // Both are null before the thread starts and after it ends.
+    private var runLoop: CFRunLoopRef? = null
+    private var wakeSource: CFRunLoopSourceRef? = null
+    private var turnCount = 0
+
+    /** How often the thread has looked for work. The tests see an idle loop by it. */
+    internal val turns: Int get() = guarded { turnCount }
+
+    /** False once the thread has ended. */
+    internal val isRunning: Boolean get() = guarded { runLoop != null }
+
     init {
         NSThread {
             containNativeCallbackFailure {
-                try { createClient() } catch (error: Throwable) { failure = error }
-                condition.lock()
-                ready = true
-                condition.broadcast()
-                condition.unlock()
-                if (failure == null) {
-                    while (true) {
-                        condition.lock()
-                        val next = work.removeFirstOrNull()
-                        val done = stopped && next == null
-                        condition.unlock()
-                        if (done) break
-                        if (next != null) {
-                            try { next() } catch (error: Throwable) {
-                                println("KiteAudio MIDI cleanup task failed; native references retained: $error")
-                            }
-                        } else {
-                            val result = CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false)
-                            if (result == 1) NSThread.sleepForTimeInterval(0.01)
-                        }
+                val source = createWakeSource()
+                CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode)
+                val error = try { createClient(); null } catch (error: Throwable) { error }
+                guarded {
+                    failure = error
+                    if (error == null) {
+                        runLoop = CFRunLoopGetCurrent()
+                        wakeSource = source
                     }
+                    ready = true
+                    condition.broadcast()
                 }
+                if (error == null) service()
+                guarded {
+                    runLoop = null
+                    wakeSource = null
+                }
+                CFRunLoopSourceInvalidate(source)
+                CFRelease(source)
             }
         }.apply { name = "KiteAudio-midi-coremidi"; start() }
         condition.lock()
@@ -582,9 +605,29 @@ private class NativeMidiLoop(createClient: () -> Unit) {
         failure?.let { throw it }
     }
 
-    fun execute(action: () -> Unit) {
-        condition.lock()
-        try { work.addLast(action) } finally { condition.unlock() }
+    private fun service() {
+        while (true) {
+            var done = false
+            val next = guarded {
+                turnCount++
+                work.removeFirstOrNull().also { done = stopped && it == null }
+            }
+            if (done) return
+            if (next == null) {
+                // A signal that came after the look at the queue is still pending on the source,
+                // so this returns at once. No wakeup is lost.
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, FOREVER, true)
+            } else {
+                try { next() } catch (error: Throwable) {
+                    println("KiteAudio MIDI cleanup task failed; native references retained: $error")
+                }
+            }
+        }
+    }
+
+    fun execute(action: () -> Unit) = guarded {
+        work.addLast(action)
+        wake()
     }
 
     fun dispose(label: String, action: () -> Int, onDisposed: () -> Unit) {
@@ -601,8 +644,42 @@ private class NativeMidiLoop(createClient: () -> Unit) {
         execute { attempt(3) }
     }
 
-    fun stop() {
-        condition.lock()
-        try { stopped = true } finally { condition.unlock() }
+    fun stop() = guarded {
+        stopped = true
+        wake()
     }
+
+    // The caller holds the condition, so the thread cannot end and free the source meanwhile.
+    private fun wake() {
+        val loop = runLoop ?: return
+        CFRunLoopSourceSignal(wakeSource)
+        CFRunLoopWakeUp(loop)
+    }
+
+    private inline fun <T> guarded(block: () -> T): T {
+        condition.lock()
+        try { return block() } finally { condition.unlock() }
+    }
+
+    private companion object {
+        /** Seconds. CoreFoundation waits without a timer for a time this long. */
+        const val FOREVER = 1.0e10
+    }
+}
+
+/** A run loop source that does nothing itself. A signal to it ends the wait of the loop it is on. */
+private fun createWakeSource(): CFRunLoopSourceRef? = memScoped {
+    val context = alloc<CFRunLoopSourceContext>().apply {
+        version = 0
+        info = null
+        retain = null
+        release = null
+        copyDescription = null
+        equal = null
+        hash = null
+        schedule = null
+        cancel = null
+        perform = staticCFunction { _: COpaquePointer? -> }
+    }
+    CFRunLoopSourceCreate(null, 0, context.ptr)
 }

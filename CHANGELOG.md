@@ -41,6 +41,8 @@
   listed device that is not the default no longer plays on the system speakers. A list can hold no default.
 - MIDI on Android and Apple: when two scans of the device list overlap, the newest reading wins.
   Before, an older one could finish last and leave a wrong `ports` list.
+- The Apple MIDI backend sleeps while nothing happens. It woke up 20 times a second, and a closed
+  input waited up to 50 ms for its cleanup.
 
 ## 0.4.0 - 2026-12-05
 
