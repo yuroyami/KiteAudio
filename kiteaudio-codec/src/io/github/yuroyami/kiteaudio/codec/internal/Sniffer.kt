@@ -16,9 +16,6 @@ import io.github.yuroyami.kiteaudio.codec.internal.mp4.Mp4Box
  */
 internal object Sniffer {
 
-    /** Recommended initial window; leading metadata can require more bytes. */
-    const val RECOMMENDED_HEADER_BYTES: Int = 64 * 1024
-
     /** Bytes that show every signature, the longest being three packets of a transport stream. */
     const val CONTAINER_HEADER_BYTES: Int = 400
     private const val MAX_MP4_BOXES = 128

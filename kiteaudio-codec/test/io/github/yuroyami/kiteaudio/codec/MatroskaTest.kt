@@ -240,6 +240,28 @@ class MatroskaTest {
     }
 
     @Test
+    fun chaptersComeFromTheDefaultEditionOrElseTheFirst() {
+        fun edition(name: String, default: Long?) = element(
+            EDITION_ENTRY, default?.let { uint(EDITION_FLAG_DEFAULT, it) } ?: ByteArray(0),
+            element(CHAPTER_ATOM, uint(CHAPTER_TIME_START, 0), element(CHAPTER_DISPLAY, text(CHAP_STRING, name))),
+        )
+        for ((flags, expected) in listOf(
+            listOf(null, null) to "0", listOf(0L, 0L) to "0", listOf(null, 1L) to "1", listOf(0L, 1L, 1L) to "1", listOf(1L, 1L) to "0",
+        )) {
+            val editions = flags.mapIndexed { i, flag -> edition("$i", flag) }.toTypedArray()
+            val file = matroska(track = pcmTrack(), blocks = listOf(listOf(pcm(0, 100))), trailer = element(CHAPTERS, *editions))
+            assertEquals(listOf(expected), AudioKodec.readTags(file).chapters.map { it.title }, "$flags")
+        }
+    }
+
+    @Test
+    fun theFrameIndexTakesTwelveBytesAFrame() {
+        val file = matroska(track = pcmTrack(), blocks = List(300) { listOf(pcm(it, 1)) })
+        assertEquals(300, AudioKodec.decode(file, DecodeOptions(maxAllocationBytes = 512L * 12)).frames)
+        assertFailsWith<AllocationGuardException> { AudioKodec.decode(file, DecodeOptions(maxAllocationBytes = 512L * 12 - 1)) }
+    }
+
+    @Test
     fun aCutBehindTheAudioCostsOnlyWhatFollowsIt() {
         val tags = element(TAGS, element(TAG, element(TARGETS), element(SIMPLE_TAG, text(TAG_NAME, "ARTIST"), text(TAG_STRING, "somebody"))))
         val good = matroska(track = pcmTrack(), blocks = List(3) { listOf(pcm(it * 100, 100)) }, trailer = tags)
@@ -479,6 +501,7 @@ class MatroskaTest {
         const val TAG_STRING = 0x4487L
         const val CHAPTERS = 0x1043A770L
         const val EDITION_ENTRY = 0x45B9L
+        const val EDITION_FLAG_DEFAULT = 0x45DBL
         const val CHAPTER_ATOM = 0xB6L
         const val CHAPTER_UID = 0x73C4L
         const val CHAPTER_TIME_START = 0x91L

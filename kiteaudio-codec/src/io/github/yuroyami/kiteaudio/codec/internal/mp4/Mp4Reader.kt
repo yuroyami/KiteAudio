@@ -627,12 +627,6 @@ internal object Mp4Reader {
             return out
         }
 
-        /** Keeps the first [keep] packets only, for a file cut off part way. */
-        fun truncate(keep: Int) {
-            for (i in keep until count) totalBytes -= sizes[i]
-            count = keep
-        }
-
         fun offsetAt(i: Int): Long = offsets[i]
         fun sizeAt(i: Int): Int = sizes[i]
 

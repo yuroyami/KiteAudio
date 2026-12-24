@@ -85,6 +85,7 @@ specification over the Vorbis comment names they mostly share:
 becomes `TITLE` when no tag gives one. Writing Matroska tags is not
 supported.
 
-Chapters come from the first edition: each ChapterAtom's start, end and
-first display string. Hidden chapters are skipped. A chapter without an end
-ends where the next begins, or at the end of the segment.
+Chapters come from the edition marked as default, or else from the first: each
+ChapterAtom's start, end and first display string. Hidden chapters are
+skipped. A chapter without an end ends where the next begins, or at the end of
+the segment.

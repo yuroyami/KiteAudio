@@ -190,8 +190,9 @@ internal object ContainerWriter {
      *
      * WAV has a positional mask, but the mask also fixes interleaving to
      * ascending bit order. AU carries only a channel count, AIFF is written
-     * with the canonical speakers of its count, and FLAC fixes one layout for each supported count. Silently accepting anything
-     * else would put the right samples through the wrong speakers.
+     * with the canonical speakers of its count, and FLAC fixes one layout for
+     * each supported count. Silently accepting anything else would put the
+     * right samples through the wrong speakers.
      */
     private fun validateChannelLayout(format: AudioFormat, target: EncodeTarget) {
         val actual = format.channelLayout

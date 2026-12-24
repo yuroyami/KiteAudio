@@ -170,8 +170,6 @@ internal class SourceReader(
         return b
     }
 
-    fun readI8(): Int = readU8().toByte().toInt()
-
     fun readU16Le(): Int {
         val a = readU8()
         val b = readU8()
@@ -185,15 +183,6 @@ internal class SourceReader(
     }
 
     fun readI16Le(): Int = readU16Le().toShort().toInt()
-
-    fun readI16Be(): Int = readU16Be().toShort().toInt()
-
-    fun readU24Le(): Int {
-        val a = readU8()
-        val b = readU8()
-        val c = readU8()
-        return a or (b shl 8) or (c shl 16)
-    }
 
     fun readU24Be(): Int {
         val a = readU8()
@@ -235,12 +224,6 @@ internal class SourceReader(
         val low = readU32Be()
         return low or (high shl 32)
     }
-
-    fun readF32Le(): Float = Float.fromBits(readI32Le())
-
-    fun readF32Be(): Float = Float.fromBits(readI32Be())
-
-    fun readF64Le(): Double = Double.fromBits(readI64Le())
 
     fun readF64Be(): Double = Double.fromBits(readI64Be())
 

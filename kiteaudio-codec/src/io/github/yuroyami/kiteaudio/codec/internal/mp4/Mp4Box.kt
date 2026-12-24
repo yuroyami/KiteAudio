@@ -99,8 +99,6 @@ internal class Mp4Box(
                 ((bytes[at + 2].toLong() and 0xFF) shl 8) or
                 (bytes[at + 3].toLong() and 0xFF)
 
-        fun readI32(bytes: ByteArray, at: Int): Int = readU32(bytes, at).toInt()
-
         fun readU64(bytes: ByteArray, at: Int): Long = (readU32(bytes, at) shl 32) or readU32(bytes, at + 4)
     }
 }

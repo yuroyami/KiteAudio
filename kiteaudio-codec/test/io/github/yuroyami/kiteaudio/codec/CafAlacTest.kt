@@ -102,6 +102,13 @@ class CafAlacTest {
         assertContentEquals(FloatArray(128) { samples[it] / 32768f }, salvaged.samples)
     }
 
+    @Test
+    fun aContradictoryPacketTableNamesBothCounts() {
+        val failure = assertFailsWith<CorruptStreamException> { AudioKodec.probe(file(1, intArrayOf(64), validFrames = 40, priming = 3, remainder = 7).first) }
+        val message = failure.message.orEmpty()
+        assertEquals(true, "describes 50 coded frames (40 valid, 3 priming, 7 remainder)" in message && "packets hold 64" in message, message)
+    }
+
     /** CAF packet tables with independently assembled, verbatim ALAC elements. */
     private fun file(
         channels: Int,

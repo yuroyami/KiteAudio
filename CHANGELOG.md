@@ -131,6 +131,8 @@
 - `LoudnessMeter`, `Levels.scan` and `WaveformReducer` count a sample that is NaN or infinite as zero. Before, one such sample made `LoudnessMeter` report silence for the rest of the audio.
 - `LoudnessMeter` weights the back pair of a layout that also has a side pair, such as 7.1, by 1 as BS.1770-5 does. Before, it was 1.41.
 - `LoudnessMeter` refuses sample rates below 4,000 Hz, where its filter does not work. Before, it reported silence or nonsense.
+- Matroska chapters come from the edition marked as default, and from the first one only when none
+  is. The index of a Matroska file takes 12 bytes for each frame instead of 20.
 
 ## 0.4.0 - 2026-12-05
 

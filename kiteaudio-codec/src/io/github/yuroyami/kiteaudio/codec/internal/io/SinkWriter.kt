@@ -38,20 +38,6 @@ internal class SinkWriter(private val sink: AudioSink) {
         sink.write(scratch, 0, 2)
     }
 
-    fun writeU24Le(value: Int) {
-        scratch[0] = value.toByte()
-        scratch[1] = (value ushr 8).toByte()
-        scratch[2] = (value ushr 16).toByte()
-        sink.write(scratch, 0, 3)
-    }
-
-    fun writeU24Be(value: Int) {
-        scratch[0] = (value ushr 16).toByte()
-        scratch[1] = (value ushr 8).toByte()
-        scratch[2] = value.toByte()
-        sink.write(scratch, 0, 3)
-    }
-
     fun writeI32Le(value: Int) {
         scratch[0] = value.toByte()
         scratch[1] = (value ushr 8).toByte()
@@ -86,22 +72,6 @@ internal class SinkWriter(private val sink: AudioSink) {
         writeI32Be(value.toInt())
     }
 
-    fun writeF32Le(value: Float) {
-        writeI32Le(value.toRawBits())
-    }
-
-    fun writeF32Be(value: Float) {
-        writeI32Be(value.toRawBits())
-    }
-
-    fun writeF64Le(value: Double) {
-        writeI64Le(value.toRawBits())
-    }
-
-    fun writeF64Be(value: Double) {
-        writeI64Be(value.toRawBits())
-    }
-
     /**
      * Writes a four-character chunk identifier.
      *
@@ -116,16 +86,6 @@ internal class SinkWriter(private val sink: AudioSink) {
             scratch[i] = code.toByte()
         }
         sink.write(scratch, 0, 4)
-    }
-
-    /** Writes [text] as ASCII, replacing anything outside it with '?'. */
-    fun writeAscii(text: String) {
-        val bytes = ByteArray(text.length)
-        for (i in text.indices) {
-            val code = text[i].code
-            bytes[i] = if (code in 0..127) code.toByte() else '?'.code.toByte()
-        }
-        sink.write(bytes)
     }
 
     fun patchBytes(at: Long, bytes: ByteArray) {

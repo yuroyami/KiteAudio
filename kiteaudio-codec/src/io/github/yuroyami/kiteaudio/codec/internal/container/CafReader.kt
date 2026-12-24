@@ -530,9 +530,10 @@ internal object CafReader {
             throw TruncatedStreamException("the CAF packet table describes ${offset - dataOffset} bytes and the data chunk holds $payload")
         }
         val coded = starts[packets]
-        if (table.primingFrames + table.validFrames + table.remainderFrames != coded && !options.tolerant) {
+        val described = table.primingFrames + table.validFrames + table.remainderFrames
+        if (described != coded && !options.tolerant) {
             throw CorruptStreamException(
-                "the CAF packet table describes $coded coded frames (${table.validFrames} valid, " +
+                "the CAF packet table describes $described coded frames (${table.validFrames} valid, " +
                     "${table.primingFrames} priming, ${table.remainderFrames} remainder) and its packets hold $coded",
             )
         }

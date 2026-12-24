@@ -26,7 +26,6 @@ internal object MatroskaReader {
         val codecId: String,
         val codecPrivate: ByteArray?,
         val sampleRate: Double,
-        val outputSampleRate: Double?,
         val channels: Int,
         val bitDepth: Int?,
         /** Nanoseconds the decoder's output starts before the track's first frame is meant to be heard. */
@@ -37,22 +36,19 @@ internal object MatroskaReader {
         val zlib: Boolean,
     )
 
-    /** The frames of the chosen track, in order, with where they are and when. */
+    /** The frames of the chosen track, in order, with where they are. */
     class Frames(
         val offsets: LongArray,
         val sizes: IntArray,
-        /** Each frame's Block timestamp in nanoseconds; laced frames share their Block's. */
-        val timestamps: LongArray,
         /** Nanoseconds to discard from the end of a frame that ends a Block with DiscardPadding, or null when none does. */
         val paddings: LongArray?,
         val count: Int,
     )
 
-    class Chapter(val startNs: Long, val endNs: Long?, val title: String?, val uid: Long)
+    class Chapter(val startNs: Long, val endNs: Long?, val title: String?)
 
     class File(
         val docType: String,
-        val timestampScale: Long,
         /** The segment's stated duration in nanoseconds, or null. */
         val durationNs: Double?,
         val title: String?,
@@ -147,8 +143,8 @@ internal object MatroskaReader {
         if (withFrames && !sawTracks) truncatedAt?.let { throw TruncatedStreamException("a Matroska file ends before its tracks", it) }
         val tags = ArrayList<RawTagEntry>()
         for ((target, entries) in tagBlocks) if (target == null || target == audio?.uid) tags.addAll(entries)
-        val frames = if (withFrames && audio != null) frames(reader, clusters, audio, scale, options) { truncatedAt = it } else null
-        return File(docType, scale, duration?.let { it * scale }, title, tracks, audio, frames, tags, chapters, truncatedAt)
+        val frames = if (withFrames && audio != null) frames(reader, clusters, audio, options) { truncatedAt = it } else null
+        return File(docType, duration?.let { it * scale }, title, tracks, audio, frames, tags, chapters, truncatedAt)
     }
 
     /**
@@ -247,7 +243,6 @@ internal object MatroskaReader {
         var codec = ""
         var private: ByteArray? = null
         var rate = 8000.0
-        var outputRate: Double? = null
         var channels = 1L
         var depth: Int? = null
         var delay = 0L
@@ -267,7 +262,6 @@ internal object MatroskaReader {
                 MatroskaIds.AUDIO -> children(reader, e) { a ->
                     when (a.id) {
                         MatroskaIds.SAMPLING_FREQUENCY -> rate = Ebml.float(reader, a)
-                        MatroskaIds.OUTPUT_SAMPLING_FREQUENCY -> outputRate = Ebml.float(reader, a)
                         MatroskaIds.CHANNELS -> channels = Ebml.unsigned(reader, a)
                         MatroskaIds.BIT_DEPTH -> depth = Ebml.unsigned(reader, a).toInt()
                     }
@@ -317,7 +311,7 @@ internal object MatroskaReader {
         if (type != 2L) return null
         if (channels !in 1L..4096L) throw CorruptStreamException("a Matroska audio track of $channels channels", entry.offset)
         if (!(rate > 0.0) || rate > Int.MAX_VALUE) throw CorruptStreamException("a Matroska audio track at $rate Hz", entry.offset)
-        return Track(number, uid, codec, private, rate, outputRate, channels.toInt(), depth, delay, stripped, zlib)
+        return Track(number, uid, codec, private, rate, channels.toInt(), depth, delay, stripped, zlib)
     }
 
     /** Reads one Tag: the track UID it targets, or null for the segment, and its SimpleTags. */
@@ -353,30 +347,33 @@ internal object MatroskaReader {
     }
 
     private fun readChapters(reader: SourceReader, element: Ebml.Header, into: MutableList<Chapter>) {
-        var edition = 0
+        // The first edition is the default unless another says so.
+        var chosen: List<Chapter>? = null
         children(reader, element) { entry ->
+            var default = false
             if (entry.id == MatroskaIds.EDITION_ENTRY) {
-                // The first edition is the default unless another says so; only it is read.
-                if (edition++ == 0) {
-                    children(reader, entry) { atom ->
-                        if (atom.id == MatroskaIds.CHAPTER_ATOM) chapter(reader, atom)?.let { into.add(it) }
-                        true
+                val edition = ArrayList<Chapter>()
+                children(reader, entry) { atom ->
+                    when (atom.id) {
+                        MatroskaIds.CHAPTER_ATOM -> chapter(reader, atom)?.let { edition.add(it) }
+                        MatroskaIds.EDITION_FLAG_DEFAULT -> default = Ebml.unsigned(reader, atom) != 0L
                     }
+                    true
                 }
+                if (default || chosen == null) chosen = edition
             }
-            true
+            !default
         }
+        chosen?.let { into.addAll(it) }
     }
 
     private fun chapter(reader: SourceReader, atom: Ebml.Header): Chapter? {
         var start = -1L
         var end: Long? = null
         var title: String? = null
-        var uid = 0L
         var hidden = false
         children(reader, atom) { e ->
             when (e.id) {
-                MatroskaIds.CHAPTER_UID -> uid = Ebml.unsigned(reader, e)
                 MatroskaIds.CHAPTER_TIME_START -> start = Ebml.unsigned(reader, e)
                 MatroskaIds.CHAPTER_TIME_END -> end = Ebml.unsigned(reader, e)
                 MatroskaIds.CHAPTER_FLAG_HIDDEN -> hidden = Ebml.unsigned(reader, e) != 0L
@@ -390,14 +387,13 @@ internal object MatroskaReader {
             true
         }
         if (start < 0 || hidden) return null
-        return Chapter(start, end, title, uid)
+        return Chapter(start, end, title)
     }
 
     /** Places every frame of [track] in the file, from the Clusters' Blocks, up to where the file is [cut] short. */
-    private inline fun frames(reader: SourceReader, clusters: List<Ebml.Header>, track: Track, scale: Long, options: DecodeOptions, cut: (Long) -> Unit): Frames {
+    private inline fun frames(reader: SourceReader, clusters: List<Ebml.Header>, track: Track, options: DecodeOptions, cut: (Long) -> Unit): Frames {
         val list = FrameList(options)
         for (cluster in clusters) {
-            var base = 0L
             var truncated: Long? = null
             var current = cluster.offset
             // A source of unknown size shows its end only inside an element.
@@ -405,14 +401,13 @@ internal object MatroskaReader {
                 children(reader, cluster, cut = { truncated = it }) { e ->
                     current = e.offset
                     when (e.id) {
-                        MatroskaIds.TIMESTAMP -> base = Ebml.unsigned(reader, e)
-                        MatroskaIds.SIMPLE_BLOCK -> block(reader, e, track, base, scale, list)
+                        MatroskaIds.SIMPLE_BLOCK -> block(reader, e, track, list)
                         MatroskaIds.BLOCK_GROUP -> {
                             var mine = false
                             var padding = 0L
                             children(reader, e) { g ->
                                 when (g.id) {
-                                    MatroskaIds.BLOCK -> mine = block(reader, g, track, base, scale, list)
+                                    MatroskaIds.BLOCK -> mine = block(reader, g, track, list)
                                     MatroskaIds.DISCARD_PADDING -> padding = Ebml.unsigned(reader, g).let { v ->
                                         // A signed integer of the element's own width.
                                         val bits = (g.size * 8).toInt()
@@ -438,7 +433,7 @@ internal object MatroskaReader {
     }
 
     /** Adds the frames of one Block when it belongs to [track], and says whether it did. */
-    private fun block(reader: SourceReader, element: Ebml.Header, track: Track, base: Long, scale: Long, list: FrameList): Boolean {
+    private fun block(reader: SourceReader, element: Ebml.Header, track: Track, list: FrameList): Boolean {
         if (element.size < 4) throw CorruptStreamException("a Matroska Block of ${element.size} bytes", element.offset)
         reader.seek(element.dataOffset)
         var head = reader.readBytes(minOf(element.size, UNLACED_HEAD).toInt())
@@ -446,14 +441,13 @@ internal object MatroskaReader {
         if (number != track.number) return false
         var at = numberLength
         if (at + 3 > head.size) throw CorruptStreamException("a Matroska Block of ${element.size} bytes", element.offset)
-        val relative = ((head[at].toInt() shl 8) or (head[at + 1].toInt() and 0xFF)).toShort().toLong()
+        // Two bytes of time come before the flags. Playback goes by the frames' own lengths.
         val flags = head[at + 2].toInt() and 0xFF
         at += 3
-        val time = (base + relative) * scale
         val lacing = (flags ushr 1) and 3
         val dataEnd = element.size
         if (lacing == 0) {
-            list.add(element.dataOffset + at, dataEnd - at, time, element.offset)
+            list.add(element.dataOffset + at, dataEnd - at, element.offset)
             return true
         }
         if (at >= element.size) throw CorruptStreamException("a Matroska Block's lacing is cut short", element.offset)
@@ -495,7 +489,7 @@ internal object MatroskaReader {
         if (sizes[count - 1] < 0) throw CorruptStreamException("a Matroska Block's frames are larger than the Block", element.offset)
         var offset = element.dataOffset + at
         for (size in sizes) {
-            list.add(offset, size, time, element.offset)
+            list.add(offset, size, element.offset)
             offset += size
         }
         return true
@@ -507,22 +501,19 @@ internal object MatroskaReader {
     private class FrameList(private val options: DecodeOptions) {
         var offsets = LongArray(256)
         var sizes = IntArray(256)
-        var times = LongArray(256)
         var paddings: LongArray? = null
         var count = 0
 
-        fun add(offset: Long, size: Long, time: Long, at: Long) {
+        fun add(offset: Long, size: Long, at: Long) {
             if (size > Int.MAX_VALUE) throw CorruptStreamException("a Matroska frame of $size bytes", at)
             if (count == offsets.size) {
-                options.checkAllocation(count * 2L * 28L, "indexing Matroska frames")
+                options.checkAllocation(count * 2L * (if (paddings == null) 12L else 20L), "indexing Matroska frames")
                 offsets = offsets.copyOf(count * 2)
                 sizes = sizes.copyOf(count * 2)
-                times = times.copyOf(count * 2)
                 paddings = paddings?.copyOf(count * 2)
             }
             offsets[count] = offset
             sizes[count] = size.toInt()
-            times[count] = time
             count++
         }
 
@@ -532,6 +523,6 @@ internal object MatroskaReader {
             all[count - 1] = padding
         }
 
-        fun done() = Frames(offsets.copyOf(count), sizes.copyOf(count), times.copyOf(count), paddings?.copyOf(count), count)
+        fun done() = Frames(offsets.copyOf(count), sizes.copyOf(count), paddings?.copyOf(count), count)
     }
 }
