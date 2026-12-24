@@ -192,6 +192,34 @@ class AppleMidiDevicesTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun laterDevicesSeeChangesAfterTheFirstOnesClosed() = runBlocking<Unit> {
+        val scope = scope()
+        val name = "KiteAudio reopened source"
+        suspend fun MidiDevices.waitFor(present: Boolean) = withTimeout(5_000) {
+            ports.first { list -> list.any { it.name.contains(name) } == present }
+        }
+        appleMidiDevices(scope).close()
+        val second = appleMidiDevices(scope)
+        val third = appleMidiDevices(scope)
+        try {
+            val helper = VirtualSource(name)
+            try {
+                // Both are open, so each notification has to reach its own object.
+                second.waitFor(present = true)
+                third.waitFor(present = true)
+                second.close()
+            } finally {
+                helper.dispose()
+            }
+            third.waitFor(present = false)
+        } finally {
+            second.close()
+            third.close()
+            scope.cancel()
+        }
+    }
 }
 
 /** A CoreMIDI endpoint owned by the test, so there is always one port to find and read. */

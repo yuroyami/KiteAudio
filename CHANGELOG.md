@@ -139,6 +139,9 @@
   stereo WAV allocated 105.5 MB for 21.2 MB of samples, and now takes 25.6 MB.
 - Output in memory can pass 1 GiB on the JVM. `ByteArrayAudioSink` asked for an array of a size that
   no JVM hands out there.
+- CoreMIDI, on the JVM and on Apple targets: the port list follows changes for every `MidiDevices`
+  of the process. Before, only the first one saw a port come or go, and none did once that one was
+  closed.
 
 ## 0.4.0 - 2026-12-05
 

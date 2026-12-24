@@ -22,7 +22,7 @@ class NativeMidiLoopTest {
 
     @Test
     fun anIdleLoopSleepsAndWakesForWork() = runBlocking {
-        val loop = NativeMidiLoop { }
+        val loop = NativeMidiLoop()
         loop.runAndWait()
         delay(100)
         val before = loop.turns
@@ -39,7 +39,7 @@ class NativeMidiLoopTest {
 
     @Test
     fun workQueuedBeforeStopStillRuns() = runBlocking {
-        val loop = NativeMidiLoop { }
+        val loop = NativeMidiLoop()
         val order = CompletableDeferred<Int>()
         loop.execute { loop.execute { order.complete(2) } }
         loop.stop()
@@ -48,7 +48,11 @@ class NativeMidiLoopTest {
     }
 
     @Test
-    fun aClientThatFailsThrowsInTheConstructor() {
-        assertFailsWith<MidiPortException> { NativeMidiLoop { throw MidiPortException("expected test failure") } }
+    fun callReturnsResultsAndTheLoopOutlivesAFailure() {
+        val loop = NativeMidiLoop()
+        assertFailsWith<MidiPortException> { loop.call { throw MidiPortException("expected test failure") } }
+        // The inner call is already on the thread, so waiting for the queue would never end.
+        assertEquals(3, loop.call { 1 + loop.call { 2 } })
+        loop.stop()
     }
 }

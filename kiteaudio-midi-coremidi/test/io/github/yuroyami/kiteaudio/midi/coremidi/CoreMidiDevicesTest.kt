@@ -240,7 +240,6 @@ class CoreMidiDevicesTest {
                 withTimeout(5_000L) {
                     while (devices.ports.value.none { it.name == "KiteAudio late source" }) delay(50L)
                 }
-                assertTrue(true)
             } finally {
                 virtual.close()
             }
@@ -250,5 +249,43 @@ class CoreMidiDevicesTest {
         } finally {
             devices.close()
         }
+    }
+
+    @Test
+    fun laterDevicesSeeChangesAfterTheFirstOnesClosed() = runBlocking(Dispatchers.Default) {
+        assumeTrue(coreMidiAvailable(), "CoreMIDI is not available on this machine")
+        val name = "KiteAudio reopened source"
+        suspend fun CoreMidiDevices.waitFor(present: Boolean) = withTimeout(5_000L) {
+            while (ports.value.any { it.name == name } != present) delay(10L)
+        }
+        CoreMidiDevices(this, "KiteAudio first").close()
+        val second = CoreMidiDevices(this, "KiteAudio second")
+        val third = CoreMidiDevices(this, "KiteAudio third")
+        try {
+            val virtual = VirtualSource(name)
+            try {
+                // Both are open, so each notification has to reach its own object.
+                second.waitFor(present = true)
+                third.waitFor(present = true)
+                second.close()
+            } finally {
+                virtual.close()
+            }
+            third.waitFor(present = false)
+        } finally {
+            second.close()
+            third.close()
+        }
+    }
+
+    @Test
+    fun theRunLoopThreadReturnsResultsAndOutlivesAFailure() {
+        assumeTrue(coreMidiAvailable(), "CoreMIDI is not available on this machine")
+        val loop = CoreMidiLoop.shared
+        assertFailsWith<MidiPortException> { loop.call { throw MidiPortException("expected test failure") } }
+        // The inner call is already on the thread, so waiting for the queue would never end.
+        val (outer, inner) = loop.call { Thread.currentThread() to loop.call { Thread.currentThread() } }
+        assertEquals("KiteAudio-midi-coremidi", outer.name)
+        assertEquals(outer, inner)
     }
 }

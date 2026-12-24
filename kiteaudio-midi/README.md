@@ -265,9 +265,13 @@ val devices = if (coreMidiAvailable()) {
 ```
 
 This optional backend requires macOS and JDK 22 or later at runtime. Start the JVM with
-`--enable-native-access=ALL-UNNAMED`. It watches CoreMIDI notifications through a private
-run-loop thread. `coreMidiAvailable()` checks whether the bindings can load; actual
-client or port creation can still fail.
+`--enable-native-access=ALL-UNNAMED`. `coreMidiAvailable()` checks whether the bindings can
+load; actual client or port creation can still fail.
+
+This backend and `appleMidiDevices` each hear of port changes on one run-loop thread, which starts
+on first use and stays for the life of the process. CoreMIDI reports to the run loop that was
+current when the process made its first CoreMIDI client. If other code made that client, changes
+arrive only while its run loop runs, so call `devices.refresh()` to read the list yourself.
 
 ### Ask an instrument and tune it
 

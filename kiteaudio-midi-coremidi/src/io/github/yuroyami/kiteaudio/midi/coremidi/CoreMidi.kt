@@ -52,12 +52,16 @@ internal object CoreMidi {
     val stringCreate: MethodHandle = handle(coreFoundation, "CFStringCreateWithCString", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, JAVA_INT))
     val stringGetCString: MethodHandle = handle(coreFoundation, "CFStringGetCString", FunctionDescriptor.of(JAVA_BYTE, ADDRESS, ADDRESS, JAVA_LONG, JAVA_INT))
     val release: MethodHandle = handle(coreFoundation, "CFRelease", FunctionDescriptor.ofVoid(ADDRESS))
-    // Notifications arrive on the run loop of the thread that created the client, so the backend runs one.
+    // Notifications arrive on the run loop that was current when the process made its first client. See CoreMidiLoop.
     val runLoopGetCurrent: MethodHandle = handle(coreFoundation, "CFRunLoopGetCurrent", FunctionDescriptor.of(ADDRESS))
     // SInt32 CFRunLoopRunInMode(CFStringRef mode, CFTimeInterval seconds, Boolean returnAfterSourceHandled)
     val runLoopRunInMode: MethodHandle = handle(coreFoundation, "CFRunLoopRunInMode", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_DOUBLE, JAVA_BYTE))
-    val runLoopStop: MethodHandle = handle(coreFoundation, "CFRunLoopStop", FunctionDescriptor.ofVoid(ADDRESS))
-    val retain: MethodHandle = handle(coreFoundation, "CFRetain", FunctionDescriptor.of(ADDRESS, ADDRESS))
+    val runLoopWakeUp: MethodHandle = handle(coreFoundation, "CFRunLoopWakeUp", FunctionDescriptor.ofVoid(ADDRESS))
+    // void CFRunLoopAddSource(CFRunLoopRef rl, CFRunLoopSourceRef source, CFRunLoopMode mode)
+    val runLoopAddSource: MethodHandle = handle(coreFoundation, "CFRunLoopAddSource", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS))
+    // CFRunLoopSourceRef CFRunLoopSourceCreate(CFAllocatorRef allocator, CFIndex order, CFRunLoopSourceContext *context)
+    val runLoopSourceCreate: MethodHandle = handle(coreFoundation, "CFRunLoopSourceCreate", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS))
+    val runLoopSourceSignal: MethodHandle = handle(coreFoundation, "CFRunLoopSourceSignal", FunctionDescriptor.ofVoid(ADDRESS))
     val runLoopDefaultMode: MemorySegment =
         coreFoundation.find("kCFRunLoopDefaultMode").orElseThrow().reinterpret(ADDRESS.byteSize()).get(ADDRESS, 0)
     val timebaseInfo: MethodHandle = handle(libSystem, "mach_timebase_info", FunctionDescriptor.of(JAVA_INT, ADDRESS))
@@ -103,6 +107,22 @@ internal object CoreMidi {
         val type = MethodType.methodType(Void.TYPE, MemorySegment::class.java, MemorySegment::class.java)
         val handle = MethodHandles.publicLookup().findVirtual(target::class.java, method, type).bindTo(target)
         return linker.upcallStub(handle, FunctionDescriptor.ofVoid(ADDRESS, ADDRESS), arena)
+    }
+
+    /**
+     * A run loop source that does nothing itself. A signal to it ends the wait of the loop it is on.
+     *
+     * CFRunLoopSourceContext is ten 8 byte fields: version, info, retain, release, copyDescription,
+     * equal, hash, schedule, cancel, perform. All but the last stay zero. CoreFoundation copies it.
+     */
+    fun createWakeSource(): MemorySegment = Arena.ofConfined().use { scratch ->
+        val type = MethodType.methodType(Void.TYPE, MemorySegment::class.java)
+        val nothing = MethodHandles.empty(type)
+        val context = scratch.allocate(80, 8)
+        context.set(ADDRESS, 72, linker.upcallStub(nothing, FunctionDescriptor.ofVoid(ADDRESS), arena))
+        val source = runLoopSourceCreate.invoke(MemorySegment.NULL, 0L, context) as MemorySegment
+        check(source != MemorySegment.NULL) { "CoreFoundation would not create a run loop source" }
+        source
     }
 
     /**

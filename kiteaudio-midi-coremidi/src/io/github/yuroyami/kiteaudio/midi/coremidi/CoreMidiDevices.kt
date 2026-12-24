@@ -13,10 +13,16 @@ import io.github.yuroyami.kiteaudio.midi.devices.TimedMidiMessage
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
-import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,65 +36,52 @@ import kotlinx.coroutines.launch
  * Call [coreMidiAvailable] first. On another platform, or under a JDK older than 22, this throws.
  * An exception from a message callback is logged and costs that one message. Close disables delivery
  * immediately; native port/client cleanup runs on a dedicated thread after callbacks return.
+ *
+ * CoreMIDI reports every change on the run loop that was current when the process made its first
+ * CoreMIDI client. KiteAudio makes its clients on one daemon thread that it starts on first use
+ * and keeps for the life of the process. If other code made the first client, changes arrive only
+ * while the run loop of that code runs, so call [MidiDevices.refresh] to read the list yourself.
  */
 public fun coreMidiDevices(scope: CoroutineScope, clientName: String = "KiteAudio"): MidiDevices = CoreMidiDevices(scope, clientName)
 
 internal class CoreMidiDevices(private val scope: CoroutineScope, clientName: String) : MidiDevices {
-    private val arena = Arena.ofShared()
     private val client: Int
     private val portList = CoreMidiPortList(::readPorts)
     override val ports: StateFlow<List<MidiPort>> get() = portList.ports
-    private val notifyStub = CoreMidi.notifyProcStub(this, "onNotification", arena)
     private val timebase: Double
     private val lock = Any()
     private val inputs = LinkedHashSet<CoreMidiInput>()
     private val outputs = LinkedHashSet<CoreMidiOutput>()
     @Volatile private var closed = false
     private var shutdownQueued = false
-    @Volatile private var runLoop: MemorySegment = MemorySegment.NULL
-    private val loopThread: Thread
+    private val refCon = CoreMidiNotifications.add(this)
 
+    // Runs last, so every field above is ready before a notification can arrive.
     init {
-        val out = arena.allocate(ValueLayout.JAVA_INT)
-        var status = -1
-        val created = CountDownLatch(1)
-        // Notifications are delivered on the run loop of the thread that made the client, so
-        // that thread keeps pumping its loop, a second at a time, until the devices are closed.
-        loopThread = Thread({
-            runLoop = CoreMidi.retain.invoke(CoreMidi.runLoopGetCurrent.invoke() as MemorySegment) as MemorySegment
-            try {
-                status = CoreMidi.withCfString(arena, clientName) { name ->
-                    CoreMidi.clientCreate.invoke(name, notifyStub, MemorySegment.NULL, out) as Int
-                }
-            } finally { created.countDown() }
-            while (status == 0 && !closed) {
-                val result = CoreMidi.runLoopRunInMode.invoke(CoreMidi.runLoopDefaultMode, 1.0, 0.toByte()) as Int
-                // 1 is finished: nothing is registered on the loop yet, so do not spin.
-                if (result == 1) Thread.sleep(50L)
-            }
-        }, "KiteAudio-midi-coremidi").apply { isDaemon = true }
-        loopThread.start()
-        created.await()
-        if (status != 0) {
-            loopThread.join()
-            if (runLoop != MemorySegment.NULL) CoreMidi.release.invoke(runLoop)
-            arena.close()
-            throw MidiPortException("CoreMIDI would not create a client (OSStatus $status)")
+        client = try { CoreMidiLoop.shared.call { createClient(clientName) } } catch (error: Throwable) {
+            CoreMidiNotifications.remove(refCon)
+            throw error
         }
-        client = out.get(ValueLayout.JAVA_INT, 0)
-        val info = arena.allocate(8)
-        CoreMidi.timebaseInfo.invoke(info) as Int
-        timebase = info.get(ValueLayout.JAVA_INT, 0).toDouble() / info.get(ValueLayout.JAVA_INT, 4).toDouble()
+        timebase = Arena.ofConfined().use { scratch ->
+            val info = scratch.allocate(8, 4)
+            CoreMidi.timebaseInfo.invoke(info) as Int
+            info.get(ValueLayout.JAVA_INT, 0).toDouble() / info.get(ValueLayout.JAVA_INT, 4).toDouble()
+        }
         refresh()
     }
 
-    /** Called by CoreMIDI on the loop thread whenever the setup changes. */
-    @Suppress("unused")
-    fun onNotification(message: MemorySegment, refCon: MemorySegment) {
-        containCallbackFailure {
-            val id = message.reinterpret(4).get(ValueLayout.JAVA_INT, 0)
-            if (id in 1..3 && !closed) scope.launch(Dispatchers.IO) { refresh() }
+    private fun createClient(name: String): Int = Arena.ofConfined().use { scratch ->
+        val out = scratch.allocate(ValueLayout.JAVA_INT)
+        val status = CoreMidi.withCfString(scratch, name) { cfName ->
+            CoreMidi.clientCreate.invoke(cfName, CoreMidiNotifications.stub, refCon, out) as Int
         }
+        if (status != 0) throw MidiPortException("CoreMIDI would not create a client (OSStatus $status)")
+        out.get(ValueLayout.JAVA_INT, 0)
+    }
+
+    /** Called from a notification, on the run loop that delivers them. */
+    fun onSetupChanged() {
+        if (!closed) scope.launch(Dispatchers.IO) { refresh() }
     }
 
     override fun refresh() = portList.refresh()
@@ -182,6 +175,7 @@ internal class CoreMidiDevices(private val scope: CoroutineScope, clientName: St
         val handles = synchronized(lock) {
             if (closed) return
             closed = true
+            CoreMidiNotifications.remove(refCon)
             portList.close()
             inputs.toList() to outputs.toList()
         }
@@ -193,14 +187,7 @@ internal class CoreMidiDevices(private val scope: CoroutineScope, clientName: St
     private fun finishCloseIfReady() {
         if (!closed || shutdownQueued || inputs.isNotEmpty() || outputs.isNotEmpty()) return
         shutdownQueued = true
-        CoreMidiCleanup.execute {
-            if (runLoop != MemorySegment.NULL) CoreMidi.runLoopStop.invoke(runLoop)
-            loopThread.join()
-            CoreMidiCleanup.dispose("client", this, { CoreMidi.clientDispose.invoke(client) as Int }) {
-                if (runLoop != MemorySegment.NULL) CoreMidi.release.invoke(runLoop)
-                CoreMidiCleanup.closeArena(arena)
-            }
-        }
+        CoreMidiCleanup.dispose("client", this, { CoreMidi.clientDispose.invoke(client) as Int }) {}
     }
 
     internal val clientRef: Int get() = client
@@ -213,6 +200,109 @@ internal class CoreMidiDevices(private val scope: CoroutineScope, clientName: St
         finishCloseIfReady()
     }
 
+}
+
+/**
+ * The open [CoreMidiDevices] by the refCon their client was made with.
+ *
+ * One stub serves every client and is never freed, and the refCon is a number. When other code
+ * made the first client of the process, a notification can arrive on that code's thread while
+ * these devices close, and it must then find nothing rather than freed memory.
+ */
+internal object CoreMidiNotifications {
+    val stub: MemorySegment by lazy { CoreMidi.notifyProcStub(this, "onNotification", Arena.global()) }
+    private val targets = ConcurrentHashMap<Long, CoreMidiDevices>()
+    private val last = AtomicLong()
+
+    fun add(devices: CoreMidiDevices): MemorySegment {
+        val key = last.incrementAndGet()
+        targets[key] = devices
+        return MemorySegment.ofAddress(key)
+    }
+
+    fun remove(refCon: MemorySegment) {
+        targets.remove(refCon.address())
+    }
+
+    /** MIDINotifyProc. */
+    @Suppress("unused")
+    fun onNotification(message: MemorySegment, refCon: MemorySegment) {
+        containCallbackFailure {
+            val id = message.reinterpret(4).get(ValueLayout.JAVA_INT, 0)
+            if (id in 1..3) targets[refCon.address()]?.onSetupChanged()
+        }
+    }
+}
+
+/**
+ * The one thread of the process on which every client is made. It never stops: CoreMIDI delivers
+ * the notifications of all clients on the run loop of the first one.
+ *
+ * The thread sleeps in its run loop until CoreMIDI has a notification, or until [call] wakes it
+ * through a run loop source.
+ */
+internal class CoreMidiLoop private constructor() {
+    private class Handles(val runLoop: MemorySegment, val wakeSource: MemorySegment)
+
+    private val tasks = ConcurrentLinkedQueue<FutureTask<*>>()
+    private val started = CompletableFuture<Handles>()
+    private val thread = Thread({
+        val handles = try { attach() } catch (error: Throwable) {
+            started.completeExceptionally(error)
+            return@Thread
+        }
+        started.complete(handles)
+        while (true) {
+            // A FutureTask keeps what its action throws, so no task ends the thread.
+            val task = tasks.poll()
+            // A signal that came after the look at the queue is still pending on the source, so
+            // the wait returns at once. No wakeup is lost.
+            if (task != null) task.run() else {
+                CoreMidi.runLoopRunInMode.invoke(CoreMidi.runLoopDefaultMode, FOREVER, 1.toByte()) as Int
+            }
+        }
+    }, "KiteAudio-midi-coremidi").apply { isDaemon = true; start() }
+    private val handles: Handles = await(started)
+
+    private fun attach(): Handles {
+        val runLoop = CoreMidi.runLoopGetCurrent.invoke() as MemorySegment
+        val source = CoreMidi.createWakeSource()
+        CoreMidi.runLoopAddSource.invoke(runLoop, source, CoreMidi.runLoopDefaultMode)
+        return Handles(runLoop, source)
+    }
+
+    /**
+     * Runs [action] on the thread, waits for it, and throws here what it threw there. A caller
+     * that is already on the thread runs it directly.
+     */
+    fun <T> call(action: () -> T): T {
+        if (Thread.currentThread() === thread) return action()
+        val task = FutureTask(action)
+        tasks += task
+        CoreMidi.runLoopSourceSignal.invoke(handles.wakeSource)
+        CoreMidi.runLoopWakeUp.invoke(handles.runLoop)
+        return await(task)
+    }
+
+    /** Waits through an interrupt and keeps it, because the task may already own a client. */
+    private fun <T> await(future: Future<T>): T {
+        var interrupted = false
+        try {
+            while (true) {
+                try { return future.get() } catch (_: InterruptedException) { interrupted = true }
+            }
+        } catch (error: ExecutionException) {
+            throw error.cause ?: error
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+    }
+
+    companion object {
+        /** Seconds. CoreFoundation waits without a timer for a time this long. */
+        private const val FOREVER = 1.0e10
+        val shared: CoreMidiLoop by lazy { CoreMidiLoop() }
+    }
 }
 
 /**
@@ -373,7 +463,7 @@ internal object CoreMidiCleanup {
         Thread(action, "KiteAudio-midi-cleanup").apply { isDaemon = true }
     }
     // Failed disposal must retain the object and its arena; native code may still own the stub.
-    private val retainedFailures = java.util.concurrent.ConcurrentHashMap.newKeySet<Any>()
+    private val retainedFailures = ConcurrentHashMap.newKeySet<Any>()
     fun isRetained(resource: Any): Boolean = resource in retainedFailures
     fun execute(action: () -> Unit) {
         executor.execute {

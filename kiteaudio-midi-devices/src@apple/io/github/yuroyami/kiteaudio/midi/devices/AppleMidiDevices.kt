@@ -1,6 +1,8 @@
 package io.github.yuroyami.kiteaudio.midi.devices
 
 import io.github.yuroyami.kiteaudio.midi.MidiMessage
+import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.IntVar
@@ -10,6 +12,7 @@ import kotlinx.cinterop.UIntVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.asStableRef
+import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pointed
@@ -17,6 +20,8 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.set
 import kotlinx.cinterop.staticCFunction
+import kotlinx.cinterop.toCPointer
+import kotlinx.cinterop.toLong
 import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFRunLoopAddSource
 import platform.CoreFoundation.CFRunLoopGetCurrent
 import platform.CoreFoundation.CFRunLoopRef
@@ -34,13 +40,9 @@ import platform.CoreFoundation.CFRunLoopSourceInvalidate
 import platform.CoreFoundation.CFRunLoopSourceRef
 import platform.CoreFoundation.CFRunLoopSourceSignal
 import platform.CoreFoundation.CFRunLoopWakeUp
-import platform.CoreFoundation.kCFRunLoopDefaultMode
-import platform.Foundation.NSCondition
-import platform.Foundation.NSRecursiveLock
-import platform.Foundation.NSThread
-import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFStringRef
 import platform.CoreFoundation.CFStringRefVar
+import platform.CoreFoundation.kCFRunLoopDefaultMode
 import platform.CoreMIDI.MIDIClientCreate
 import platform.CoreMIDI.MIDIClientDispose
 import platform.CoreMIDI.MIDIClientRef
@@ -79,6 +81,9 @@ import platform.CoreVideo.CVGetCurrentHostTime
 import platform.CoreVideo.CVGetHostClockFrequency
 import platform.Foundation.CFBridgingRelease
 import platform.Foundation.CFBridgingRetain
+import platform.Foundation.NSCondition
+import platform.Foundation.NSRecursiveLock
+import platform.Foundation.NSThread
 
 /**
  * Opens the MIDI ports of this Mac, iPhone or iPad through CoreMIDI.
@@ -88,9 +93,14 @@ import platform.Foundation.CFBridgingRetain
  *
  * [scope] is used for one thing only: re-reading the port list after CoreMIDI says the setup
  * changed, so that work does not sit on CoreMIDI's own notification thread. Nothing else here
- * needs it, and this never cancels it. A dedicated thread services the client notification
- * run loop. Close disables delivery immediately and defers native disposal until callbacks
- * return. An exception from a message callback is logged and costs that one message.
+ * needs it, and this never cancels it. Close disables delivery immediately and defers native
+ * disposal until callbacks return. An exception from a message callback is logged and costs that
+ * one message.
+ *
+ * CoreMIDI reports every change on the run loop that was current when the process made its first
+ * CoreMIDI client. KiteAudio makes its clients on one thread that it starts on first use and
+ * keeps for the life of the process. If other code made the first client, changes arrive only
+ * while the run loop of that code runs, so call [MidiDevices.refresh] to read the list yourself.
  *
  * @throws MidiPortException when CoreMIDI refuses this process a client or an output port.
  */
@@ -122,8 +132,39 @@ private val notifyProc = staticCFunction<CPointer<MIDINotification>?, COpaquePoi
     val interesting = messageId == kMIDIMsgSetupChanged ||
         messageId == kMIDIMsgObjectAdded ||
         messageId == kMIDIMsgObjectRemoved
-    if (interesting) containNativeCallbackFailure { refCon?.asStableRef<AppleMidiDevices>()?.get()?.onSetupChanged() }
+    if (interesting) containNativeCallbackFailure { NotificationTargets[refCon]?.onSetupChanged() }
 }
+
+/**
+ * The open [AppleMidiDevices] by the refCon their client was made with.
+ *
+ * The refCon is a number and not a reference. When other code made the first client of the
+ * process, a notification can arrive on that code's thread while these devices close, and it
+ * must then find nothing rather than freed memory.
+ */
+private object NotificationTargets {
+    private val lock = NSRecursiveLock()
+    private val targets = HashMap<Long, AppleMidiDevices>()
+    private var last = 0L
+
+    fun add(devices: AppleMidiDevices): COpaquePointer? = lock.locked {
+        targets[++last] = devices
+        last.toCPointer<ByteVar>()
+    }
+
+    operator fun get(refCon: COpaquePointer?): AppleMidiDevices? = lock.locked { targets[refCon.toLong()] }
+
+    fun remove(refCon: COpaquePointer?): Unit = lock.locked { targets.remove(refCon.toLong()) }
+}
+
+/**
+ * The one thread of the process on which every client is made and disposed. It never stops:
+ * CoreMIDI delivers the notifications of all clients on the run loop of the first one.
+ *
+ * It must stay lazy. The new thread uses this file, so starting it while the file initializes
+ * would deadlock.
+ */
+private val midiLoop: NativeMidiLoop by lazy { NativeMidiLoop() }
 
 private class AppleMidiDevices(private val scope: CoroutineScope) : MidiDevices {
 
@@ -147,22 +188,29 @@ private class AppleMidiDevices(private val scope: CoroutineScope) : MidiDevices 
     // CoreMIDI thread ever has to work it out.
     private val ticksPerSecond: Long = CVGetHostClockFrequency().toLong()
 
-    private val selfRef = StableRef.create(this)
     private var client: MIDIClientRef = 0u
     private var outputPort: MIDIPortRef = 0u
+    private val refCon = NotificationTargets.add(this)
 
     // Runs last, so every field above is ready before CoreMIDI can call back into this object.
-    private val loop = NativeMidiLoop {
+    init {
+        try { midiLoop.call { createClient() } } catch (error: Throwable) {
+            NotificationTargets.remove(refCon)
+            throw error
+        }
+        refresh()
+    }
+
+    private fun createClient() {
         val clientStatus = memScoped {
             val out = alloc<MIDIClientRefVar>()
             val status = withCfString("KiteAudio") { name ->
-                MIDIClientCreate(name, notifyProc, selfRef.asCPointer(), out.ptr)
+                MIDIClientCreate(name, notifyProc, refCon, out.ptr)
             }
             if (status == NO_ERROR) client = out.value
             status
         }
         if (clientStatus != NO_ERROR) {
-            selfRef.dispose()
             throw MidiPortException("CoreMIDI would not create a client (OSStatus $clientStatus)")
         }
 
@@ -175,18 +223,12 @@ private class AppleMidiDevices(private val scope: CoroutineScope) : MidiDevices 
             status
         }
         if (portStatus != NO_ERROR) {
-            // No run-loop callbacks have run yet, but Create still owns the notification ref.
             var disposal = MIDIClientDispose(client)
             repeat(2) { if (disposal != NO_ERROR) disposal = MIDIClientDispose(client) }
-            if (disposal == NO_ERROR) selfRef.dispose() else {
-                println("KiteAudio MIDI client disposal failed (OSStatus $disposal); native reference retained")
-            }
+            if (disposal != NO_ERROR) println("KiteAudio MIDI client disposal failed (OSStatus $disposal)")
             throw MidiPortException("CoreMIDI would not create an output port (OSStatus $portStatus)")
         }
-
     }
-
-    init { refresh() }
 
     override fun refresh() {
         // CoreMIDI sends several notifications for one cable, so scans overlap.
@@ -278,6 +320,7 @@ private class AppleMidiDevices(private val scope: CoroutineScope) : MidiDevices 
     override fun close() {
         val handles = lifecycle.locked {
             if (!closed.compareAndSet(expect = false, update = true)) return
+            NotificationTargets.remove(refCon)
             portsState.value = emptyList()
             endpoints.value = emptyMap()
             openInputs.value to openOutputs.value
@@ -290,18 +333,14 @@ private class AppleMidiDevices(private val scope: CoroutineScope) : MidiDevices 
     private fun finishCloseIfReady() {
         if (!closed.value || shutdownQueued || openInputs.value.isNotEmpty() || openOutputs.value.isNotEmpty()) return
         shutdownQueued = true
-        loop.dispose("output port", { if (outputPort == 0u) NO_ERROR else MIDIPortDispose(outputPort) }) {
+        midiLoop.dispose("output port", { if (outputPort == 0u) NO_ERROR else MIDIPortDispose(outputPort) }) {
             outputPort = 0u
-            loop.dispose("client", { if (client == 0u) NO_ERROR else MIDIClientDispose(client) }) {
-                client = 0u
-                selfRef.dispose()
-                loop.stop()
-            }
+            midiLoop.dispose("client", { if (client == 0u) NO_ERROR else MIDIClientDispose(client) }) { client = 0u }
         }
     }
 
     fun disposeInput(port: MIDIPortRef, endpoint: MIDIEndpointRef, onDisposed: () -> Unit) {
-        loop.dispose("input port", {
+        midiLoop.dispose("input port", {
             if (port == 0u) NO_ERROR else {
                 MIDIPortDisconnectSource(port, endpoint)
                 MIDIPortDispose(port)
@@ -551,18 +590,17 @@ private inline fun containNativeCallbackFailure(block: () -> Unit) {
 }
 
 /**
- * Owns the serviced creator run loop and all deferred native teardown.
+ * A thread with a run loop, for making clients, for their notifications and for deferred native
+ * teardown.
  *
- * The thread sleeps in its run loop until CoreMIDI has a notification, or until [execute] or
- * [stop] wakes it through a run loop source.
+ * The thread sleeps in its run loop until CoreMIDI has a notification, or until [call], [execute]
+ * or [stop] wakes it through a run loop source. A task that throws does not end it.
  */
-internal class NativeMidiLoop(createClient: () -> Unit) {
+internal class NativeMidiLoop {
     // Guards every field below.
     private val condition = NSCondition()
     private val work = ArrayDeque<() -> Unit>()
-    private var ready = false
     private var stopped = false
-    private var failure: Throwable? = null
 
     // Both are null before the thread starts and after it ends.
     private var runLoop: CFRunLoopRef? = null
@@ -580,17 +618,12 @@ internal class NativeMidiLoop(createClient: () -> Unit) {
             containNativeCallbackFailure {
                 val source = createWakeSource()
                 CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode)
-                val error = try { createClient(); null } catch (error: Throwable) { error }
                 guarded {
-                    failure = error
-                    if (error == null) {
-                        runLoop = CFRunLoopGetCurrent()
-                        wakeSource = source
-                    }
-                    ready = true
+                    runLoop = CFRunLoopGetCurrent()
+                    wakeSource = source
                     condition.broadcast()
                 }
-                if (error == null) service()
+                service()
                 guarded {
                     runLoop = null
                     wakeSource = null
@@ -599,30 +632,55 @@ internal class NativeMidiLoop(createClient: () -> Unit) {
                 CFRelease(source)
             }
         }.apply { name = "KiteAudio-midi-coremidi"; start() }
-        condition.lock()
-        while (!ready) condition.wait()
-        condition.unlock()
-        failure?.let { throw it }
+        guarded { while (runLoop == null) condition.wait() }
     }
 
+    @OptIn(BetaInteropApi::class)
     private fun service() {
-        while (true) {
-            var done = false
-            val next = guarded {
-                turnCount++
-                work.removeFirstOrNull().also { done = stopped && it == null }
-            }
-            if (done) return
-            if (next == null) {
-                // A signal that came after the look at the queue is still pending on the source,
-                // so this returns at once. No wakeup is lost.
-                CFRunLoopRunInMode(kCFRunLoopDefaultMode, FOREVER, true)
-            } else {
-                try { next() } catch (error: Throwable) {
-                    println("KiteAudio MIDI cleanup task failed; native references retained: $error")
-                }
+        // The thread can live as long as the process, so each turn frees what it autoreleased.
+        while (autoreleasepool { turn() }) { }
+    }
+
+    /** Runs one task, or waits when there is none. False once the loop is stopped and empty. */
+    private fun turn(): Boolean {
+        var done = false
+        val next = guarded {
+            turnCount++
+            work.removeFirstOrNull().also { done = stopped && it == null }
+        }
+        if (done) return false
+        if (next == null) {
+            // A signal that came after the look at the queue is still pending on the source,
+            // so this returns at once. No wakeup is lost.
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, FOREVER, true)
+        } else {
+            try { next() } catch (error: Throwable) {
+                println("KiteAudio MIDI cleanup task failed; native references retained: $error")
             }
         }
+        return true
+    }
+
+    /**
+     * Runs [action] on the thread, waits for it, and throws here what it threw there. A caller
+     * that is already on the thread, such as a port list collector, runs it directly.
+     */
+    fun <T> call(action: () -> T): T {
+        if (guarded { runLoop } == CFRunLoopGetCurrent()) return action()
+        var result: Result<T>? = null
+        guarded {
+            check(!stopped) { "the MIDI thread has stopped" }
+            work.addLast {
+                val outcome = runCatching(action)
+                guarded {
+                    result = outcome
+                    condition.broadcast()
+                }
+            }
+            wake()
+            while (result == null) condition.wait()
+        }
+        return result!!.getOrThrow()
     }
 
     fun execute(action: () -> Unit) = guarded {
