@@ -195,9 +195,9 @@ map.microsPerQuarterAt(960)
 
 PPQ files default to 500,000 microseconds per quarter note, or 120 BPM, until a tempo
 event changes it. SMPTE timing ignores tempo events; the `29` frame-rate code uses the
-30-drop-frame rate of `30000/1001` frames per second. Conversion currently walks tempo
-entries for each lookup; avoid rebuilding a timeline or repeatedly looking up every
-past tempo on a latency-sensitive callback thread.
+30-drop-frame rate of `30000/1001` frames per second. Each lookup is a
+binary search over the tempo changes. A result past the limit of a `Long` stops at
+`Long.MAX_VALUE`.
 
 ### Open an instrument
 

@@ -16,6 +16,8 @@
   `SysExChunk.toMessage` returns null for a chunk that holds one.
 - A system message stored bare in a MIDI file track, such as a clock byte, reads as a `SysExChunk`
   of kind `F7`. Such a file now writes back.
+- `TempoMap` finds a tempo with a binary search instead of a walk from tick 0. A time past the limit
+  of a `Long` stops at `Long.MAX_VALUE` instead of turning negative.
 
 ## 0.4.0 - 2026-12-05
 

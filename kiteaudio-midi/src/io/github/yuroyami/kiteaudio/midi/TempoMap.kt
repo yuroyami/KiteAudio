@@ -12,10 +12,13 @@ public data class TempoEntry(public val tick: Long, public val microsPerQuarter:
  * Converts between ticks and microseconds, both ways.
  *
  * A file states its tempo as a list of changes, so the conversion is a walk over the segments
- * between them rather than one multiplication. When the file states no tempo, the
+ * between them rather than one multiplication. The map walks them once, when it is built, and
+ * each lookup finds its segment with a binary search. When the file states no tempo, the
  * specification's default of 500000 microseconds per quarter note applies, which is 120 beats
  * per minute. A file that counts in SMPTE ticks ignores tempo entirely: its ticks are already
  * real time.
+ *
+ * Both conversions stop at [Long.MAX_VALUE] instead of overflowing.
  */
 public class TempoMap(
     public val division: Division,
@@ -28,32 +31,57 @@ public class TempoMap(
         addAll(sorted)
     }
 
-    /** Microseconds elapsed from tick 0 to [tick]. */
+    /** Where each entry starts in time: whole microseconds, and the rest in units of 1/ppq. */
+    private val startMicros = LongArray(this.entries.size)
+    private val startRemainder = LongArray(this.entries.size)
+
+    /** How many entries start before the microsecond count reaches its limit. */
+    private val reachable: Int
+
+    init {
+        val ppq = (division as? Division.Ppq)?.ticksPerQuarter
+        var count = 1
+        if (ppq != null) {
+            while (count < this.entries.size) {
+                val previous = count - 1
+                val span = this.entries[count].tick - this.entries[previous].tick
+                val mpq = this.entries[previous].microsPerQuarter.toLong()
+                val fractional = (span % ppq) * mpq + startRemainder[previous]
+                val micros = addScaled(startMicros[previous], fractional / ppq, span / ppq, mpq)
+                if (micros == Long.MAX_VALUE) break
+                startMicros[count] = micros
+                startRemainder[count] = fractional % ppq
+                count++
+            }
+        }
+        reachable = count
+    }
+
+    /**
+     * Microseconds elapsed from tick 0 to [tick], or [Long.MAX_VALUE] when a `Long` cannot hold
+     * them.
+     */
     public fun tickToMicros(tick: Long): Long {
         require(tick >= 0) { "a tick cannot be negative, got $tick" }
         val ppq = (division as? Division.Ppq)?.ticksPerQuarter
             ?: run {
                 val (num, den) = smpteTicksPerSecond()
                 val scale = 1_000_000L * den
-                return tick / num * scale + (tick % num) * scale / num
+                return addScaled(0L, (tick % num) * scale / num, tick / num, scale)
             }
 
-        var micros = 0L
-        var remainder = 0L
-        for (index in entries.indices) {
-            val start = entries[index].tick
-            if (start >= tick) break
-            val end = entries.getOrNull(index + 1)?.tick ?: Long.MAX_VALUE
-            val span = minOf(tick, end) - start
-            val mpq = entries[index].microsPerQuarter.toLong()
-            val fractional = (span % ppq) * mpq + remainder
-            micros += span / ppq * mpq + fractional / ppq
-            remainder = fractional % ppq
-        }
-        return micros
+        val index = entryAt(tick)
+        if (index >= reachable) return Long.MAX_VALUE
+        val span = tick - entries[index].tick
+        val mpq = entries[index].microsPerQuarter.toLong()
+        val fractional = (span % ppq) * mpq + startRemainder[index]
+        return addScaled(startMicros[index], fractional / ppq, span / ppq, mpq)
     }
 
-    /** The tick that [micros] lands on, rounded to the nearest one. */
+    /**
+     * The tick that [micros] lands on, rounded to the nearest one, or [Long.MAX_VALUE] when a
+     * `Long` cannot hold it.
+     */
     public fun microsToTick(micros: Long): Long {
         require(micros >= 0) { "a duration cannot be negative, got $micros" }
         val ppq = (division as? Division.Ppq)?.ticksPerQuarter
@@ -63,31 +91,21 @@ public class TempoMap(
                 return (micros / scale) * num + ((micros % scale) * num + scale / 2) / scale
             }
 
-        var elapsed = 0L
-        var remainder = 0L
-        for (index in entries.indices) {
-            val mpq = entries[index].microsPerQuarter.toLong()
-            val start = entries[index].tick
-            val end = entries.getOrNull(index + 1)?.tick
-            if (end != null) {
-                val span = end - start
-                val fractional = (span % ppq) * mpq + remainder
-                val endMicros = elapsed + span / ppq * mpq + fractional / ppq
-                val endRemainder = fractional % ppq
-                if (micros > endMicros || (micros == endMicros && endRemainder == 0L)) {
-                    elapsed = endMicros
-                    remainder = endRemainder
-                    continue
-                }
-            }
-            val remaining = micros - elapsed
-            // Divide before multiplying, and subtract the carried fraction before rounding.
-            val wholeTicks = remaining / mpq * ppq
-            val partial = (remaining % mpq) * ppq - remainder
-            val rounded = (partial + mpq / 2) / mpq
-            return start + wholeTicks + rounded
+        // The last entry that starts at or before this moment. A start with a remainder lies
+        // after its whole microsecond.
+        var low = 0
+        var high = reachable - 1
+        while (low < high) {
+            val middle = (low + high + 1) ushr 1
+            val start = startMicros[middle]
+            if (start < micros || (start == micros && startRemainder[middle] == 0L)) low = middle else high = middle - 1
         }
-        return entries.lastOrNull()?.tick ?: 0L
+        val mpq = entries[low].microsPerQuarter.toLong()
+        val remaining = micros - startMicros[low]
+        // Divide before multiplying, and subtract the carried fraction before rounding.
+        val partial = (remaining % mpq) * ppq - startRemainder[low]
+        val rounded = (partial + mpq / 2) / mpq
+        return addScaled(entries[low].tick, rounded, remaining / mpq, ppq.toLong())
     }
 
     /** The tempo in force at [tick], said the way musicians say it. */
@@ -95,12 +113,28 @@ public class TempoMap(
 
     /** The tempo in force at [tick], in microseconds per quarter note. */
     public fun microsPerQuarterAt(tick: Long): Int {
-        var current = DEFAULT_MICROS_PER_QUARTER
-        for (entry in entries) {
-            if (entry.tick > tick) break
-            current = entry.microsPerQuarter
+        // The first entry sits at tick 0, so only a negative tick comes before every entry.
+        return if (tick < 0) DEFAULT_MICROS_PER_QUARTER else entries[entryAt(tick)].microsPerQuarter
+    }
+
+    /** The index of the last entry at or before [tick], which must not be negative. */
+    private fun entryAt(tick: Long): Int {
+        var low = 0
+        var high = entries.size - 1
+        while (low < high) {
+            val middle = (low + high + 1) ushr 1
+            if (entries[middle].tick <= tick) low = middle else high = middle - 1
         }
-        return current
+        return low
+    }
+
+    /** [base] + [extra] + [count] * [scale], or [Long.MAX_VALUE] past the limit. Only [extra] may be negative. */
+    private fun addScaled(base: Long, extra: Long, count: Long, scale: Long): Long {
+        if (extra > 0 && base > Long.MAX_VALUE - extra) return Long.MAX_VALUE
+        val start = base + extra
+        // A negative extra can only follow a start above zero or a count above zero.
+        val room = if (start < 0) Long.MAX_VALUE else Long.MAX_VALUE - start
+        return if (count > room / scale) Long.MAX_VALUE else start + count * scale
     }
 
     /**
