@@ -14,6 +14,8 @@
   refused by name. All four were reported as a corrupt file.
 - AC-3 decodes 1.3 to 1.5 times as fast on the JVM, and with `reuseBuffers` allocates a tenth or less.
 - MP3 and MP2 decode 1.6 to 1.9 times as fast as before on the JVM.
+- Native FLAC decodes 1.4 to 2 times as fast on the JVM: a frame decodes in one attempt instead of six to
+  eight.
 - The MP3 encoder is about a fifth faster, with the same output.
 - The MP3 encoder keeps samples past full scale, as the Vorbis and Opus encoders do. Before, it clipped
   them.

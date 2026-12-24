@@ -89,6 +89,9 @@ internal class FlacFrameReader(
 
     private var buffer = allocateInitialBuffer()
 
+    /** The size of the first read for a frame: the last frame's length and a margin. */
+    private var likelyFrameBytes = INITIAL_FRAME_BYTES
+
     /** Decoder allocation is guarded at open; metadata timing needs no PCM storage. */
     private var channelBuffers: Array<IntArray> = if (headersOnly) emptyArray() else allocateChannelBuffers(
         streamInfo.channels,
@@ -149,14 +152,20 @@ internal class FlacFrameReader(
      * Returns null at end of stream. Throws [CorruptStreamException] when the
      * bytes at [at] are not a frame, which is what a scanning seek relies on
      * to reject a false sync word.
+     *
+     * Nothing says how long a frame is, so the read starts from the length of
+     * the frame before, which is close, and doubles when that falls short.
      */
     fun decodeAt(at: Long): Frame? {
-        var wanted = minOf(buffer.size, INITIAL_FRAME_BYTES)
+        var wanted = minOf(buffer.size, likelyFrameBytes)
         var available = fill(at, wanted)
+        progress.reset()
         while (true) {
             if (available < 5) return null
             try {
-                return decodeFrom(buffer, available, at)
+                val frame = decodeFrom(buffer, available, at)
+                likelyFrameBytes = maxOf(INITIAL_FRAME_BYTES, frame.byteLength + frame.byteLength / 8 + 64)
+                return frame
             } catch (short: TruncatedStreamException) {
                 // Extend only when the actual frame needs more. A short read
                 // means EOF, regardless of the declared maximum frame size.
@@ -177,12 +186,34 @@ internal class FlacFrameReader(
      */
     fun decodePacket(bytes: ByteArray, length: Int, at: Long): Frame? {
         if (length < 5) return null
+        progress.reset()
         return decodeFrom(bytes, length, at)
     }
 
-    private fun decodeFrom(frame: ByteArray, available: Int, at: Long): Frame? {
+    /** How far into a frame decoding has come, so that a longer read goes on instead of starting over. */
+    private class Progress {
+        var header: Header? = null
+
+        /** Channels decoded, and the bit where the next one starts. */
+        var channels = 0
+        var bits = 0
+
+        fun reset() {
+            header = null
+            channels = 0
+            bits = 0
+        }
+    }
+
+    private val progress = Progress()
+
+    private fun decodeFrom(frame: ByteArray, available: Int, at: Long): Frame {
         val reading = BitReaderMsb(frame, 0, available)
-        val header = checkedHeader(reading, frame, at)
+        val header = progress.header ?: checkedHeader(reading, frame, at).also {
+            progress.header = it
+            progress.bits = reading.bitPosition
+        }
+        reading.seekBits(progress.bits)
 
         val channels = header.channels
         if (channelBuffers.size < channels || channelBuffers[0].size < header.blockSize) {
@@ -196,7 +227,8 @@ internal class FlacFrameReader(
             longChannelBuffers = allocateLongChannelBuffers(channels, header.blockSize)
         }
 
-        for (channel in 0 until channels) {
+        while (progress.channels < channels) {
+            val channel = progress.channels
             // The side channel of a decorrelated pair carries one extra bit,
             // because a difference needs one more bit than its operands.
             val extra = when (header.stereoMode) {
@@ -212,6 +244,8 @@ internal class FlacFrameReader(
                 subframeBits,
                 at,
             )
+            progress.channels++
+            progress.bits = reading.bitPosition
         }
 
         reading.alignToByte()
@@ -253,8 +287,7 @@ internal class FlacFrameReader(
      *
      * The buffer starts with a small prefix and retains bytes when extended.
      * It grows because one frame needs it, never because the source or a
-     * declared maximum has more bytes to give. Each new frame starts with a
-     * small read even after a larger frame has expanded the working buffer.
+     * declared maximum has more bytes to give.
      */
     private fun grow() {
         // With a stated maximum, a frame beyond both it and the size of the

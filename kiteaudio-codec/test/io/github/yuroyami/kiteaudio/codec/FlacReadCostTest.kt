@@ -1,6 +1,9 @@
 package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacCrc
+import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacFrameReader
+import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacMetadata
+import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,12 +50,43 @@ class FlacReadCostTest {
         }
     }
 
+    @Test
+    fun mostFramesDecodeInOneAttempt() {
+        val rate = 44_100
+        val tones = TestSignals.sine(rate * 3, 2, amplitude = 0.3f)
+        // The level rises and falls, so frames differ in size as they do in music.
+        val samples = FloatArray(tones.size) { tones[it] * (0.02f + (it / 2) % 30_000 / 30_000f) + ((it * 7_919L) % 1_024 - 512) / 32_768f }
+        for (depth in listOf(16, 24)) {
+            val bytes = AudioKodec.encode(samples, AudioFormat(rate, 2), EncodeTarget.flac(depth, 5))
+            val options = DecodeOptions.DEFAULT
+            val source = CountingSource(bytes, knownSize = true)
+            // Without a buffer of its own, the reader passes every read on to the source.
+            val reader = SourceReader(source, options, bufferSize = 1)
+            val frames = FlacFrameReader(reader, FlacMetadata.parseStreamInfoBody(bytes, 8, options, 8), options)
+            var at = AudioKodec.probe(bytes).dataOffset
+            var count = 0
+            while (at < bytes.size) {
+                val frame = assertNotNull(frames.decodeAt(at))
+                assertTrue(frame.byteLength > 2_048)
+                at += frame.byteLength
+                count++
+            }
+            assertTrue(count > 30)
+            assertTrue(source.reads < count * 1.5, "$depth-bit: $count frames took ${source.reads} reads")
+            assertTrue(source.transferred < bytes.size * 1.3, "$depth-bit: ${bytes.size} bytes took ${source.transferred}")
+        }
+    }
+
     private class CountingSource(bytes: ByteArray, knownSize: Boolean) : AudioSource {
         private val delegate = bytes.asAudioSource()
         override val size: Long = if (knownSize) bytes.size.toLong() else -1L
         var transferred = 0L
+        var reads = 0
         override fun readAt(position: Long, into: ByteArray, offset: Int, count: Int): Int =
-            delegate.readAt(position, into, offset, count).also { if (it > 0) transferred += it }
+            delegate.readAt(position, into, offset, count).also {
+                reads++
+                if (it > 0) transferred += it
+            }
         override fun close() = Unit
     }
 }
