@@ -1,7 +1,7 @@
 # Play chained Ogg recordings
 
 Concatenating complete Ogg recordings produces sequential links. AudioKodec
-plays every compatible Vorbis, Opus or FLAC link through one `AudioDecoder`.
+plays every compatible Vorbis, Opus, FLAC or Speex link through one `AudioDecoder`.
 The next link starts after the previous link's last audible frame. Each link
 uses its own headers, decoder state, granule origin, pre-skip and end trim.
 

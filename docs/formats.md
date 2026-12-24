@@ -129,8 +129,8 @@ inside it. AudioKodec reads the container in full: pages and their checksums,
 packets reassembled across page boundaries, files carrying several logical
 streams at once, and files chained one after another.
 
-[Chained playback](ogg-chains.md) includes every compatible Vorbis, Opus or
-FLAC link. Each applies its own headers, pre-skip and end trim; durations and
+[Chained playback](ogg-chains.md) includes every compatible Vorbis, Opus,
+FLAC or Speex link. Each applies its own headers, pre-skip and end trim; durations and
 seek positions count the complete recording. A changed output rate or layout
 is refused before playback, and tags refer to the first link.
 
@@ -143,9 +143,9 @@ headers cannot be read.
 | Mapping | Headers and tags | Audio |
 |---|---|---|
 | Vorbis | read and written | decodes, with seeking, and encodes |
-| FLAC | read | decodes, with seeking |
+| FLAC | read and written | decodes, with seeking |
 | Opus | read and written | decodes, with seeking; encodes mono and stereo |
-| Speex | read | decodes, with seeking that converges after a run-up |
+| Speex | read and written | decodes, with seeking that converges after a run-up |
 
 ```kotlin
 val info = AudioKodec.probe(oggBytes)
