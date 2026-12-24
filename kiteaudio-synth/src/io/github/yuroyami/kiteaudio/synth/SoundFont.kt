@@ -180,6 +180,7 @@ public class SampleHeader(
     /** A tweak in cents, so a slightly sharp recording can be pulled back. */
     public val correctionCents: Int,
     public val link: Int,
+    /** The sample type as the file stores it. Bit 15 marks a sample in a sound card's ROM, which reads with no frames and is silent. */
     public val type: Int,
     /** An SF3 sample's Ogg Vorbis stream while it is still compressed. [data] stays empty until [SoundFont.decoded] fills it. */
     public val compressed: ByteArray? = null,
@@ -428,7 +429,7 @@ private fun SampleHeader.withLink(link: Int): SampleHeader =
 
 /** A sample whose partner is gone plays on its own. The ROM flag stays. */
 private fun SampleHeader.asMono(): SampleHeader =
-    SampleHeader(name, data, loopStart, loopEnd, sampleRate, originalKey, correctionCents, 0, (type and 0x8000) or 1, compressed, lowBytes)
+    SampleHeader(name, data, loopStart, loopEnd, sampleRate, originalKey, correctionCents, 0, (type and SAMPLE_ROM) or 1, compressed, lowBytes)
 
 private fun InstrumentZone.pointingAt(sampleId: Int?): InstrumentZone =
     InstrumentZone(generators.withPointer(Generator.SampleId, sampleId), keys, velocities, sampleId, modulators)
@@ -445,3 +446,6 @@ private fun GeneratorSet.withPointer(generator: Generator, id: Int?): GeneratorS
 
 /** The sample type bit that marks an SF3 sample: an Ogg Vorbis stream, not 16-bit frames. */
 internal const val SAMPLE_COMPRESSED: Int = 0x10
+
+/** The sample type bit that marks a sample in the memory chip of a sound card. The file does not hold it. */
+internal const val SAMPLE_ROM: Int = 0x8000

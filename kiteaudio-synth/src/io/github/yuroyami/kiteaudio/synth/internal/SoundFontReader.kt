@@ -10,6 +10,7 @@ import io.github.yuroyami.kiteaudio.synth.NO_LINK_TARGET
 import io.github.yuroyami.kiteaudio.synth.Preset
 import io.github.yuroyami.kiteaudio.synth.PresetZone
 import io.github.yuroyami.kiteaudio.synth.SAMPLE_COMPRESSED
+import io.github.yuroyami.kiteaudio.synth.SAMPLE_ROM
 import io.github.yuroyami.kiteaudio.synth.SampleHeader
 import io.github.yuroyami.kiteaudio.synth.SoundFont
 import io.github.yuroyami.kiteaudio.synth.SoundFontFormatException
@@ -312,7 +313,9 @@ private fun readSampleHeaders(
             throw SoundFontFormatException("sample rate $rate must be positive and fit a signed 32-bit rate", chunk.start + cursor.position - 4)
         }
         cursor.skip(4)
-        val compressed = (cursor.u16() and SAMPLE_COMPRESSED) != 0
+        val type = cursor.u16()
+        if ((type and SAMPLE_ROM) != 0) return@repeat           // it keeps no frames
+        val compressed = (type and SAMPLE_COMPRESSED) != 0
         if (compressed && !keepCompressed) {
             throw SoundFontFormatException("this is an SF3 font; read it with keepCompressed, or convert it to SF2 first", chunk.start)
         }
@@ -339,6 +342,21 @@ private fun readSampleHeaders(
         val correction = cursor.s8()
         val link = cursor.u16()
         val type = cursor.u16()
+        if ((type and SAMPLE_ROM) != 0) {
+            // Its addresses point into the memory chip of a sound card, so the frames at that place in
+            // this file belong to another sound. SoundFont 2.04, section 5.5: it must not sound.
+            return@map SampleHeader(
+                name = name,
+                data = ShortArray(0),
+                loopStart = 0,
+                loopEnd = 0,
+                sampleRate = sampleRate,
+                originalKey = originalKey,
+                correctionCents = correction,
+                link = link,
+                type = type,
+            )
+        }
         if ((type and SAMPLE_COMPRESSED) != 0) {
             // Compressed frames would read as noise. Saying what the font is beats playing it badly.
             if (!keepCompressed) {

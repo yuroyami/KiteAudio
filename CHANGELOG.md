@@ -73,6 +73,8 @@
   sweeps on the attack rise fast and then level off, and no longer rise in a straight line.
 - Synth: the font reader skips generators that SoundFont 2.04 says to ignore: any after the sample
   or instrument record, a key range that is not first and a misplaced velocity range.
+- Synth: a sample in a sound card's ROM is silent. Before, a note on it played whatever audio lies
+  at the same address in the font file.
 
 ## 0.4.0 - 2026-12-05
 
