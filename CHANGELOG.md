@@ -34,6 +34,8 @@
 - MIDI inputs on every backend log an exception from the message callback and go on with the next
   message. On Android it ended the app, and on the JVM the sequencer played its tick twice.
 - JVM MIDI: `close()` empties `ports`, as on the other backends.
+- JVM MIDI: a SysEx that `javax.sound.midi` delivers in several parts arrives as one complete
+  message instead of a cut one.
 
 ## 0.4.0 - 2026-12-05
 

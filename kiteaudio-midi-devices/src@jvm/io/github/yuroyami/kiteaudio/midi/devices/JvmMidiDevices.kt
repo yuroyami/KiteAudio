@@ -19,6 +19,7 @@ import javax.sound.midi.MidiSystem
 import javax.sound.midi.Receiver
 import javax.sound.midi.Sequencer
 import javax.sound.midi.Synthesizer
+import javax.sound.midi.SysexMessage
 import javax.sound.midi.Transmitter
 import javax.sound.midi.MidiMessage as JavaxMidiMessage
 
@@ -311,8 +312,8 @@ internal class JvmMidiDevices(
         // Guarded by parserLock, so close() cannot slip in between this check and a callback.
         private var shut = false
 
-        // javax hands over whole messages, so no reassembly is needed here. The bytes go
-        // through the parser anyway, so every platform reaches a MidiMessage the same way.
+        // javax may hand over a long SysEx in several parts, which the parser puts together. Every
+        // other message comes whole.
         private val parser = MidiStreamParser { message ->
             if (!shut && !device.lost) deliver(TimedMidiMessage(message, arrivedAtNanos))
         }
@@ -336,7 +337,10 @@ internal class JvmMidiDevices(
                         // returns -1 for a device with no clock. The parser calls back inside
                         // feed, so it sees this stamp.
                         arrivedAtNanos = System.nanoTime()
-                        parser.feed(bytes)
+                        // Every part of a split SysEx after the first starts with an F7 that only
+                        // marks it as a part. On the wire that byte would end the message.
+                        val marker = message is SysexMessage && message.status == SysexMessage.SPECIAL_SYSTEM_EXCLUSIVE
+                        parser.feed(bytes, if (marker) 1 else 0)
                     }
                 }
 
