@@ -27,6 +27,7 @@ import io.github.yuroyami.kiteaudio.codec.internal.opus.RangeEncoder
 internal class CeltBandEncoder(private val range: RangeEncoder) {
 
     private val eBands = CeltModeTables.E_BANDS
+    private val hadamard = FloatArray(CeltBands.MAX_BAND)
 
     // The band context, `struct band_ctx`, for the band being coded.
     private var band = 0
@@ -604,14 +605,14 @@ internal class CeltBandEncoder(private val range: RangeEncoder) {
         val blocks0 = blocks
         val nB0 = nB
         if (blocks0 > 1) {
-            CeltBands.deinterleaveHadamard(x, xOffset, nB shr recombine, blocks0 shl recombine, longBlocks)
+            CeltBands.deinterleaveHadamard(x, xOffset, nB shr recombine, blocks0 shl recombine, longBlocks, hadamard)
             if (lowband != null) {
-                CeltBands.deinterleaveHadamard(lowband, lowbandOffset, nB shr recombine, blocks0 shl recombine, longBlocks)
+                CeltBands.deinterleaveHadamard(lowband, lowbandOffset, nB shr recombine, blocks0 shl recombine, longBlocks, hadamard)
             }
         }
         var cm = encodePartition(x, xOffset, n, b, blocks, lowband, lowbandOffset, lm, gain, fill)
         if (resynth) {
-            if (blocks0 > 1) CeltBands.interleaveHadamard(x, xOffset, nB shr recombine, blocks0 shl recombine, longBlocks)
+            if (blocks0 > 1) CeltBands.interleaveHadamard(x, xOffset, nB shr recombine, blocks0 shl recombine, longBlocks, hadamard)
             nB = nB0
             blocks = blocks0
             for (k in 0 until timeDivide) {

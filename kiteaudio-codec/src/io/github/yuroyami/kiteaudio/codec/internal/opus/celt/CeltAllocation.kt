@@ -78,6 +78,12 @@ internal object CeltAllocation {
         var intensity = 0
         var dualStereo = false
         var balance = 0
+
+        // Scratch space for [compute].
+        internal val bits1 = IntArray(NB_E_BANDS)
+        internal val bits2 = IntArray(NB_E_BANDS)
+        internal val thresh = IntArray(NB_E_BANDS)
+        internal val trimOffset = IntArray(NB_E_BANDS)
     }
 
     /**
@@ -122,10 +128,10 @@ internal object CeltAllocation {
                 total -= dualStereoRsv
             }
         }
-        val bits1 = IntArray(len)
-        val bits2 = IntArray(len)
-        val thresh = IntArray(len)
-        val trimOffset = IntArray(len)
+        val bits1 = result.bits1
+        val bits2 = result.bits2
+        val thresh = result.thresh
+        val trimOffset = result.trimOffset
         for (j in start until end) {
             val width = eBands[j + 1] - eBands[j]
             thresh[j] = maxOf(channels shl BITRES, (3 * width shl lm shl BITRES) shr 4)

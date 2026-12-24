@@ -62,7 +62,7 @@ internal object CeltMath {
     }
 
     /** `celt_udiv`: unsigned 32-bit division, which the reference uses on values that may look negative. */
-    fun udiv(n: Int, d: Int): Int = ((n.toLong() and 0xFFFF_FFFFL) / d).toInt()
+    fun udiv(n: Int, d: Int): Int = if (n >= 0) n / d else ((n.toLong() and 0xFFFF_FFFFL) / d).toInt()
 
     /** `celt_exp2`: computed in double and narrowed, as the reference's float build does. */
     fun exp2(x: Float): Float = exp(0.6931471805599453094 * x).toFloat()

@@ -19,7 +19,10 @@ import io.github.yuroyami.kiteaudio.codec.internal.opus.RangeDecoder
  * array. Here each pointer is an array and an offset, which keeps exactly the
  * same sharing.
  */
-internal class CeltBands(private val range: RangeDecoder) {
+internal class CeltBands {
+
+    /** The packet being decoded, set by [decodeAll]. */
+    private lateinit var range: RangeDecoder
 
     private val eBands = CeltModeTables.E_BANDS
 
@@ -32,6 +35,11 @@ internal class CeltBands(private val range: RangeDecoder) {
     var seed: Int = 0
     private var disableInversion = false
     private var avoidSplitNoise = false
+
+    // Working arrays, kept from packet to packet so that decoding makes no garbage.
+    private val norm = FloatArray(2 * MAX_NORM)
+    private val pulseVector = IntArray(MAX_BAND)
+    private val hadamard = FloatArray(MAX_BAND)
 
     // What `compute_theta` returns, `struct split_ctx`, and the two values
     // it updates in its caller.
@@ -50,6 +58,7 @@ internal class CeltBands(private val range: RangeDecoder) {
      * channel.
      */
     fun decodeAll(
+        range: RangeDecoder,
         start: Int,
         end: Int,
         x: FloatArray,
@@ -69,13 +78,14 @@ internal class CeltBands(private val range: RangeDecoder) {
         seedIn: Int,
         disableInversion: Boolean,
     ): Int {
+        this.range = range
         var dualStereo = dualStereoIn
         var balance = balanceIn
         val m = 1 shl lm
         val blocks = if (shortBlocks != 0) m else 1
         val normOffset = m * eBands[start]
         val normSize = m * eBands[NB_E_BANDS - 1] - normOffset
-        val norm = FloatArray(channels * normSize)
+        norm.fill(0f, 0, channels * normSize)
         val norm2Offset = normSize
         val yOffset = if (channels == 2) n else -1
         // The decoder borrows the last band's coefficients as scratch space,
@@ -376,7 +386,7 @@ internal class CeltBands(private val range: RangeDecoder) {
             }
             if (q != 0) {
                 val k = CeltAllocation.pulses(q)
-                cm = CeltVq.unquantise(x, xOffset, n, k, spread, blocks, range, gain)
+                cm = CeltVq.unquantise(x, xOffset, n, k, spread, blocks, range, gain, pulseVector)
             } else {
                 val cmMask = (1 shl blocks) - 1
                 fill = fill and cmMask
@@ -456,10 +466,10 @@ internal class CeltBands(private val range: RangeDecoder) {
         val blocks0 = blocks
         val nB0 = nB
         if (blocks0 > 1 && lowband != null) {
-            deinterleaveHadamard(lowband, lowbandOffset, nB shr recombine, blocks0 shl recombine, longBlocks)
+            deinterleaveHadamard(lowband, lowbandOffset, nB shr recombine, blocks0 shl recombine, longBlocks, hadamard)
         }
         var cm = decodePartition(x, xOffset, n, b, blocks, lowband, lowbandOffset, lm, gain, fill)
-        if (blocks0 > 1) interleaveHadamard(x, xOffset, nB shr recombine, blocks0 shl recombine, longBlocks)
+        if (blocks0 > 1) interleaveHadamard(x, xOffset, nB shr recombine, blocks0 shl recombine, longBlocks, hadamard)
         nB = nB0
         blocks = blocks0
         for (k in 0 until timeDivide) {
@@ -577,6 +587,12 @@ internal class CeltBands(private val range: RangeDecoder) {
         const val QTHETA_OFFSET: Int = 4
         const val QTHETA_OFFSET_TWOPHASE: Int = 16
         private const val NORM_SCALING = 1f
+
+        /** The coefficients of the widest band in a 20 ms frame: the last, 22 bins of eight short blocks. */
+        const val MAX_BAND: Int = 176
+
+        /** The coefficients below the last band in a 20 ms frame, all that folding can copy from: 78 bins. */
+        private const val MAX_NORM = 624
         private val EXP2_TABLE8 = intArrayOf(16384, 17866, 19483, 21247, 23170, 25267, 27554, 30048)
         val BIT_INTERLEAVE: IntArray = intArrayOf(0, 1, 1, 1, 2, 3, 3, 3, 2, 3, 3, 3, 2, 3, 3, 3)
         val BIT_DEINTERLEAVE: IntArray = intArrayOf(
@@ -648,28 +664,28 @@ internal class CeltBands(private val range: RangeDecoder) {
             }
         }
 
-        fun deinterleaveHadamard(x: FloatArray, offset: Int, n0: Int, stride: Int, hadamard: Boolean) {
+        /** `deinterleave_hadamard`. [tmp] is scratch space for a whole band. */
+        fun deinterleaveHadamard(x: FloatArray, offset: Int, n0: Int, stride: Int, hadamard: Boolean, tmp: FloatArray) {
             val n = n0 * stride
-            val tmp = FloatArray(n)
             if (hadamard) {
                 val ordery = stride - 2
                 for (i in 0 until stride) for (j in 0 until n0) tmp[ORDERY[ordery + i] * n0 + j] = x[offset + j * stride + i]
             } else {
                 for (i in 0 until stride) for (j in 0 until n0) tmp[i * n0 + j] = x[offset + j * stride + i]
             }
-            tmp.copyInto(x, offset)
+            tmp.copyInto(x, offset, 0, n)
         }
 
-        fun interleaveHadamard(x: FloatArray, offset: Int, n0: Int, stride: Int, hadamard: Boolean) {
+        /** `interleave_hadamard`. [tmp] is scratch space for a whole band. */
+        fun interleaveHadamard(x: FloatArray, offset: Int, n0: Int, stride: Int, hadamard: Boolean, tmp: FloatArray) {
             val n = n0 * stride
-            val tmp = FloatArray(n)
             if (hadamard) {
                 val ordery = stride - 2
                 for (i in 0 until stride) for (j in 0 until n0) tmp[j * stride + i] = x[offset + ORDERY[ordery + i] * n0 + j]
             } else {
                 for (i in 0 until stride) for (j in 0 until n0) tmp[j * stride + i] = x[offset + i * n0 + j]
             }
-            tmp.copyInto(x, offset)
+            tmp.copyInto(x, offset, 0, n)
         }
 
         /**

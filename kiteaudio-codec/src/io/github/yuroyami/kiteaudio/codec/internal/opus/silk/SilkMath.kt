@@ -17,6 +17,10 @@ package io.github.yuroyami.kiteaudio.codec.internal.opus.silk
  * - Some sums are allowed to wrap, on purpose, because two wraps cancel. Kotlin
  *   `Int` arithmetic wraps the same way, so those need nothing special.
  *
+ * No helper on the decoder's inner loops goes through a `Long`, which
+ * JavaScript emulates slowly. A 32 by 16-bit product is split instead, the way
+ * the reference does it on machines without a wide multiply.
+ *
  * Values the reference stores as 16-bit are kept in `Int` here, already
  * truncated or saturated to 16 bits wherever the reference truncates or
  * saturates them.
@@ -26,16 +30,22 @@ internal const val INT16_MAX = 32767
 internal const val INT16_MIN = -32768
 
 /** `silk_SMULWB`: a 32-bit value times the low 16 bits of another, shifted down by 16. */
-internal fun smulwb(a: Int, b: Int): Int = ((a.toLong() * b.toShort()) shr 16).toInt()
+internal fun smulwb(a: Int, b: Int): Int {
+    val low = b.toShort().toInt()
+    return (a shr 16) * low + (((a and 0xFFFF) * low) shr 16)
+}
 
 /** `silk_SMLAWB`: [smulwb] accumulated onto [acc]. */
-internal fun smlawb(acc: Int, a: Int, b: Int): Int = (acc + ((a.toLong() * b.toShort()) shr 16)).toInt()
+internal fun smlawb(acc: Int, a: Int, b: Int): Int = acc + smulwb(a, b)
 
-/** `silk_SMULWW`: two 32-bit values multiplied, shifted down by 16. */
-internal fun smulww(a: Int, b: Int): Int = ((a.toLong() * b) shr 16).toInt()
+/**
+ * `silk_SMULWW`: two 32-bit values multiplied, shifted down by 16. The second
+ * factor is its low 16 bits, as [smulwb] takes them, plus a multiple of 65536.
+ */
+internal fun smulww(a: Int, b: Int): Int = smulwb(a, b) + a * (((b shr 15) + 1) shr 1)
 
 /** `silk_SMLAWW`: [smulww] accumulated onto [acc]. */
-internal fun smlaww(acc: Int, a: Int, b: Int): Int = (acc + ((a.toLong() * b) shr 16)).toInt()
+internal fun smlaww(acc: Int, a: Int, b: Int): Int = acc + smulww(a, b)
 
 /** `silk_SMULBB`: the low 16 bits of each, multiplied. */
 internal fun smulbb(a: Int, b: Int): Int = a.toShort() * b.toShort()

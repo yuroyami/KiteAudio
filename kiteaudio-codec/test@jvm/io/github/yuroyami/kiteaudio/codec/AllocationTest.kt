@@ -2,6 +2,8 @@ package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import java.lang.management.ManagementFactory
+import kotlin.math.sin
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -66,5 +68,31 @@ class AllocationTest {
             val perSecond = (threads.getThreadAllocatedBytes(thread) - before) * fixture.rate / frames
             assertTrue(frames > 100_000 && perSecond < 20_000, "$perSecond bytes for a second of audio")
         }
+    }
+
+    @Test
+    fun opusDecodingWithReusedBuffersMakesLittleGarbage() {
+        // Tones and noise, so that every band is coded, in stereo at 128 kbit/s.
+        val rate = 48_000
+        val random = Random(229)
+        val music = FloatArray(4 * rate * 2) { i ->
+            val t = i / 2
+            (0.2 * sin(t * 0.05) + 0.1 * sin(t * (0.31 + 0.02 * (i % 2)))).toFloat() + (random.nextFloat() - 0.5f) * 0.1f
+        }
+        val bytes = AudioKodec.encode(music, AudioFormat(rate, 2), EncodeTarget.opus(128_000))
+        val thread = Thread.currentThread().threadId()
+        var perSecond = 0L
+        // The first passes also count what loading classes and compiling allocate.
+        repeat(4) {
+            AudioKodec.open(bytes, DecodeOptions(reuseBuffers = true)).use { decoder ->
+                decoder.nextFrame()
+                var frames = 0L
+                val before = threads.getThreadAllocatedBytes(thread)
+                while (true) frames += (decoder.nextFrame() ?: break).frameCount
+                perSecond = (threads.getThreadAllocatedBytes(thread) - before) * rate / frames
+            }
+        }
+        // It was 1.4 MB while every packet had its own spectrum and folding buffers.
+        assertTrue(perSecond < 100 * 1024, "decoding a second of Opus allocated $perSecond bytes")
     }
 }

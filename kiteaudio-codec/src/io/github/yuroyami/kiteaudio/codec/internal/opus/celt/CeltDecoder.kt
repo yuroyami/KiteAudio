@@ -81,6 +81,19 @@ internal class CeltDecoder(
     private val oldLogE2 = FloatArray(2 * NB_E_BANDS)
     private val backgroundLogE = FloatArray(2 * NB_E_BANDS)
 
+    // Working arrays, kept from packet to packet so that decoding makes no garbage.
+    private val bands = CeltBands()
+    private val allocation = CeltAllocation.Result()
+    private val spectrum = FloatArray(2 * MAX_FRAME)
+    private val scaled = FloatArray(MAX_FRAME)
+    private val tfRes = IntArray(NB_E_BANDS)
+    private val cap = IntArray(NB_E_BANDS)
+    private val offsets = IntArray(NB_E_BANDS)
+    private val fineQuant = IntArray(NB_E_BANDS)
+    private val pulses = IntArray(NB_E_BANDS)
+    private val finePriority = IntArray(NB_E_BANDS)
+    private val collapseMasks = IntArray(2 * NB_E_BANDS)
+
     init {
         reset()
     }
@@ -213,15 +226,13 @@ internal class CeltDecoder(
         }
         CeltEnergy.unquantiseCoarse(startBand, endBand, oldBandE, intraEnergy, range, c, lm)
 
-        val tfRes = IntArray(NB_E_BANDS)
+        clearScratch(c * n)
         tfDecode(startBand, endBand, isTransient, tfRes, lm, range)
         tell = range.tell()
         var spreadDecision = CeltVq.SPREAD_NORMAL
         if (tell + 4 <= totalBits) spreadDecision = range.decodeIcdf(SPREAD_ICDF, 5)
 
-        val cap = IntArray(NB_E_BANDS)
         CeltAllocation.caps(cap, lm, c)
-        val offsets = IntArray(NB_E_BANDS)
         var dynallocLogp = 6
         totalBits = totalBits shl BITRES
         tell = range.tellFraction()
@@ -241,14 +252,10 @@ internal class CeltDecoder(
             offsets[i] = boost
             if (boost > 0) dynallocLogp = maxOf(2, dynallocLogp - 1)
         }
-        val fineQuant = IntArray(NB_E_BANDS)
         val allocTrim = if (tell + (6 shl BITRES) <= totalBits) range.decodeIcdf(TRIM_ICDF, 7) else 5
         var bits = ((length * 8) shl BITRES) - range.tellFraction() - 1
         val antiCollapseRsv = if (isTransient && lm >= 2 && bits >= (lm + 2) shl BITRES) 1 shl BITRES else 0
         bits -= antiCollapseRsv
-        val pulses = IntArray(NB_E_BANDS)
-        val finePriority = IntArray(NB_E_BANDS)
-        val allocation = CeltAllocation.Result()
         CeltAllocation.compute(
             startBand, endBand, offsets, cap, allocTrim, bits,
             pulses, fineQuant, finePriority, c, lm, range, allocation,
@@ -260,11 +267,9 @@ internal class CeltDecoder(
             mem.copyInto(mem, 0, n, DECODE_BUFFER_SIZE + OVERLAP)
         }
 
-        val collapseMasks = IntArray(c * NB_E_BANDS)
-        val x = FloatArray(c * n)
-        val bands = CeltBands(range)
+        val x = spectrum
         finalRangeSeed = bands.decodeAll(
-            startBand, endBand, x, c, n, collapseMasks, pulses, shortBlocks, spreadDecision,
+            range, startBand, endBand, x, c, n, collapseMasks, pulses, shortBlocks, spreadDecision,
             allocation.dualStereo, allocation.intensity, tfRes,
             length * (8 shl BITRES) - antiCollapseRsv, allocation.balance, lm,
             allocation.codedBands, finalRangeSeed, disableInversion,
@@ -345,6 +350,22 @@ internal class CeltDecoder(
         return frameSize / downsample
     }
 
+    /** Zeros the working arrays, as freshly made ones would be, with [coefficients] of the spectrum. */
+    private fun clearScratch(coefficients: Int) {
+        spectrum.fill(0f, 0, coefficients)
+        tfRes.fill(0)
+        cap.fill(0)
+        offsets.fill(0)
+        fineQuant.fill(0)
+        pulses.fill(0)
+        finePriority.fill(0)
+        collapseMasks.fill(0)
+        allocation.codedBands = 0
+        allocation.intensity = 0
+        allocation.dualStereo = false
+        allocation.balance = 0
+    }
+
     /** `tf_decode`: which bands change their time-frequency resolution. */
     private fun tfDecode(start: Int, end: Int, isTransient: Boolean, tfRes: IntArray, lm: Int, range: RangeDecoder) {
         var budget = range.storage * 8
@@ -387,7 +408,7 @@ internal class CeltDecoder(
     ) {
         val m = 1 shl lm
         val n = SHORT_MDCT_SIZE shl lm
-        val freq = FloatArray(n)
+        val freq = scaled
         val blocks: Int
         val nb: Int
         val shift: Int
@@ -642,6 +663,9 @@ internal class CeltDecoder(
         private const val OVERLAP = 120
         private const val MAX_LM = 3
         private const val SHORT_MDCT_SIZE = CeltBands.SHORT_MDCT_SIZE
+
+        /** The coefficients of a 20 ms frame, per channel. */
+        private const val MAX_FRAME = SHORT_MDCT_SIZE shl 3
         const val PREEMPH: Float = 0.85000610f
         private const val VERY_SMALL = 1e-30f
         private const val SIG_SCALE = 32768f

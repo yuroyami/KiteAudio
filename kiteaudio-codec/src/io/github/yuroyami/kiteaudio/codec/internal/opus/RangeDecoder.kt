@@ -1,5 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec.internal.opus
 
+import io.github.yuroyami.kiteaudio.codec.internal.opus.celt.CeltMath
+
 /**
  * Opus's entropy decoder.
  *
@@ -18,7 +20,9 @@ package io.github.yuroyami.kiteaudio.codec.internal.opus
  * encoder made the same calls on the same state, so this has to agree with the
  * reference to the bit rather than approximately. It is a translation of
  * libopus `celt/entdec.c` and `celt/entcode.c` (see `reference/REFERENCES.md`),
- * with the 32-bit unsigned state carried in `Long`s.
+ * with the 32-bit unsigned state carried in `Int`s, because JavaScript emulates
+ * `Long`. The range is at most 2^31 and the value is below it, so only the
+ * range can look negative, and only when it is exactly 2^31.
  */
 internal class RangeDecoder(
     private val data: ByteArray,
@@ -31,13 +35,13 @@ internal class RangeDecoder(
 
     private var forward: Int = 0
     private var backward: Int = 0
-    private var endWindow: Long = 0
+    private var endWindow: Int = 0
     private var endBits: Int = 0
     private var bitsTotal: Int = CODE_BITS + 1 - ((CODE_BITS - CODE_EXTRA) / SYM_BITS) * SYM_BITS
-    private var range: Long = 1L shl CODE_EXTRA
+    private var range: Int = 1 shl CODE_EXTRA
     private var remainder: Int
-    private var value: Long
-    private var ext: Long = 0
+    private var value: Int
+    private var ext: Int = 0
 
     /** Set when a value decoded out of range, which only a damaged packet causes. */
     var error: Boolean = false
@@ -53,7 +57,7 @@ internal class RangeDecoder(
      * The range at this point, which the encoder reports for the same point.
      * Agreeing on it after a packet means every symbol was decoded as coded.
      */
-    val finalRange: Long get() = range
+    val finalRange: Long get() = range.toLong() and 0xFFFF_FFFFL
 
     private fun readByte(): Int =
         if (forward < storage) data[offset + forward++].toInt() and 0xFF else 0
@@ -62,36 +66,34 @@ internal class RangeDecoder(
         if (backward < storage) data[offset + storage - ++backward].toInt() and 0xFF else 0
 
     private fun normalize() {
-        while (range <= CODE_BOT) {
+        while (range in 0..CODE_BOT) {
             bitsTotal += SYM_BITS
-            range = (range shl SYM_BITS) and MASK
+            range = range shl SYM_BITS
             var symbol = remainder
             remainder = readByte()
             symbol = ((symbol shl SYM_BITS) or remainder) shr (SYM_BITS - CODE_EXTRA)
-            value = ((value shl SYM_BITS) + (SYM_MAX and symbol.inv())) and (CODE_TOP - 1)
+            value = ((value shl SYM_BITS) + (SYM_MAX and symbol.inv())) and VALUE_MASK
         }
     }
 
     /** `ec_decode`: where in `0 until total` the next symbol falls, without consuming it. */
     fun decode(total: Int): Int {
-        ext = range / total
-        val s = value / ext
-        return (total - minOf(s + 1, total.toLong())).toInt()
+        ext = CeltMath.udiv(range, total)
+        return total - minOf(value / ext + 1, total)
     }
 
     /** `ec_decode_bin`: [decode] for a power-of-two total. */
     fun decodeBin(bits: Int): Int {
-        ext = range shr bits
-        val s = value / ext
-        val total = 1L shl bits
-        return (total - minOf(s + 1, total)).toInt()
+        ext = range ushr bits
+        val total = 1 shl bits
+        return total - minOf(value / ext + 1, total)
     }
 
     /** `ec_dec_update`: consumes the symbol occupying `low until high` of [total]. */
     fun update(low: Int, high: Int, total: Int) {
-        val s = (ext * (total - high)) and MASK
-        value = (value - s) and MASK
-        range = if (low > 0) (ext * (high - low)) and MASK else (range - s) and MASK
+        val s = ext * (total - high)
+        value -= s
+        range = if (low > 0) ext * (high - low) else range - s
         normalize()
     }
 
@@ -99,7 +101,7 @@ internal class RangeDecoder(
     fun decodeBitLogp(logp: Int): Boolean {
         val r = range
         val d = value
-        val s = r shr logp
+        val s = r ushr logp
         val bit = d < s
         if (!bit) value = d - s
         range = if (bit) s else r - s
@@ -114,9 +116,9 @@ internal class RangeDecoder(
     fun decodeIcdf(table: IntArray, start: Int, bits: Int): Int {
         var s = range
         val d = value
-        val r = s shr bits
+        val r = s ushr bits
         var symbol = -1
-        var t: Long
+        var t: Int
         do {
             t = s
             s = r * table[start + ++symbol]
@@ -127,28 +129,28 @@ internal class RangeDecoder(
         return symbol
     }
 
-    /** `ec_dec_uint`: a value uniformly distributed over `0 until total`. */
-    fun decodeUniform(total: Long): Long {
-        require(total > 1) { "a uniform value needs at least two possibilities, was $total" }
+    /**
+     * `ec_dec_uint`: a value uniformly distributed over `0 until total`. Both
+     * the total and the value are unsigned, so either may look negative.
+     */
+    fun decodeUniform(total: Int): Int {
+        require(total != 0 && total != 1) { "a uniform value needs at least two possibilities, was $total" }
         val top = total - 1
-        var bits = ilog(top)
+        var bits = CODE_BITS - top.countLeadingZeroBits()
         if (bits > UINT_BITS) {
             bits -= UINT_BITS
-            val ft = ((top shr bits) + 1).toInt()
+            val ft = (top ushr bits) + 1
             val s = decode(ft)
             update(s, s + 1, ft)
-            val t = (s.toLong() shl bits) or decodeRawBits(bits).toLong()
-            if (t <= top) return t
+            val t = (s shl bits) or decodeRawBits(bits)
+            if (t.toUInt() <= top.toUInt()) return t
             error = true
             return top
         }
-        val s = decode(total.toInt())
-        update(s, s + 1, total.toInt())
-        return s.toLong()
+        val s = decode(total)
+        update(s, s + 1, total)
+        return s
     }
-
-    /** [decodeUniform] for totals that fit in an `Int`. */
-    fun decodeUniform(total: Int): Int = decodeUniform(total.toLong()).toInt()
 
     /** `ec_dec_bits`: [count] raw bits from the back of the packet, up to 25. */
     fun decodeRawBits(count: Int): Int {
@@ -156,32 +158,35 @@ internal class RangeDecoder(
         var available = endBits
         if (available < count) {
             do {
-                window = window or (readByteFromEnd().toLong() shl available)
+                window = window or (readByteFromEnd() shl available)
                 available += SYM_BITS
             } while (available <= WINDOW_SIZE - SYM_BITS)
         }
-        val result = (window and ((1L shl count) - 1)).toInt()
+        val result = window and ((1 shl count) - 1)
         window = window ushr count
         available -= count
-        endWindow = window and MASK
+        endWindow = window
         endBits = available
         bitsTotal += count
         return result
     }
 
     /** `ec_tell`: whole bits consumed so far, rounded up. */
-    fun tell(): Int = bitsTotal - ilog(range)
+    fun tell(): Int = bitsTotal - rangeBits()
 
     /** `ec_tell_frac`: bits consumed so far, in eighths. */
     fun tellFraction(): Int {
         val bits = bitsTotal shl BITRES
-        var l = ilog(range)
-        val r = range shr (l - 16)
-        var b = ((r shr 12) - 8).toInt()
+        var l = rangeBits()
+        val r = range ushr (l - 16)
+        var b = (r shr 12) - 8
         if (r > TELL_CORRECTION[b]) b++
         l = (l shl 3) + b
         return bits - l
     }
+
+    /** `EC_ILOG` of the range. */
+    private fun rangeBits(): Int = CODE_BITS - range.countLeadingZeroBits()
 
     /**
      * Counts [bits] as consumed without reading them, which CELT does for a
@@ -209,8 +214,10 @@ internal class RangeDecoder(
         private const val SYM_BITS = 8
         private const val CODE_BITS = 32
         private const val SYM_MAX = (1 shl SYM_BITS) - 1
-        private const val CODE_TOP = 1L shl (CODE_BITS - 1)
-        private const val CODE_BOT = CODE_TOP ushr SYM_BITS
+        private const val CODE_BOT = 1 shl (CODE_BITS - 1 - SYM_BITS)
+
+        /** The value has 31 bits, one fewer than the range can need. */
+        private const val VALUE_MASK = Int.MAX_VALUE
         private const val CODE_EXTRA = (CODE_BITS - 2) % SYM_BITS + 1
         private const val WINDOW_SIZE = 32
         private const val UINT_BITS = 8
@@ -219,7 +226,7 @@ internal class RangeDecoder(
         /** Bits of resolution [tellFraction] reports to, three being eighths. */
         const val BITRES: Int = 3
 
-        private val TELL_CORRECTION = longArrayOf(35733, 38967, 42495, 46340, 50535, 55109, 60097, 65535)
+        private val TELL_CORRECTION = intArrayOf(35733, 38967, 42495, 46340, 50535, 55109, 60097, 65535)
 
         /** `EC_ILOG`: one more than the index of the highest set bit, and 0 for 0. */
         fun ilog(value: Long): Int = 64 - (value and MASK).countLeadingZeroBits()
