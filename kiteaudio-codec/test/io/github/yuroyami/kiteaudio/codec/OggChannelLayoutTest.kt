@@ -5,6 +5,7 @@ import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 
 class OggChannelLayoutTest {
@@ -43,6 +44,28 @@ class OggChannelLayoutTest {
             checkFormat(bytes, expected)
             assertEquals(expected, AudioKodec.probe(native).format)
         }
+    }
+
+    /** speexdec plays every stated count but one as stereo, and the decoder follows it. */
+    @Test
+    fun aSpeexHeaderWithTooManyChannelsIsStereoEverywhere() {
+        val original = SpeexTest().narrowband()
+        for (channels in listOf(1, 2, 3, 8, Int.MAX_VALUE)) {
+            checkFormat(speexStating(original, channels), AudioFormat(8_000, speakerLayout(minOf(channels, 2))))
+        }
+        for (channels in listOf(0, -1)) {
+            val bytes = speexStating(original, channels)
+            assertFailsWith<CorruptStreamException> { AudioKodec.probe(bytes) }
+            assertFailsWith<CorruptStreamException> { AudioKodec.open(bytes) }
+        }
+    }
+
+    private fun speexStating(original: ByteArray, channels: Int): ByteArray {
+        val pages = OggPageTools.split(original).toMutableList()
+        val payload = 27 + pages[0][26]
+        for (i in 0 until 4) pages[0][payload + 48 + i] = (channels ushr (8 * i)).toByte()
+        OggPageTools.fix(pages[0])
+        return OggPageTools.join(pages)
     }
 
     private fun checkFormat(bytes: ByteArray, expected: AudioFormat) {

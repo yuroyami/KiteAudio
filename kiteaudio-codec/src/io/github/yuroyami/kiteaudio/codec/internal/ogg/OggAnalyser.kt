@@ -672,7 +672,10 @@ internal object OggAnalyser {
             validateIdentificationPage(page, "Speex", requireAlone = false)
             val headerSize = readU32Le(bytes, 32).toInt()
             val rate = readU32Le(bytes, 36).toInt()
-            val channels = readU32Le(bytes, 48).toInt()
+            // Speex codes one channel, or one and a stereo hint. speexdec plays
+            // every stated count but one as stereo, and so does the decoder.
+            // A count below one stays as it is, for the shape check to refuse.
+            val channels = readU32Le(bytes, 48).toInt().coerceAtMost(2)
             val framesPerPacket = readU32Le(bytes, 64).toInt()
             val extraHeaders = readU32Le(bytes, 68).toInt()
             if (headerSize < 80 || headerSize > length || framesPerPacket <= 0 ||

@@ -47,14 +47,13 @@ internal class OggSpeexDecoder(
             )
         }
         val frames = u32(head, 64).toInt()
-        val channels = if (stream.channels == 1) 1 else 2
-        options.checkAllocation(640L * maxOf(frames, 1) * channels * 4 * 2, "decoding a Speex packet")
-        SpeexPacketDecoder(mode.toInt(), channels, maxOf(frames, 1))
+        options.checkAllocation(640L * maxOf(frames, 1) * stream.channels * 4 * 2, "decoding a Speex packet")
+        SpeexPacketDecoder(mode.toInt(), stream.channels, maxOf(frames, 1))
     }
 
     private val channels = decoder.channels
 
-    override val format: AudioFormat = AudioFormat(stream.sampleRate, channels)
+    override val format: AudioFormat = stream.format
 
     override val durationFrames: Long? = parsed.durationFrames
 

@@ -205,6 +205,8 @@
   thing.
 - An error in a damaged packet names one position, the one in the file. The text also held a second one,
   an offset inside the packet. The first exception is now the cause.
+- `probe` reports a Speex file as stereo when its header states three or more channels, as the decoder
+  and speexdec play it.
 
 ## 0.4.0 - 2026-12-05
 

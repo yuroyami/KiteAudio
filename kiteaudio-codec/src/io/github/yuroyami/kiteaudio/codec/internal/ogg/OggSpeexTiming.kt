@@ -44,7 +44,7 @@ internal object OggSpeexTiming {
         val mode = u32(head, 40)
         if (mode !in 0L..2L || u32(head, 28) > 1 || u32(head, 44) != 4L) return null
         val frames = maxOf(u32(head, 64).toInt(), 1)
-        val decoder = SpeexPacketDecoder(mode.toInt(), if (stream.channels == 1) 1 else 2, frames)
+        val decoder = SpeexPacketDecoder(mode.toInt(), stream.channels, frames)
         val la = decoder.lookahead.toLong()
 
         val first = ogg.pageAt(audioStart) ?: return null
