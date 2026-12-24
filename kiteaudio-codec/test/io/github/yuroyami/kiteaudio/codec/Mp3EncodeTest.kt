@@ -1,5 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import io.github.yuroyami.kiteaudio.codec.internal.mpeg.Mp3HuffmanTables
+import io.github.yuroyami.kiteaudio.codec.internal.mpeg.encoder.Mp3HuffmanEncoder
 import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
 import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import io.github.yuroyami.kiteaudio.core.AudioFormat
@@ -8,6 +10,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sin
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -54,6 +57,32 @@ class Mp3EncodeTest {
             val input = tone(frames, 1, 44_100)
             val decoded = AudioKodec.decode(AudioKodec.encode(input, AudioFormat(44_100, 1), EncodeTarget.mp3(128_000)))
             assertEquals(frames, decoded.frames, "$frames frames")
+        }
+    }
+
+    @Test
+    fun theCheapestHuffmanTableIsFoundInOnePass() {
+        val random = Random(3)
+        val lengths = Mp3HuffmanTables.TABLE_LENGTHS
+        fun bits(values: IntArray, table: Int): Int = values.toList().chunked(2).sumOf { (x, y) ->
+            val linbits = Mp3HuffmanTables.LINBITS[table]
+            val a = if (linbits > 0) minOf(abs(x), 15) else abs(x)
+            val b = if (linbits > 0) minOf(abs(y), 15) else abs(y)
+            lengths[table][a * Mp3HuffmanTables.XLEN[table] + b] + listOf(x, y).count { it != 0 } + listOf(a, b).count { linbits > 0 && it == 15 } * linbits
+        }
+        for (largest in listOf(1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 17, 40, 300, Mp3HuffmanEncoder.MAX_VALUE)) repeat(20) { round ->
+            val values = IntArray(2 * random.nextInt(1, 289)) { if (random.nextInt(20) < round) random.nextInt(-largest, largest + 1) else 0 }
+            values[random.nextInt(values.size)] = largest
+            val best = Mp3HuffmanEncoder.bestTable(values, 0, values.size)
+            assertEquals(bits(values, best and 63), best ushr 6, "the price of table ${best and 63} for values up to $largest")
+            val able = (1 until 32).filter { table ->
+                val xlen = Mp3HuffmanTables.XLEN[table]
+                val linbits = Mp3HuffmanTables.LINBITS[table]
+                xlen > 0 && largest < if (linbits > 0) 15 + (1 shl linbits) else xlen
+            }
+            // The tables of a larger size are not tried, so the cheapest is among those of the best one's size.
+            val same = able.filter { Mp3HuffmanTables.XLEN[it] == Mp3HuffmanTables.XLEN[best and 63] }
+            assertEquals(same.minOf { bits(values, it) }, best ushr 6, "values up to $largest")
         }
     }
 

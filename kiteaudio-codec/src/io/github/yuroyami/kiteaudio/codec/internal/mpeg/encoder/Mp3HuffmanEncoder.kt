@@ -44,25 +44,36 @@ internal object Mp3HuffmanEncoder {
 
     private val FIFTEEN = intArrayOf(13, 15, 16, 24)
 
-    /** Bits a pair costs in a table without escapes, signs included, indexed by table then `x * xlen + y`. */
-    private val PAIR_BITS: Array<IntArray> = Array(16) { table ->
-        val xlen = XLEN[table]
-        IntArray(xlen * xlen) { index ->
+    /**
+     * What each pair costs, signs included, in up to four tables at once, so
+     * that one pass over a region prices all its candidates. The costs are
+     * packed 16 bits each into two integers, [low] for the first two tables
+     * and [high] for the others: a region of 288 pairs costs less than 2^16
+     * in every table.
+     */
+    private class Prices(val tables: IntArray) {
+        val xlen = XLEN[tables[0]]
+        val low = IntArray(xlen * xlen) { cost(0, it) or (cost(1, it) shl 16) }
+        val high = IntArray(xlen * xlen) { cost(2, it) or (cost(3, it) shl 16) }
+
+        private fun cost(candidate: Int, index: Int): Int {
+            if (candidate >= tables.size) return 0
             val x = index / xlen
             val y = index % xlen
-            LENGTHS[table][index] + (if (x != 0) 1 else 0) + (if (y != 0) 1 else 0)
+            val escapes = (if (x == 15) 1 else 0) + (if (y == 15) 1 else 0)
+            return LENGTHS[tables[candidate]][index] + (if (x != 0) 1 else 0) + (if (y != 0) 1 else 0) + escapes * LINBITS[tables[candidate]]
         }
     }
 
-    /** The same for the two escape families' shared codes, before the escape bits. */
-    private val ESCAPE_BITS: Array<IntArray> = Array(2) { family ->
-        val table = if (family == 0) 16 else 24
-        IntArray(256) { index ->
-            val x = index / 16
-            val y = index % 16
-            LENGTHS[table][index] + (if (x != 0) 1 else 0) + (if (y != 0) 1 else 0)
-        }
+    /** The candidates by largest value, up to 15. */
+    private val PRICES: Array<Prices?> = run {
+        val large = Prices(FIFTEEN)
+        val shared = CANDIDATES.map { if (it[0] == 0) null else Prices(it) }
+        Array(16) { max -> if (max < shared.size) shared[max] else large }
     }
+
+    /** The first table of each escape family. The others differ by their longer escapes. */
+    private val ESCAPE_PRICES = Prices(intArrayOf(16, 24))
 
     /** The table with the fewest escape bits that holds [max], in each family. */
     private fun escapeTable(family: Int, max: Int): Int {
@@ -71,40 +82,6 @@ internal object Mp3HuffmanEncoder {
             if (max - 15 < (1 shl LINBITS[table])) return table
         }
         return -1
-    }
-
-    /** Bits [table] costs for the pairs of `values[from until to]`. */
-    fun pairBits(values: IntArray, from: Int, to: Int, table: Int): Int {
-        if (table == 0 || from >= to) return 0
-        var bits = 0
-        if (table < 16) {
-            val xlen = XLEN[table]
-            val costs = PAIR_BITS[table]
-            var i = from
-            while (i < to) {
-                bits += costs[abs(values[i]) * xlen + abs(values[i + 1])]
-                i += 2
-            }
-            return bits
-        }
-        val costs = ESCAPE_BITS[if (table < 24) 0 else 1]
-        val linbits = LINBITS[table]
-        var i = from
-        while (i < to) {
-            var x = abs(values[i])
-            var y = abs(values[i + 1])
-            if (x >= 15) {
-                x = 15
-                bits += linbits
-            }
-            if (y >= 15) {
-                y = 15
-                bits += linbits
-            }
-            bits += costs[x * 16 + y]
-            i += 2
-        }
-        return bits
     }
 
     /** Largest magnitude among `values[from until to]`. */
@@ -125,34 +102,49 @@ internal object Mp3HuffmanEncoder {
         if (from >= to) return 0
         val max = maxOf(values, from, to)
         if (max == 0) return 0
-        var bestBits = Int.MAX_VALUE
-        var best = 0
-        val candidates = when {
-            max < CANDIDATES.size -> CANDIDATES[max]
-            max <= 15 -> FIFTEEN
-            else -> null
-        }
-        if (candidates != null) {
-            for (table in candidates) {
-                val bits = pairBits(values, from, to, table)
-                if (bits < bestBits) {
-                    bestBits = bits
-                    best = table
-                }
+        if (max <= 15) {
+            val prices = PRICES[max]!!
+            var low = 0
+            var high = 0
+            val xlen = prices.xlen
+            var i = from
+            while (i < to) {
+                val pair = abs(values[i]) * xlen + abs(values[i + 1])
+                low += prices.low[pair]
+                high += prices.high[pair]
+                i += 2
             }
-        } else {
-            for (family in 0 until 2) {
-                val table = escapeTable(family, max)
-                if (table < 0) continue
-                val bits = pairBits(values, from, to, table)
-                if (bits < bestBits) {
-                    bestBits = bits
-                    best = table
-                }
-            }
+            val tables = prices.tables
+            var best = pack(low and 0xFFFF, tables[0])
+            if (tables.size > 1) best = cheaper(best, pack(low ushr 16, tables[1]))
+            if (tables.size > 2) best = cheaper(best, pack(high and 0xFFFF, tables[2]))
+            if (tables.size > 3) best = cheaper(best, pack(high ushr 16, tables[3]))
+            return best
         }
-        return (bestBits shl 6) or best
+
+        var bits = 0
+        var escapes = 0
+        var i = from
+        while (i < to) {
+            val x = abs(values[i])
+            val y = abs(values[i + 1])
+            if (x >= 15) escapes++
+            if (y >= 15) escapes++
+            bits += ESCAPE_PRICES.low[minOf(x, 15) * 16 + minOf(y, 15)]
+            i += 2
+        }
+        val first = escapeTable(0, max)
+        val second = escapeTable(1, max)
+        return cheaper(
+            pack((bits and 0xFFFF) + escapes * (LINBITS[first] - LINBITS[16]), first),
+            pack((bits ushr 16) + escapes * (LINBITS[second] - LINBITS[24]), second),
+        )
     }
+
+    private fun pack(bits: Int, table: Int): Int = (bits shl 6) or table
+
+    /** The cheaper of two packed results, and [a] when they cost the same. */
+    private fun cheaper(a: Int, b: Int): Int = if (b ushr 6 < a ushr 6) b else a
 
     /** Bits the quadruples of `values[from until to]` cost in count1 table [table], 0 or 1. */
     fun quadBits(values: IntArray, from: Int, to: Int, table: Int): Int {

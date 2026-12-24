@@ -422,8 +422,8 @@ noise at 192 kbit/s, where the test asks for 30, and silence stays below 1e-4. f
 decodes every file without a message at its error level, and AudioKodec and libmpg123
 agree with it to within 1e-4 a sample, the bound `MpegOracleTest` uses for LAME's files.
 
-On the JVM the encoder runs at about 15 to 25 times real time for stereo at a constant
-bitrate and about 40 times at a variable one, on one core of a shared machine.
+On the JVM the encoder runs at about 20 to 30 times real time for stereo at a constant
+bitrate and about 45 times at a variable one, on one core of a shared machine.
 
 ## Exact integers
 

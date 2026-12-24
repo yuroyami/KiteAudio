@@ -110,6 +110,9 @@ internal class Mp3Quantiser(sampleRate: Int) {
 
     private var blockType = 0
     private val trial = Mp3CodedGranule()
+
+    /** The step each band of [trial]'s values was last quantised at, or [NO_STEP]. */
+    private val trialStep = IntArray(39)
     private val best = Mp3CodedGranule()
 
     /**
@@ -119,6 +122,7 @@ internal class Mp3Quantiser(sampleRate: Int) {
      */
     fun prepare(xr: DoubleArray, type: Int, allowedNoise: DoubleArray) {
         blockType = type
+        trialStep.fill(NO_STEP)
         for (i in 0 until 576) {
             val value = xr[i]
             signs[i] = value < 0
@@ -193,10 +197,17 @@ internal class Mp3Quantiser(sampleRate: Int) {
         var low: Double
         var high: Double
         var step = FIT_FIRST_STEP_DB
-        if (directAt(lastFit) <= maxBits) {
+        // The global gain of the direct solution at [high], once that is known to fit.
+        var startGain = -1
+        fun fits(db: Double): Boolean {
+            if (directAt(db) > maxBits) return false
+            startGain = best.globalGain
+            return true
+        }
+        if (fits(lastFit)) {
             high = lastFit
             low = high - step
-            while (low > FIT_LOW_DB && directAt(low) <= maxBits) {
+            while (low > FIT_LOW_DB && fits(low)) {
                 high = low
                 step *= 2
                 low = high - step
@@ -204,7 +215,7 @@ internal class Mp3Quantiser(sampleRate: Int) {
         } else {
             low = lastFit
             high = low + step
-            while (high < FIT_HIGH_DB && directAt(high) > maxBits) {
+            while (high < FIT_HIGH_DB && !fits(high)) {
                 low = high
                 step *= 2
                 high = low + step
@@ -213,11 +224,12 @@ internal class Mp3Quantiser(sampleRate: Int) {
         high = high.coerceAtMost(FIT_HIGH_DB)
         while (high - low > FIT_RESOLUTION_DB) {
             val middle = (low + high) * 0.5
-            if (directAt(middle) <= maxBits) high = middle else low = middle
+            if (fits(middle)) high = middle else low = middle
         }
         lastFit = high
         // The direct solution at this level is where the rate loop starts.
-        val startGain = if (directAt(high) <= maxBits) best.globalGain else START_GAIN
+        if (startGain < 0 && !fits(high)) startGain = START_GAIN
+        scaleAllowed(high)
 
         val granule = trial
         reset(granule)
@@ -252,9 +264,13 @@ internal class Mp3Quantiser(sampleRate: Int) {
 
     /** Bits the direct quantisation needs with the allowed noise scaled by [db]. */
     private fun directAt(db: Double): Int {
+        scaleAllowed(db)
+        return direct()
+    }
+
+    private fun scaleAllowed(db: Double) {
         val scale = 10.0.pow(db / 10.0)
         for (band in 0 until bands) allowed[band] = original[band] * scale
-        return direct()
     }
 
     /**
@@ -269,6 +285,7 @@ internal class Mp3Quantiser(sampleRate: Int) {
             // coarsen everything until it fits.
             val granule = trial
             granule.copyFrom(best)
+            trialStep.fill(NO_STEP)
             granule.globalGain = innerLoop(granule, maxBits, granule.globalGain)
             quantise(granule)
             best.copyFrom(granule)
@@ -382,12 +399,18 @@ internal class Mp3Quantiser(sampleRate: Int) {
 
     /**
      * Quantises the prepared spectrum with [granule]'s gains, returning false
-     * when a value would be too large to code.
+     * when a value would be too large to code. In [trial], a band whose step
+     * is the one its values already have keeps them.
      */
     private fun quantise(granule: Mp3CodedGranule): Boolean {
         val values = granule.values
+        val cached = granule === trial
         for (band in 0 until bands) {
             val q = effectiveStep(granule, band)
+            if (cached) {
+                if (trialStep[band] == q) continue
+                trialStep[band] = NO_STEP
+            }
             val factor = STEP34[q + STEP_OFFSET]
             val limit = Mp3HuffmanEncoder.MAX_VALUE
             for (i in bandStart[band] until bandEnd[band]) {
@@ -396,6 +419,7 @@ internal class Mp3Quantiser(sampleRate: Int) {
                 val value = scaled.toInt()
                 values[i] = if (signs[i]) -value else value
             }
+            if (cached) trialStep[band] = q
         }
         return true
     }
@@ -719,6 +743,7 @@ internal class Mp3Quantiser(sampleRate: Int) {
         val GROUP_STARTS: IntArray = intArrayOf(0, 6, 11, 16, 21)
 
         private const val START_GAIN = 180
+        private const val NO_STEP = Int.MAX_VALUE
 
         /**
          * Quarter steps of extra noise the band without a scalefactor may
