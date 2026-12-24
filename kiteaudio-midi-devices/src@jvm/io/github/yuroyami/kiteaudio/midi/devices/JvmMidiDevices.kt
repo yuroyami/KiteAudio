@@ -140,7 +140,11 @@ internal class JvmMidiDevices(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         pollJob.cancel()
-        val handles = synchronized(lock) { openHandles.toList() }
+        // A scan publishes under the same lock and looks at closed first, so the list stays empty.
+        val handles = synchronized(lock) {
+            portsState.value = emptyList()
+            openHandles.toList()
+        }
         for (handle in handles) {
             val _ = runCatching { handle.close() }
         }

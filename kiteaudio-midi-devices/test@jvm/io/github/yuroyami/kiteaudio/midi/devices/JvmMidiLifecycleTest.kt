@@ -94,4 +94,44 @@ class JvmMidiLifecycleTest {
             scope.cancel()
         }
     }
+
+    @Test fun closeEmptiesThePortList() = runBlocking {
+        val fake = FakeDevice()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val devices = JvmMidiDevices(scope, { arrayOf(fake.info) }, { fake })
+        withTimeout(5_000) { devices.ports.first { it.isNotEmpty() } }
+        devices.close()
+        assertEquals(emptyList(), devices.ports.value)
+        scope.cancel()
+    }
+
+    @Test fun closeDuringAScanEmptiesThePortList() = runBlocking {
+        val fake = FakeDevice()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scans = AtomicInteger()
+        val reading = CountDownLatch(1)
+        val allowReading = CountDownLatch(1)
+        val devices = JvmMidiDevices(scope, {
+            if (scans.incrementAndGet() == 2) {
+                reading.countDown()
+                check(allowReading.await(5, TimeUnit.SECONDS))
+            }
+            arrayOf(fake.info)
+        }, { fake })
+        try {
+            withTimeout(5_000) { devices.ports.first { it.isNotEmpty() } }
+            devices.refresh()
+            assertTrue(reading.await(5, TimeUnit.SECONDS))
+            val closing = async(Dispatchers.IO) { devices.close() }
+            delay(50)
+            allowReading.countDown()
+            withTimeout(5_000) { closing.await() }
+            withTimeout(5_000) { devices.scansCompleted.first { it == 2 } }
+            assertEquals(emptyList(), devices.ports.value)
+        } finally {
+            allowReading.countDown()
+            devices.close()
+            scope.cancel()
+        }
+    }
 }
