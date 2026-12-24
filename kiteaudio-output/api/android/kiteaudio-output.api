@@ -1,0 +1,161 @@
+public final class io/github/yuroyami/kiteaudio/output/AudioFormatPolicy : java/lang/Enum {
+	public static final field Exact Lio/github/yuroyami/kiteaudio/output/AudioFormatPolicy;
+	public static final field Nearest Lio/github/yuroyami/kiteaudio/output/AudioFormatPolicy;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kiteaudio/output/AudioFormatPolicy;
+	public static fun values ()[Lio/github/yuroyami/kiteaudio/output/AudioFormatPolicy;
+}
+
+public abstract interface class io/github/yuroyami/kiteaudio/output/AudioOutput {
+	public abstract fun close ()V
+	public abstract fun getDeviceFormat ()Lio/github/yuroyami/kiteaudio/core/AudioFormat;
+	public abstract fun getFormat ()Lio/github/yuroyami/kiteaudio/core/AudioFormat;
+	public abstract fun getLatency ()Lio/github/yuroyami/kiteaudio/output/Latency;
+	public abstract fun isRunning ()Z
+	public abstract fun start (Lio/github/yuroyami/kiteaudio/output/AudioRenderCallback;)V
+	public abstract fun stop ()V
+}
+
+public final class io/github/yuroyami/kiteaudio/output/AudioOutputDevice {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;ZLjava/util/List;Ljava/util/List;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Z
+	public final fun component4 ()Ljava/util/List;
+	public final fun component5 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;ZLjava/util/List;Ljava/util/List;)Lio/github/yuroyami/kiteaudio/output/AudioOutputDevice;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/output/AudioOutputDevice;Ljava/lang/String;Ljava/lang/String;ZLjava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/output/AudioOutputDevice;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChannelCounts ()Ljava/util/List;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSampleRates ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun isDefault ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/yuroyami/kiteaudio/output/AudioOutputEvent {
+}
+
+public final class io/github/yuroyami/kiteaudio/output/AudioOutputEvent$DeviceLost : io/github/yuroyami/kiteaudio/output/AudioOutputEvent {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$DeviceLost;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$DeviceLost;Ljava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$DeviceLost;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteaudio/output/AudioOutputEvent$DeviceUnderrun : io/github/yuroyami/kiteaudio/output/AudioOutputEvent {
+	public fun <init> (IJ)V
+	public final fun component1 ()I
+	public final fun component2 ()J
+	public final fun copy (IJ)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$DeviceUnderrun;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$DeviceUnderrun;IJILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$DeviceUnderrun;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCount ()I
+	public final fun getTotal ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteaudio/output/AudioOutputEvent$Failed : io/github/yuroyami/kiteaudio/output/AudioOutputEvent {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/Throwable;
+	public final fun copy (Ljava/lang/String;Ljava/lang/Throwable;)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Failed;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Failed;Ljava/lang/String;Ljava/lang/Throwable;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Failed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCause ()Ljava/lang/Throwable;
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteaudio/output/AudioOutputEvent$Overrun : io/github/yuroyami/kiteaudio/output/AudioOutputEvent {
+	public fun <init> (JJ)V
+	public final fun component1 ()J
+	public final fun component2 ()J
+	public final fun copy (JJ)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Overrun;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Overrun;JJILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Overrun;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDeadlineMicros ()J
+	public final fun getTookMicros ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteaudio/output/AudioOutputEvent$Started : io/github/yuroyami/kiteaudio/output/AudioOutputEvent {
+	public fun <init> (Lio/github/yuroyami/kiteaudio/core/AudioFormat;Lio/github/yuroyami/kiteaudio/output/Latency;)V
+	public final fun component1 ()Lio/github/yuroyami/kiteaudio/core/AudioFormat;
+	public final fun component2 ()Lio/github/yuroyami/kiteaudio/output/Latency;
+	public final fun copy (Lio/github/yuroyami/kiteaudio/core/AudioFormat;Lio/github/yuroyami/kiteaudio/output/Latency;)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Started;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Started;Lio/github/yuroyami/kiteaudio/core/AudioFormat;Lio/github/yuroyami/kiteaudio/output/Latency;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Started;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFormat ()Lio/github/yuroyami/kiteaudio/core/AudioFormat;
+	public final fun getLatency ()Lio/github/yuroyami/kiteaudio/output/Latency;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteaudio/output/AudioOutputEvent$Stopped : io/github/yuroyami/kiteaudio/output/AudioOutputEvent {
+	public static final field INSTANCE Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Stopped;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteaudio/output/AudioOutputEvent$Underrun : io/github/yuroyami/kiteaudio/output/AudioOutputEvent {
+	public fun <init> (I)V
+	public final fun component1 ()I
+	public final fun copy (I)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Underrun;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Underrun;IILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/output/AudioOutputEvent$Underrun;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFrames ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/yuroyami/kiteaudio/output/AudioRenderCallback {
+	public abstract fun render ([FI)I
+}
+
+public final class io/github/yuroyami/kiteaudio/output/Audio_androidKt {
+	public static final fun audioOutputAvailable ()Z
+	public static final fun audioOutputDevices (Landroid/content/Context;)Ljava/util/List;
+	public static final fun audioOutputDevices (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun openAudioOutput (Lio/github/yuroyami/kiteaudio/core/AudioFormat;ILio/github/yuroyami/kiteaudio/output/AudioOutputDevice;Lio/github/yuroyami/kiteaudio/output/AudioFormatPolicy;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kiteaudio/output/AudioOutput;
+	public static synthetic fun openAudioOutput$default (Lio/github/yuroyami/kiteaudio/core/AudioFormat;ILio/github/yuroyami/kiteaudio/output/AudioOutputDevice;Lio/github/yuroyami/kiteaudio/output/AudioFormatPolicy;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/output/AudioOutput;
+}
+
+public final class io/github/yuroyami/kiteaudio/output/Latency {
+	public static final field Companion Lio/github/yuroyami/kiteaudio/output/Latency$Companion;
+	public fun <init> (ILio/github/yuroyami/kiteaudio/output/LatencyQuality;)V
+	public final fun component1 ()I
+	public final fun component2 ()Lio/github/yuroyami/kiteaudio/output/LatencyQuality;
+	public final fun copy (ILio/github/yuroyami/kiteaudio/output/LatencyQuality;)Lio/github/yuroyami/kiteaudio/output/Latency;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/output/Latency;ILio/github/yuroyami/kiteaudio/output/LatencyQuality;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/output/Latency;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFrames ()I
+	public final fun getQuality ()Lio/github/yuroyami/kiteaudio/output/LatencyQuality;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteaudio/output/Latency$Companion {
+	public final fun getUnknown ()Lio/github/yuroyami/kiteaudio/output/Latency;
+}
+
+public final class io/github/yuroyami/kiteaudio/output/LatencyQuality : java/lang/Enum {
+	public static final field Estimated Lio/github/yuroyami/kiteaudio/output/LatencyQuality;
+	public static final field Measured Lio/github/yuroyami/kiteaudio/output/LatencyQuality;
+	public static final field Unknown Lio/github/yuroyami/kiteaudio/output/LatencyQuality;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kiteaudio/output/LatencyQuality;
+	public static fun values ()[Lio/github/yuroyami/kiteaudio/output/LatencyQuality;
+}
+

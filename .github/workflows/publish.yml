@@ -114,7 +114,7 @@ jobs:
           done
 
       # A release whose public API differs from the committed references does not go out.
-      - name: Check the public JVM API
+      - name: Check the public JVM and Android API
         run: >-
           ./kotlin check abi -m kiteaudio-core -m kiteaudio-codec -m kiteaudio-codec-io -m kiteaudio-midi
           -m kiteaudio-midi-devices -m kiteaudio-midi-coremidi -m kiteaudio-synth -m kiteaudio-output -m kiteaudio-input

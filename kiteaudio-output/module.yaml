@@ -90,6 +90,8 @@ test-settings@macosArm64:
 plugins:
   abi-check:
     enabled: true
+    # Some of the public API exists only on Android.
+    android: true
     # The klibAbi check reads the klibs of these platforms, so run `./kotlin build` first.
     klibPlatforms: [ iosArm64, iosSimulatorArm64, iosX64, js, macosArm64, wasmJs ]
   dokka:

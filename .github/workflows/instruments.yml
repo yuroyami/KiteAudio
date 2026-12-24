@@ -73,6 +73,12 @@ jobs:
       - name: JVM tests
         run: ./kotlin test -m kiteaudio-midi -m kiteaudio-midi-devices -m kiteaudio-midi-coremidi -m kiteaudio-synth -m kiteaudio-output -m kiteaudio-input -p jvm
 
+      # sdkmanager is not on PATH on the runner, so call it by its full path.
+      - name: Install the required Android SDK
+        if: ${{ !cancelled() }}
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
+
+      # Three of the modules have public API that only Android has, so the check compiles their Android classes too.
       - name: Public API check
         if: ${{ !cancelled() }}
         run: ./kotlin check abi -m kiteaudio-midi -m kiteaudio-midi-devices -m kiteaudio-midi-coremidi -m kiteaudio-synth -m kiteaudio-output -m kiteaudio-input
@@ -81,11 +87,6 @@ jobs:
       - name: Documentation samples
         if: ${{ !cancelled() }}
         run: ./kotlin test -m docs-samples
-
-      # sdkmanager is not on PATH on the runner, so call it by its full path.
-      - name: Install the required Android SDK
-        if: ${{ !cancelled() }}
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
 
       - name: Android build
         if: ${{ !cancelled() }}

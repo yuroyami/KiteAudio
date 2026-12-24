@@ -33,6 +33,8 @@ C.
 6. A page in `docs/` for anything a caller would have to guess at.
 7. `./kotlin do updateAbi` and `./kotlin do updateKlibAbi` run, and the result committed.
    The klib dump needs a macOS build of every platform first (`./kotlin build`).
+   The output, input and MIDI device modules have public API that only Android has, so they
+   have an Android dump as well: `./kotlin do updateAndroidAbi` writes it.
 
 A decoder ships before its encoder, always. The decoder is the encoder's first
 test harness, and an encoder whose output nothing can read is untestable.
@@ -243,7 +245,7 @@ Actions tab, it is a dry run: it does every step except the upload.
 The workflow has five jobs. `upload` starts only after the other four pass:
 
 1. `bundle` runs on macOS. It compiles the release klibs of every platform and checks the
-   public JVM and klib API against the committed dumps. Then `scripts/central-zip.sh` signs
+   public JVM, Android and klib API against the committed dumps. Then `scripts/central-zip.sh` signs
    each module and merges the nine Maven Central zips into one.
 2. `consumer` runs on Linux. It unpacks the zip as a Maven repository and runs the tests of
    `consumer-check/` on the JVM and on `linuxX64`. `consumer-check/` is a separate project that

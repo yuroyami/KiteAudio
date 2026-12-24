@@ -1,6 +1,6 @@
 product: jvm/amper-plugin
 
-description: Checks the public JVM API of a library against a committed ABI dump, like the Kotlin Gradle plugin's abiValidation.
+description: Checks the public JVM and Android API of a library against committed ABI dumps, like the Kotlin Gradle plugin's abiValidation.
 
 pluginInfo:
   settingsClass: io.github.yuroyami.buildplugins.abi.AbiCheckSettings

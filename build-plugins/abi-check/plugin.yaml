@@ -4,16 +4,33 @@ tasks:
       classes: ${module.classes}
       dumpFile: ${taskOutputDir}/jvm.api
 
+  dumpAndroid:
+    action: !io.github.yuroyami.buildplugins.abi.dumpAndroidAbi
+      moduleName: ${module.name}
+      enabled: ${pluginSettings.android}
+      projectDir: ${project.rootDir}
+      dumpFile: ${taskOutputDir}/android.api
+
   check:
     action: !io.github.yuroyami.buildplugins.abi.checkJvmAbi
       moduleName: ${module.name}
       builtDump: ${tasks.dump.action.dumpFile}
       committedDump: ${module.rootDir}/${pluginSettings.dumpDir}/${module.name}.api
+      android: ${pluginSettings.android}
+      builtAndroidDump: ${tasks.dumpAndroid.action.dumpFile}
+      committedAndroidDump: ${module.rootDir}/${pluginSettings.androidDumpDir}/${module.name}.api
 
   update:
     action: !io.github.yuroyami.buildplugins.abi.updateJvmAbi
       builtDump: ${tasks.dump.action.dumpFile}
       committedDump: ${tasks.check.action.committedDump}
+
+  updateAndroid:
+    action: !io.github.yuroyami.buildplugins.abi.updateAndroidAbi
+      moduleName: ${module.name}
+      android: ${pluginSettings.android}
+      builtDump: ${tasks.dumpAndroid.action.dumpFile}
+      committedDump: ${tasks.check.action.committedAndroidDump}
 
   dumpKlib:
     action: !io.github.yuroyami.buildplugins.abi.dumpKlibAbi
@@ -43,5 +60,8 @@ checks:
 commands:
   - name: updateAbi
     performedBy: update
+  # For the modules that set `android`.
+  - name: updateAndroidAbi
+    performedBy: updateAndroid
   - name: updateKlibAbi
     performedBy: updateKlib
