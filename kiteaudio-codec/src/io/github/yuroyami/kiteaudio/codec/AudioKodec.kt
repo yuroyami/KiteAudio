@@ -680,7 +680,7 @@ public object AudioKodec {
                 baseOffset = root.absoluteOffset(offset),
             )
         }
-        val header = ByteArray(64)
+        val header = ByteArray(Sniffer.CONTAINER_HEADER_BYTES)
         view.seek(0)
         val got = view.readSome(header, 0, header.size)
         if (got <= 0) {
@@ -693,7 +693,7 @@ public object AudioKodec {
             if (offset > 0) return DetectedContainer(AudioContainer.MPEG_AUDIO, root)
             // MPEG has no container magic. Reuse its bounded search and frame
             // confirmation before refusing a capture that starts mid-frame.
-            if (MpegStream.findFirstFrame(root, 0, if (root.size < 0) Long.MAX_VALUE else root.size) != null) {
+            if (MpegStream.holdsFrames(root)) {
                 return DetectedContainer(AudioContainer.MPEG_AUDIO, root)
             }
             throw UnsupportedFormatException(

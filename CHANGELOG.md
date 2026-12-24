@@ -52,6 +52,12 @@
   device, sends `Failed` and throws `LineUnavailableException`. Before, it threw `IllegalArgumentException`.
 - Opus in Matroska with channel mapping family 3, ambisonics by projection, now decodes. It was
   refused.
+- `probe`, `open` and `decode` name an MPEG transport stream when they refuse it, as `sniff` does.
+  The 192-byte packets of a Blu-ray disc are recognized too.
+- Bytes that are no audio are refused with `UnsupportedFormatException`. Some were reported as a
+  corrupt free-format MPEG recording.
+- Binary files with sync-shaped words at equal distances are no longer reported as MPEG audio. MPEG
+  frames that do not start the file need more evidence before they are accepted.
 
 ## 0.4.0 - 2026-12-05
 

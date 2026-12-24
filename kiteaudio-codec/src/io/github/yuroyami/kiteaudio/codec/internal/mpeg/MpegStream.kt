@@ -1,8 +1,10 @@
 package io.github.yuroyami.kiteaudio.codec.internal.mpeg
 
+import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
+import io.github.yuroyami.kiteaudio.codec.internal.bits.BitReaderMsb
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.internal.tag.Id3v2Reader
 
@@ -52,6 +54,23 @@ internal class MpegStream(
         /** How many following frames have to agree before a sync is believed. */
         private const val CONFIRMATIONS = 3
 
+        /** How many more frames have to follow a free-format one that does not start the stream, unless the stream ends. */
+        private const val BURIED_CONFIRMATIONS = 32
+
+        /** The bitrates a free-format frame that does not start the stream may imply. LAME writes up to 640. */
+        private const val MIN_FREE_KBPS = 8
+        private const val MAX_FREE_KBPS = 640
+
+        /** The header bits that stay as they are through a recording: all but padding, private and mode extension, and in ordinary formats the bitrate. */
+        private const val FIXED_BITS = 0xFFFFFCCF.toInt()
+        private const val BITRATE_BITS = 0xF000
+        private const val RESERVED_EMPHASIS = 2
+
+        private const val LOWEST_BANDS = 4
+
+        /** Pairs of coded lines in a granule of 576. */
+        private const val MAX_BIG_VALUES = 288
+
         /** Maximum damaged gap crossed while counting an unindexed stream. */
         private const val RESYNC_BYTES = 64 * 1024
 
@@ -62,8 +81,12 @@ internal class MpegStream(
 
             val found = findFirstFrame(reader, start, declaredEnd)
                 ?: throw CorruptStreamException(
-                    "no MPEG audio frame was found in the first " +
-                        "${SEARCH_BYTES / 1024} kilobytes of this file",
+                    if (startsWithFreeFormat(reader, start)) {
+                        "free-format MPEG frame spacing cannot be confirmed from following headers"
+                    } else {
+                        "no MPEG audio frame was found in the first " +
+                            "${SEARCH_BYTES / 1024} kilobytes of this file"
+                    },
                     start,
                 )
 
@@ -284,17 +307,29 @@ internal class MpegStream(
             return FrameScan(count, constant, lastFrameEnd)
         }
 
+        /** True when [reader], whose first bytes name no format, holds MPEG frames behind something else. */
+        fun holdsFrames(reader: SourceReader): Boolean =
+            findFirstFrame(reader, 0, if (reader.size < 0) Long.MAX_VALUE else reader.size) != null
+
+        private fun startsWithFreeFormat(reader: SourceReader, at: Long): Boolean {
+            val bytes = ByteArray(4)
+            reader.seek(at)
+            return reader.readSome(bytes, 0, bytes.size) == bytes.size && MpegFrameHeader.isFreeFormat(bytes, 0)
+        }
+
         /**
          * Finds the first frame at or after [from] whose successors agree.
          *
          * A frame is believed when the bytes at its stated length are another
          * frame of the same shape, three times over or until the file ends.
+         * Away from [from] nothing else says that this is audio, so without a
+         * [shape] to match, the frames there also need what [confirmsBuried]
+         * asks.
          */
         fun findFirstFrame(reader: SourceReader, from: Long, to: Long, shape: MpegFrameHeader? = null): Found? {
             val window = ByteArray(64 * 1024)
             var at = from
             var scanned = 0L
-            var sawFreeFormat = false
 
             while (at < to && scanned < SEARCH_BYTES) {
                 reader.seek(at)
@@ -306,13 +341,21 @@ internal class MpegStream(
                     val offset = at + index
                     var header = MpegFrameHeader.parse(window, index, shape?.freeFormatFrameBytes ?: 0)
                     if (header == null) {
-                        if (MpegFrameHeader.isFreeFormat(window, index)) {
-                            sawFreeFormat = true
-                            if (shape == null) header = measureFreeFrame(reader, offset, window, index, to)
+                        if (shape == null && MpegFrameHeader.isFreeFormat(window, index)) {
+                            if (offset != from) {
+                                measureBuriedFreeFrame(reader, offset, window, index, to)?.let { return Found(offset, it) }
+                            } else {
+                                header = measureFreeFrame(reader, offset, window, index, to)
+                            }
                         }
                         if (header == null) { index++; continue }
                     }
-                    if ((shape == null || header.matches(shape)) && confirms(reader, offset, header, to)) return Found(offset, header)
+                    val believed = when {
+                        shape != null -> header.matches(shape) && confirms(reader, offset, header, to)
+                        offset != from -> confirmsBuried(reader, offset, header, word(window, index), to)
+                        else -> confirms(reader, offset, header, to)
+                    }
+                    if (believed) return Found(offset, header)
                     index++
                 }
                 scanned += got
@@ -323,9 +366,6 @@ internal class MpegStream(
                 at += advance
             }
 
-            if (sawFreeFormat && shape == null) {
-                throw CorruptStreamException("free-format MPEG frame spacing cannot be confirmed from following headers", from)
-            }
             return null
         }
 
@@ -371,6 +411,152 @@ internal class MpegStream(
                 distance += got - 3
             }
             return null
+        }
+
+        /**
+         * Measures a free-format frame that does not start the stream.
+         *
+         * Two sync-shaped words at an equal distance are what any table of
+         * fixed-size records in a binary file holds. So the distance has to be
+         * one that a bitrate can explain, and the frames need what
+         * [confirmsBuried] asks.
+         */
+        private fun measureBuriedFreeFrame(reader: SourceReader, offset: Long, bytes: ByteArray, index: Int, to: Long): MpegFrameHeader? {
+            val first = MpegFrameHeader.parse(bytes, index, 4) ?: return null
+            if (first.emphasis == RESERVED_EMPHASIS) return null
+            val slot = first.paddingSlot
+            // One kilobit a second is this many bytes a frame.
+            val perKilobit = first.samplesPerFrame * 125.0 / first.sampleRate
+            val fields = 4 + (if (first.hasCrc) 2 else 0) + first.sideInfoBytes
+            val shortest = maxOf(fields, (MIN_FREE_KBPS * perKilobit).toInt())
+            val longest = (MAX_FREE_KBPS * perKilobit).toInt() + slot
+            val window = ByteArray(longest + slot + 4)
+            reader.seek(offset)
+            val got = reader.readSome(window, 0, minOf(window.size.toLong(), to - offset).toInt())
+            if (first.layer == 1 && !layerOneAllocationIsDefined(window, got, first)) return null
+            val word = word(window, 0)
+            for (distance in shortest + first.paddingBytes..got - 4) {
+                if (word(window, distance) and FIXED_BITS != word and FIXED_BITS) continue
+                val base = distance - first.paddingBytes
+                if (first.layer == 1 && base % 4 != 0) continue
+                val measured = MpegFrameHeader.parse(bytes, index, base) ?: continue
+                if (confirmsBuried(reader, offset, measured, word, to)) return measured
+            }
+            return null
+        }
+
+        /**
+         * True when the frames from [offset], whose header is [word], hold up
+         * without a known start to vouch for them: the headers that follow
+         * differ only where the frames of one recording do, and [frameHolds]
+         * of every frame. Free format, whose length was measured and not
+         * read, takes a longer run and wants more than silence in it.
+         */
+        private fun confirmsBuried(reader: SourceReader, offset: Long, header: MpegFrameHeader, word: Int, to: Long): Boolean {
+            // MPEG-2.5 was only ever an extension of Layer III.
+            if (header.version == 25 && header.layer != 3) return false
+            val free = header.isFreeFormat
+            val fixed = if (free) FIXED_BITS else FIXED_BITS and BITRATE_BITS.inv()
+            val wanted = if (free) BURIED_CONFIRMATIONS else CONFIRMATIONS
+            // The stream may end sooner, but only right behind a complete frame.
+            val enough = if (free) CONFIRMATIONS - 1 else 1
+            val offsets = ArrayList<Long>(wanted + 1)
+            val headers = ArrayList<MpegFrameHeader>(wanted + 1)
+            val probe = ByteArray(4)
+            var at = offset
+            var current = header
+            walk@ while (true) {
+                if (current.frameBytes.toLong() > to - at || !framePayloadExists(reader, at, current.frameBytes)) return false
+                offsets.add(at)
+                headers.add(current)
+                if (offsets.size > wanted) break
+                at += current.frameBytes
+                while (true) {
+                    reader.seek(at)
+                    val got = reader.readSome(probe, 0, minOf(4L, to - at).toInt())
+                    val ended = got == 0 || got == 4 &&
+                        (isTrailingTag(reader, at, probe) || word(probe, 0) == 0 && zeroPaddingToEnd(reader, at, to))
+                    if (ended) {
+                        if (offsets.size <= enough) return false
+                        break@walk
+                    }
+                    if (got < 4) return false
+                    at = try {
+                        embeddedTagEnd(reader, at, probe, to)
+                    } catch (_: TruncatedStreamException) {
+                        return false
+                    } ?: break
+                }
+                if (word(probe, 0) and fixed != word and fixed) return false
+                current = MpegFrameHeader.parse(probe, 0, header.freeFormatFrameBytes) ?: return false
+            }
+
+            var audible = false
+            for ((i, frameHeader) in headers.withIndex()) {
+                val frame = ByteArray(frameHeader.frameBytes)
+                reader.seek(offsets[i])
+                if (reader.readSome(frame, 0, frame.size) < frame.size || !frameHolds(frame, frameHeader)) return false
+                val coded = (4 until frame.size).any { frame[it] != 0.toByte() }
+                // Without bits for the lowest bands, where sound has its
+                // energy, what follows is no sound.
+                if (free && coded && frameHeader.layer != 3 && !allocates(frame, frameHeader)) return false
+                audible = audible || coded
+            }
+            return audible || !free
+        }
+
+        private fun word(bytes: ByteArray, at: Int): Int =
+            ((bytes[at].toInt() and 0xFF) shl 24) or ((bytes[at + 1].toInt() and 0xFF) shl 16) or
+                ((bytes[at + 2].toInt() and 0xFF) shl 8) or (bytes[at + 3].toInt() and 0xFF)
+
+        /** Fifteen is no Layer I allocation, and no encoder writes it. */
+        private fun layerOneAllocationIsDefined(bytes: ByteArray, size: Int, header: MpegFrameHeader): Boolean {
+            val from = 4 + if (header.hasCrc) 2 else 0
+            val bound = Layer12Tables.boundOf(header, 32)
+            val codes = bound * header.channels + (32 - bound)
+            if (from + (codes + 1) / 2 > size) return false
+            for (i in 0 until codes) {
+                val pair = bytes[from + i / 2].toInt()
+                if ((if (i % 2 == 0) pair shr 4 else pair) and 0xF == 15) return false
+            }
+            return true
+        }
+
+        /** True when any of the lowest bands of a Layer I or II [frame] gets bits. */
+        private fun allocates(frame: ByteArray, header: MpegFrameHeader): Boolean {
+            val from = 4 + if (header.hasCrc) 2 else 0
+            val table = if (header.layer == 2) Layer12Tables.tableFor(header) else null
+            val bands = table?.sblimit ?: 32
+            val bound = Layer12Tables.boundOf(header, bands)
+            val bits = BitReaderMsb(frame, from, header.frameBytes - from)
+            for (band in 0 until minOf(bands, LOWEST_BANDS)) {
+                val width = table?.let { it.nbal[band] } ?: 4
+                if (width == 0) continue
+                repeat(if (band < bound) header.channels else 1) { if (bits.readBits(width) != 0) return true }
+            }
+            return false
+        }
+
+        /** True when the allocation or the side information of [frame] describes data that fits in it. */
+        private fun frameHolds(frame: ByteArray, header: MpegFrameHeader): Boolean {
+            if (header.layer != 3) {
+                if (header.layer == 1 && !layerOneAllocationIsDefined(frame, header.frameBytes, header)) return false
+                return try {
+                    val out = FloatArray(header.samplesPerFrame * header.channels)
+                    Layer12FrameDecoder(header.channels, header.layer, DecodeOptions(tolerant = true)).decode(frame, header, out, 0)
+                    true
+                } catch (_: AudioKodecException) {
+                    false
+                }
+            }
+            val at = 4 + if (header.hasCrc) 2 else 0
+            val side = Mp3SideInfo.parse(frame, at, header)
+            var bits = 0L
+            for (granule in side.granules) for (channel in granule) {
+                if (channel.bigValues > MAX_BIG_VALUES || channel.windowSwitching && channel.blockType == 0) return false
+                bits += channel.part2And3Length
+            }
+            return bits <= 8L * (header.frameBytes - at - header.sideInfoBytes + side.mainDataBegin)
         }
 
         /** True when the frames after [offset] line up with [header]. */

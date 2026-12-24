@@ -18,6 +18,9 @@ internal object Sniffer {
 
     /** Recommended initial window; leading metadata can require more bytes. */
     const val RECOMMENDED_HEADER_BYTES: Int = 64 * 1024
+
+    /** Bytes that show every signature, the longest being three packets of a transport stream. */
+    const val CONTAINER_HEADER_BYTES: Int = 400
     private const val MAX_MP4_BOXES = 128
 
     /**
@@ -149,8 +152,9 @@ internal object Sniffer {
         if (b0 == 0x7F && b1 == 0xFE && b2 == 0x80 && b3 == 0x01) return AudioContainer.DTS
         if (b0 == 0xFE && b1 == 0x7F && b2 == 0x01 && b3 == 0x80) return AudioContainer.DTS
 
-        // A transport stream is 188-byte packets, each starting with 0x47.
-        if (b0 == 0x47 && available > 188 && (header[offset + 188].toInt() and 0xFF) == 0x47) {
+        // A transport stream is 188-byte packets, each starting with 0x47. A
+        // Blu-ray disc puts a four-byte time code in front of each.
+        if (isTransportStream(header, offset, 188) || isTransportStream(header, offset + 4, 192)) {
             return AudioContainer.MPEG_TS
         }
 
@@ -166,6 +170,16 @@ internal object Sniffer {
         }
 
         return null
+    }
+
+    /** True when the sync byte repeats every [packet] bytes from [first], as often as three packets show it and at least twice. */
+    private fun isTransportStream(header: ByteArray, first: Int, packet: Int): Boolean {
+        if (first + packet >= header.size) return false
+        for (i in 0..2) {
+            val at = first + i * packet
+            if (at < header.size && header[at] != 0x47.toByte()) return false
+        }
+        return true
     }
 
     private fun isMp4(header: ByteArray, offset: Int): Boolean {

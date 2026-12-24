@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import io.github.yuroyami.kiteaudio.codec.internal.mpeg.MpegFrameHeader
 import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -152,6 +153,16 @@ internal object MpegFreeFormatFixtures {
                 frame[2] = (4 or (padding shl 1)).toByte()
                 frame[3] = if (channels == 1) 0xC0.toByte() else 0
             }
+        }
+    }
+
+    /** [recording] with its constant bitrate no longer stated. */
+    fun freed(recording: ByteArray): ByteArray = recording.copyOf().also { bytes ->
+        var at = 0
+        while (at < bytes.size) {
+            val header = assertNotNull(MpegFrameHeader.parse(recording, at))
+            bytes[at + 2] = (bytes[at + 2].toInt() and 15).toByte()
+            at += header.frameBytes
         }
     }
 

@@ -21,6 +21,13 @@ Layer I padding adds a four-byte slot; Layers II and III add one byte.
 Recognized embedded ID3 tags are skipped and do not enter the measured size.
 Sync-shaped payload words must pass the same following-header check.
 
+A recording that does not start at the first byte of the file, after any ID3v2
+tag, needs more evidence, because tables in ordinary binary files hold
+sync-shaped words at equal distances too. Thirty-three frames in a row, or all
+that remain when there are at least three, must agree in every fixed header field, imply a bitrate
+between 8 and 640 kbit/s, and hold what their own side information or bit
+allocation describes. A run of pure silence does not count.
+
 The search for a confirming boundary is limited to 512 KiB. A lone raw frame
 does not supply enough evidence, and raises an `AudioKodecException` rather
 than inventing a length. Opening walks the recording even when Xing metadata

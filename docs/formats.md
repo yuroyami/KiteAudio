@@ -53,7 +53,8 @@ stream, and `open` refuses it by name.
 
 The sniffer names 30 formats: the 22 containers in the tables above, ADIF, and DTS, ASF and
 WMA, MPEG-TS, MIDI, Shorten, OptimFROG and TAK. `probe` and `open` throw
-`UnsupportedFormatException` for the last seven, and the message names the format. Enhanced
+`UnsupportedFormatException` for the last seven, and the message names the format. MPEG-TS
+is recognized with 188-byte packets and with the 192-byte packets of a Blu-ray disc. Enhanced
 AC-3 shares the sync word of AC-3, and `open` refuses it by name.
 
 ## FLAC
