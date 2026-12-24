@@ -137,6 +137,22 @@ class OggChainTest {
     }
 
     @Test
+    fun aLinkThatStatesMoreThanItHoldsDoesNotEndATolerantChain() {
+        // Three packets of 960 frames, less the pre-skip, against a stated end one frame and 1000 frames later.
+        val second = OggChainFixtures.opus(32, 312, 2345)
+        for (stated in listOf(2881L, 3880L)) {
+            val first = OggChainFixtures.opus(31, 120, stated)
+            val tolerant = DecodeOptions(tolerant = true)
+            val held = AudioKodec.decode(first, tolerant).samples
+            assertEquals(2760, held.size)
+            assertContentEquals(
+                held + AudioKodec.decode(second).samples,
+                AudioKodec.decode(first + second, tolerant).samples,
+            )
+        }
+    }
+
+    @Test
     fun unknownLinkDurationsDeferTheSeekWalkAndKeepPastEndPositions() {
         val first = OggChainFixtures.flac(41, IntArray(17) { it * 77 }, granule = -1)
         val second = OggChainFixtures.flac(42, IntArray(19) { -it * 171 })

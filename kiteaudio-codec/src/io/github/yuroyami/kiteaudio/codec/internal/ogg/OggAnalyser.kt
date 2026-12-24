@@ -254,7 +254,8 @@ internal object OggAnalyser {
                     } catch (damage: AudioKodecException) {
                         if (damage.asPacketDamage() == null) throw damage
                         // A damaged frame still takes its time. Where STREAMINFO states one
-                        // block size, every frame but the last holds that many samples.
+                        // block size, every frame but the last holds that many samples. With
+                        // several sizes the start cannot be told, and counts as zero.
                         info.maximumBlockSize.takeIf { it == info.minimumBlockSize } ?: return 0L
                     }
                 } else {

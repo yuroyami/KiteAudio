@@ -34,7 +34,7 @@ internal class OggFlacDecoder(
     private val reader: SourceReader,
     private val parsed: OggAnalyser.Parsed,
     private val options: DecodeOptions,
-) : AudioDecoder, IntPcmAccess {
+) : AudioDecoder, OggLinkDecoder, IntPcmAccess {
 
     private val stream = parsed.audio
         ?: throw CorruptStreamException("this Ogg file carries no FLAC stream", 0)
@@ -73,6 +73,8 @@ internal class OggFlacDecoder(
 
     private var closed = false
     private var exhausted = false
+    override var endedAtDamage: Boolean = false
+        private set
     private var decodedAny = false
 
     private var floatBuffer: FloatArray? = null
@@ -157,6 +159,7 @@ internal class OggFlacDecoder(
             val packet = packets.next()
             if (packet == null) {
                 exhausted = true
+                endedAtDamage = packets.failure != null
                 if (!decodedAny) (packets.failure ?: parsed.terminalFailure)?.let { throw it }
                 if (total != null && positionFrames < total &&
                     (!options.tolerant || !decodedAny)
@@ -180,6 +183,7 @@ internal class OggFlacDecoder(
             } catch (e: AudioKodecException) {
                 val damage = e.asPacketDamage() ?: throw e
                 exhausted = true
+                endedAtDamage = true
                 if (options.tolerant && decodedAny) return null
                 throw damage.movedTo(packet.startOffset)
             }
@@ -208,6 +212,7 @@ internal class OggFlacDecoder(
         val target = if (total != null) frameIndex.coerceAtMost(total) else frameIndex
         if (target == 0L) {
             exhausted = false
+            endedAtDamage = false
             packets = ogg.packets(stream.serialNumber, parsed.audioStartOffset, parsed.streamEndOffset)
             pendingSkip = 0L
             positionFrames = 0
@@ -225,6 +230,7 @@ internal class OggFlacDecoder(
         )
         // Nothing of the decoder changes before this: a refused seek leaves it where it was.
         exhausted = false
+        endedAtDamage = false
         packets = landing.packetsAfter(ogg, stream.serialNumber, parsed.streamEndOffset)
         pendingSkip = (target - landing.startFrame).coerceAtLeast(0L)
         positionFrames = target

@@ -12,6 +12,12 @@ import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 
+/** Tells a chain whether a link ended where its audio does or at damage. */
+internal interface OggLinkDecoder {
+    /** True once a tolerant decode has stopped at damage, until the next seek. */
+    val endedAtDamage: Boolean
+}
+
 /** One fixed output format over consecutive, independently trimmed Ogg links. */
 internal open class OggChainDecoder(
     private val source: AudioSource,
@@ -92,10 +98,9 @@ internal open class OggChainDecoder(
         (durationFrames == null || positionFrames < durationFrames)
 
     private fun advance() {
-        // Damage ended the link early, and nothing behind damage is played.
-        val short = current?.let { it.positionFrames < (it.durationFrames ?: 0L) } == true
+        // Nothing behind damage is played. A link that only states more than it holds is not damage.
+        if ((current as? OggLinkDecoder)?.endedAtDamage == true) ended = true
         current?.close()
-        if (short) ended = true
         current = null
         link++
         if (link == parsed.links.size) ended = true

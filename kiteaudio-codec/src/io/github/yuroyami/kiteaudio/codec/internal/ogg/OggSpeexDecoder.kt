@@ -27,7 +27,7 @@ internal class OggSpeexDecoder(
     private val reader: SourceReader,
     private val parsed: OggAnalyser.Parsed,
     private val options: DecodeOptions,
-) : AudioDecoder {
+) : AudioDecoder, OggLinkDecoder {
 
     private val stream = parsed.audio
         ?: throw CorruptStreamException("this Ogg file carries no Speex stream", 0)
@@ -86,6 +86,8 @@ internal class OggSpeexDecoder(
     private var pendingDiscard = startTrim
     private var closed = false
     private var exhausted = false
+    override var endedAtDamage: Boolean = false
+        private set
     private var decodedAny = false
 
     override fun nextFrame(): AudioFrame? {
@@ -97,6 +99,7 @@ internal class OggSpeexDecoder(
             val packet = packets.next()
             if (packet == null) {
                 exhausted = true
+                endedAtDamage = packets.failure != null
                 if (!decodedAny) (packets.failure ?: parsed.terminalFailure)?.let { throw it }
                 if (total != null && positionFrames < total && (!options.tolerant || !decodedAny)) {
                     throw TruncatedStreamException(
@@ -111,6 +114,7 @@ internal class OggSpeexDecoder(
                 decoder.decode(packet.bytes, 0, packet.length, decoded)
             } catch (failure: CorruptStreamException) {
                 exhausted = true
+                endedAtDamage = true
                 if (options.tolerant && decodedAny) return null
                 throw failure.movedTo(packet.startOffset)
             }
@@ -171,6 +175,7 @@ internal class OggSpeexDecoder(
         }
         // Nothing of the decoder changes before this: a refused seek leaves it where it was.
         exhausted = false
+        endedAtDamage = false
         decoder.reset()
         positionFrames = target
         if (landing == null || landing.pageOffset <= parsed.audioStartOffset) {

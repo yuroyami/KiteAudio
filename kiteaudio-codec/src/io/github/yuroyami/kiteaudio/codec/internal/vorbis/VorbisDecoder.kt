@@ -16,6 +16,7 @@ import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.dsp.InverseMdct
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggAnalyser
+import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggLinkDecoder
 import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggReader
 import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggSeek
 
@@ -41,7 +42,7 @@ internal class VorbisDecoder(
     private val reader: SourceReader,
     private val parsed: OggAnalyser.Parsed,
     private val options: DecodeOptions,
-) : AudioDecoder {
+) : AudioDecoder, OggLinkDecoder {
 
     private val stream = parsed.audio
         ?: throw CorruptStreamException("this Ogg file carries no Vorbis stream", 0)
@@ -111,6 +112,8 @@ internal class VorbisDecoder(
     private var interleaved = FloatArray(0)
     private var closed = false
     private var exhausted = false
+    override var endedAtDamage: Boolean = false
+        private set
     private var decodedAny = false
 
     init {
@@ -209,6 +212,7 @@ internal class VorbisDecoder(
             val packet = packets.next()
             if (packet == null) {
                 exhausted = true
+                endedAtDamage = packets.failure != null
                 if (!decodedAny) (packets.failure ?: parsed.terminalFailure)?.let { throw it }
                 if (total != null && positionFrames < total &&
                     (!options.tolerant || !decodedAny)
@@ -226,6 +230,7 @@ internal class VorbisDecoder(
                 synthesis.decode(packet.bytes, packet.length)
             } catch (e: CorruptStreamException) {
                 exhausted = true
+                endedAtDamage = true
                 if (options.tolerant && decodedAny) return null
                 throw e
             }
@@ -303,6 +308,7 @@ internal class VorbisDecoder(
 
         // Nothing of the decoder changes before this: a refused seek leaves it where it was.
         exhausted = false
+        endedAtDamage = false
         synthesis.reset()
         awaitingAnchor = false
         seekTarget = target
