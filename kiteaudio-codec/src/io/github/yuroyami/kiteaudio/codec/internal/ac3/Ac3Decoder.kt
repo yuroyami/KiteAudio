@@ -84,6 +84,10 @@ internal class Ac3Decoder(
     /** Fine SNR offset and fast gain code, by channel index. */
     private val fsnroffst = IntArray(7)
     private val fgaincod = IntArray(7)
+    /** Whether each channel's [bap] still follows from everything it is worked out from. */
+    private val allocated = BooleanArray(7)
+    /** The strategy each full bandwidth channel's exponents, and then its delta bit allocation, are sent with. */
+    private val strategies = IntArray(5)
     private var cplfleak = 0
     private var cplsleak = 0
     /** Whether delta bit allocation applies, by channel index, and whether that is known at all. */
@@ -164,7 +168,7 @@ internal class Ac3Decoder(
      */
     private fun crcHolds(bytes: ByteArray, offset: Int, length: Int): Boolean {
         var crc = 0
-        for (i in 2 until length) crc = crc16(crc, bytes[offset + i].toInt() and 0xFF)
+        for (i in 2 until length) crc = (crc shl 8 and 0xFF00) xor CRC[(crc ushr 8) xor (bytes[offset + i].toInt() and 0xFF)]
         return crc == 0
     }
 
@@ -180,6 +184,7 @@ internal class Ac3Decoder(
         cplfleak = -1
         nrematbd = 0
         exponentEnd.fill(-1)
+        allocated.fill(false)
     }
 
     private fun readBitStreamInformation(bits: BitReaderMsb) {
@@ -252,6 +257,7 @@ internal class Ac3Decoder(
     private fun readCouplingStrategy(bits: BitReaderMsb, block: Int) {
         val wasInUse = cplinu
         if (bits.readBit() == 1) {
+            allocated.fill(false)
             cplinu = bits.readBit() == 1
             if (cplinu) {
                 if (acmod < 2) throw CorruptStreamException("an AC-3 block couples a mono or dual mono stream")
@@ -342,7 +348,8 @@ internal class Ac3Decoder(
 
     private fun readExponents(bits: BitReaderMsb, block: Int) {
         val cplexpstr = if (cplinu) bits.readBits(2) else 0
-        val chexpstr = IntArray(nfchans) { bits.readBits(2) }
+        val chexpstr = strategies
+        for (ch in 0 until nfchans) chexpstr[ch] = bits.readBits(2)
         val lfeexpstr = if (lfeon) bits.readBit() else 0
         for (ch in 0 until nfchans) {
             if (chincpl[ch]) {
@@ -359,6 +366,7 @@ internal class Ac3Decoder(
                 val groups = (cplendmant - cplstrtmant) / (3 shl (cplexpstr - 1))
                 decodeExponents(bits, exps[cpl], cplstrtmant, absolute, groups, cplexpstr, coupling = true)
                 exponentsValid[cpl] = true
+                allocated[cpl] = false
             } else if (!exponentsValid[cpl]) {
                 throw CorruptStreamException("an AC-3 block reuses coupling exponents it never had")
             }
@@ -375,6 +383,7 @@ internal class Ac3Decoder(
                 bits.skipBits(2) // gainrng
                 exponentsValid[ch] = true
                 exponentEnd[ch] = endmant[ch]
+                allocated[ch] = false
             } else if (!exponentsValid[ch] || exponentEnd[ch] != endmant[ch]) {
                 // Exponents cannot be reused if the bins they cover changed (5.5).
                 throw CorruptStreamException("an AC-3 block reuses exponents it cannot")
@@ -384,6 +393,7 @@ internal class Ac3Decoder(
             if (lfeexpstr != 0) {
                 decodeExponents(bits, exps[lfe], 0, bits.readBits(4), 2, 1, coupling = false)
                 exponentsValid[lfe] = true
+                allocated[lfe] = false
             } else if (!exponentsValid[lfe]) {
                 throw CorruptStreamException("an AC-3 block reuses LFE exponents it never had")
             }
@@ -402,11 +412,13 @@ internal class Ac3Decoder(
         var bin = start
         if (!coupling) into[bin++] = absolute
         for (g in 0 until groups) {
-            val word = bits.readBits(7)
+            var word = bits.readBits(7)
             if (word > 124) throw CorruptStreamException("an AC-3 exponent group of $word")
-            val mapped = intArrayOf(word / 25, (word % 25) / 5, word % 5)
-            for (m in mapped) {
-                previous += m - 2
+            var place = 25 // the word is a number of three digits in base 5
+            while (place > 0) {
+                previous += word / place - 2
+                word %= place
+                place /= 5
                 if (previous !in 0..24) throw CorruptStreamException("an AC-3 exponent of $previous")
                 repeat(size) { into[bin++] = previous }
             }
@@ -415,6 +427,7 @@ internal class Ac3Decoder(
 
     private fun readBitAllocation(bits: BitReaderMsb, block: Int) {
         if (bits.readBit() == 1) {
+            allocated.fill(false)
             sdcycod = bits.readBits(2)
             fdcycod = bits.readBits(2)
             sgaincod = bits.readBits(2)
@@ -424,6 +437,7 @@ internal class Ac3Decoder(
             throw CorruptStreamException("an AC-3 syncframe's first block has no bit allocation parameters")
         }
         if (bits.readBit() == 1) {
+            allocated.fill(false)
             csnroffst = bits.readBits(6)
             if (cplinu) {
                 fsnroffst[cpl] = bits.readBits(4)
@@ -444,13 +458,15 @@ internal class Ac3Decoder(
             if (bits.readBit() == 1) {
                 cplfleak = bits.readBits(3)
                 cplsleak = bits.readBits(3)
+                allocated[cpl] = false
             } else if (cplfleak < 0) {
                 throw CorruptStreamException("an AC-3 block reuses coupling leak values it never had")
             }
         }
         if (bits.readBit() == 1) {
+            allocated.fill(false)
             val cplStrategy = if (cplinu) bits.readBits(2) else 2
-            val strategies = IntArray(nfchans) { bits.readBits(2) }
+            for (ch in 0 until nfchans) strategies[ch] = bits.readBits(2)
             if (cplinu) readDelta(bits, cpl, cplStrategy)
             for (ch in 0 until nfchans) readDelta(bits, ch, strategies[ch])
             probe?.census?.let { if (deltaActive.any { active -> active }) it.deltaBlocks++ }
@@ -498,6 +514,7 @@ internal class Ac3Decoder(
 
     private val allocator = Ac3BitAllocator(shape.sampleRateCode)
 
+    /** Works the allocation out for the channels whose exponents or parameters are new, which in most blocks is none. */
     private fun allocateBits() {
         var allZero = csnroffst == 0
         if (allZero) {
@@ -511,6 +528,8 @@ internal class Ac3Decoder(
     }
 
     private fun allocate(ch: Int, start: Int, end: Int, allZero: Boolean) {
+        if (allocated[ch]) return
+        allocated[ch] = true
         if (allZero) {
             bap[ch].fill(0, start, end)
             return
@@ -793,13 +812,13 @@ internal class Ac3Decoder(
         /** 2 to the power [e], exactly, for the exponents a mantissa can have. */
         fun pow2(e: Int): Float = Float.fromBits((127 + e) shl 23)
 
-        /** One byte through the CRC of x^16 + x^15 + x^2 + 1, most significant bit first. */
-        fun crc16(crc: Int, byte: Int): Int {
-            var c = crc xor (byte shl 8)
+        /** Each byte's part of the CRC of x^16 + x^15 + x^2 + 1, most significant bit first. */
+        val CRC = IntArray(256) { byte ->
+            var c = byte shl 8
             repeat(8) {
                 c = if (c and 0x8000 != 0) (c shl 1) xor 0x8005 else c shl 1
             }
-            return c and 0xFFFF
+            c and 0xFFFF
         }
     }
 }

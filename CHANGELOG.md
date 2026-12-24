@@ -12,6 +12,7 @@
   left out without a word.
 - AAC in channel configurations 11 (6.1) and 12 (7.1 with side and back pairs) decodes. 13 and 14 are
   refused by name. All four were reported as a corrupt file.
+- AC-3 decodes 1.3 to 1.5 times as fast on the JVM, and with `reuseBuffers` allocates a tenth or less.
 - MP3 and MP2 decode 1.6 to 1.9 times as fast as before on the JVM.
 - `DecodeOptions(tolerant = true)`: a seek passes over damage in the frames before its target.
 - `DecodeOptions(tolerant = true)`: a damaged AAC block that reads as spectral band replication or a

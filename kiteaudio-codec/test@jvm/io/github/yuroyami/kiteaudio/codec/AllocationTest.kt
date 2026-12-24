@@ -52,4 +52,19 @@ class AllocationTest {
         val result = decoded.samples.size * 4L
         assertTrue(allocated < result * 3 / 2, "$allocated bytes for a $result-byte result")
     }
+
+    @Test
+    fun decodingAc3IntoReusedBuffersAllocatesLittle() {
+        val fixture = Ac3Fixtures.SURROUND
+        val bytes = List(60) { fixture.bytes }.fold(ByteArray(0)) { all, part -> all + part }
+        AudioKodec.open(bytes, DecodeOptions(reuseBuffers = true)).use { decoder ->
+            repeat(30) { decoder.nextFrame() }
+            val thread = Thread.currentThread().threadId()
+            val before = threads.getThreadAllocatedBytes(thread)
+            var frames = 0L
+            while (true) frames += (decoder.nextFrame() ?: break).frameCount
+            val perSecond = (threads.getThreadAllocatedBytes(thread) - before) * fixture.rate / frames
+            assertTrue(frames > 100_000 && perSecond < 20_000, "$perSecond bytes for a second of audio")
+        }
+    }
 }
