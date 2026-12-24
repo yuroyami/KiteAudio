@@ -269,16 +269,12 @@ public class ReplayGain(
             trackPeak == null && albumPeak == null
 
     override fun equals(other: Any?): Boolean = this === other || other is ReplayGain &&
-        trackGainDb == other.trackGainDb && trackPeak == other.trackPeak &&
-        albumGainDb == other.albumGainDb && albumPeak == other.albumPeak && isR128 == other.isR128
+        isR128 == other.isR128 && bits() == other.bits()
 
-    override fun hashCode(): Int {
-        var hash = trackGainDb.hashCode()
-        hash = 31 * hash + trackPeak.hashCode()
-        hash = 31 * hash + albumGainDb.hashCode()
-        hash = 31 * hash + albumPeak.hashCode()
-        return 31 * hash + isR128.hashCode()
-    }
+    override fun hashCode(): Int = 31 * bits().hashCode() + isR128.hashCode()
+
+    /** The bits of each value, because `==` takes -0.0 for 0.0 and their hash codes differ. */
+    private fun bits(): List<Long?> = listOf(trackGainDb, trackPeak, albumGainDb, albumPeak).map { it?.toBits() }
 
     override fun toString(): String =
         "ReplayGain(track=${trackGainDb}dB, album=${albumGainDb}dB, r128=$isR128)"

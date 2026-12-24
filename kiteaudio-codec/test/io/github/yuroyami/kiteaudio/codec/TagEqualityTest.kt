@@ -45,6 +45,17 @@ class TagEqualityTest {
     }
 
     @Test
+    fun equalLoudnessHasEqualHashCodes() {
+        val values = listOf(null, 0.0, -0.0, -7.0)
+        for (a in values) for (b in values) {
+            val left = ReplayGain(a)
+            val right = ReplayGain(b)
+            assertEquals(a?.toBits() == b?.toBits(), left == right, "$a and $b")
+            if (left == right) assertEquals(left.hashCode(), right.hashCode())
+        }
+    }
+
+    @Test
     fun readingOneFileTwiceGivesEqualBundles() {
         val format = AudioFormat(44100, 1)
         for (target in listOf(EncodeTarget.flac(16), EncodeTarget.wav(16), EncodeTarget.aiff(16), EncodeTarget.alac(16), EncodeTarget.vorbis())) {
