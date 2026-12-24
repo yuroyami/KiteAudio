@@ -27,7 +27,8 @@ import io.github.yuroyami.kiteaudio.core.ChannelLayout
  */
 internal class DsdFile private constructor(
     val info: AudioInfo,
-    private val dsdRate: Int,
+    /** Where the audio is for the reader the file was opened with; [info] has its place in the source. */
+    private val dataOffset: Long,
     private val totalBits: Long,
     /** Bytes per channel block in DSF, or 0 for DSDIFF's byte interleaving. */
     private val blockSize: Int,
@@ -46,6 +47,8 @@ internal class DsdFile private constructor(
         private var group = ByteArray(0)
         private var buffer: FloatArray? = null
         private var closed = false
+        private var ended = false
+        private var decodedAny = false
 
         override val format: AudioFormat = info.format
         override val durationFrames: Long? = info.durationFrames
@@ -55,7 +58,7 @@ internal class DsdFile private constructor(
         override fun nextFrame(): AudioFrame? {
             check(!closed) { "this decoder is closed" }
             val total = durationFrames ?: 0L
-            if (positionFrames >= total) return null
+            if (ended || positionFrames >= total) return null
             val count = minOf(FRAMES_PER_READ.toLong(), total - positionFrames).toInt()
             val first = DsdConverter.firstByte(positionFrames).coerceAtLeast(0L)
             val end = DsdConverter.endByte(positionFrames, count).coerceAtMost(totalBytes)
@@ -66,7 +69,15 @@ internal class DsdFile private constructor(
                     windows[c] = ByteArray(span)
                 }
             }
-            if (span > 0) fill(first, end)
+            if (span > 0) {
+                try {
+                    fill(first, end)
+                } catch (cut: TruncatedStreamException) {
+                    ended = true
+                    if (options.tolerant && decodedAny) return null
+                    throw cut
+                }
+            }
             val samples = count * channels
             val out = buffer?.takeIf { options.reuseBuffers && it.size >= samples } ?: run {
                 options.checkAllocation(samples.toLong() * 4, "decoding $count DSD frames")
@@ -77,6 +88,7 @@ internal class DsdFile private constructor(
             }
             val frame = AudioFrame(format = format, samples = out, frameCount = count, positionFrames = positionFrames)
             positionFrames += count
+            decodedAny = true
             return frame
         }
 
@@ -86,7 +98,7 @@ internal class DsdFile private constructor(
                 // DSDIFF: one byte of each channel in turn.
                 val bytes = ((end - first) * channels).toInt()
                 if (group.size < bytes) group = ByteArray(bytes)
-                read(info.dataOffset + first * channels, group, bytes)
+                read(dataOffset + first * channels, group, bytes, bytes)
                 for (i in 0 until (end - first).toInt()) {
                     for (c in 0 until channels) windows[c][i] = group[i * channels + c]
                 }
@@ -99,7 +111,9 @@ internal class DsdFile private constructor(
                 }
                 var block = first / blockSize
                 while (block * blockSize < end) {
-                    read(info.dataOffset + block * groupBytes, group, groupBytes)
+                    // The last block can stop where the last channel's data does.
+                    val used = minOf(blockSize.toLong(), totalBytes - block * blockSize).toInt()
+                    read(dataOffset + block * groupBytes, group, groupBytes, groupBytes - blockSize + used)
                     val from = maxOf(first, block * blockSize)
                     val to = minOf(end, (block + 1) * blockSize)
                     for (c in 0 until channels) {
@@ -117,17 +131,19 @@ internal class DsdFile private constructor(
             }
         }
 
-        private fun read(at: Long, into: ByteArray, count: Int) {
+        /** Reads [count] bytes at [at], of which the last few past [needed] may be missing. */
+        private fun read(at: Long, into: ByteArray, count: Int, needed: Int) {
             reader.seek(at)
             val got = reader.readSome(into, 0, count)
-            // The last DSF block can stop where its channel's data does; what is missing is unused.
-            if (got < count) into.fill(0, got, count)
+            if (got < needed) throw TruncatedStreamException("the DSD data ends $got bytes into a run of $needed", reader.absoluteOffset(at))
+            into.fill(0, got, count)
         }
 
         override fun seek(frameIndex: Long): Long {
             check(!closed) { "this decoder is closed" }
             require(frameIndex >= 0) { "frameIndex must not be negative, was $frameIndex" }
             positionFrames = frameIndex.coerceAtMost(durationFrames ?: 0L)
+            ended = false
             return positionFrames
         }
 
@@ -198,7 +214,7 @@ internal class DsdFile private constructor(
                 // Every channel has whole blocks up to the last group that is complete.
                 bits = (available / (blockSize * channels)) * blockSize * 8
             }
-            return build(AudioContainer.DSF, rate, speakers, bits, blockSize.toInt(), bitsPerSample == 1, reader.absoluteOffset(dataOffset), minOf(dataSize, available), options)
+            return build(AudioContainer.DSF, rate, speakers, bits, blockSize.toInt(), bitsPerSample == 1, reader, dataOffset, minOf(dataSize, available))
         }
 
         private fun openDff(reader: SourceReader, options: DecodeOptions): DsdFile {
@@ -263,7 +279,7 @@ internal class DsdFile private constructor(
                             bytes = available - available % channels
                         }
                         val speakers = channelIds.map { DFF_SPEAKERS[it] ?: AudioChannel.UNKNOWN }
-                        return build(AudioContainer.DFF, rate, speakers, bytes / channels * 8, 0, false, reader.absoluteOffset(body), bytes, options)
+                        return build(AudioContainer.DFF, rate, speakers, bytes / channels * 8, 0, false, reader, body, bytes)
                     }
                 }
                 at = body + size + (size and 1)
@@ -279,7 +295,7 @@ internal class DsdFile private constructor(
 
         private fun build(
             container: AudioContainer, rate: Int, speakers: List<AudioChannel>, bits: Long,
-            blockSize: Int, lsbFirst: Boolean, dataOffset: Long, dataBytes: Long, options: DecodeOptions,
+            blockSize: Int, lsbFirst: Boolean, reader: SourceReader, dataOffset: Long, dataBytes: Long,
         ): DsdFile {
             // Speakers it can name go into AudioKodec's order; otherwise the file's order stands.
             val named = speakers.none { it == AudioChannel.UNKNOWN } && speakers.toSet().size == speakers.size
@@ -294,10 +310,10 @@ internal class DsdFile private constructor(
                 bitDepth = null,
                 bitrate = (rate.toLong() * speakers.size).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                 isVariableBitrate = false,
-                dataOffset = dataOffset,
+                dataOffset = reader.absoluteOffset(dataOffset),
                 dataSize = dataBytes,
             )
-            return DsdFile(info, rate, bits, blockSize, lsbFirst, placement)
+            return DsdFile(info, dataOffset, bits, blockSize, lsbFirst, placement)
         }
 
         /** DSF's channel types 1 to 7, in the file's channel order. */

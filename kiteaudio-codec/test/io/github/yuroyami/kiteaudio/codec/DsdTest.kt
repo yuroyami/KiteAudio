@@ -129,6 +129,15 @@ class DsdTest {
     }
 
     // The format fixes the block at 4096 bytes; a smaller one keeps the shared sweep, which mutates every byte, short.
+    @Test
+    fun dsdBytesThatAreMissingAreReported() {
+        val files = listOf(hostileFixture() to 1, hostileDffFixture() to 1)
+        for ((file, missing) in files) for (known in listOf(true, false)) {
+            val cut = file.copyOf(file.size - missing)
+            assertFailsWith<TruncatedStreamException> { AudioKodec.decode(OggDamageFixtures.source(cut, known)) }
+        }
+    }
+
     internal fun hostileFixture(): ByteArray = dsf(listOf(constant(32 * 64, 0.5)), channelType = 1, blockSize = 64)
 
     internal fun hostileDffFixture(): ByteArray = dff(listOf(constant(32 * 32, 0.5)), listOf("C   "))
