@@ -211,8 +211,25 @@ internal class OggReader(
         return heads
     }
 
-    /** Last usable page and the reason a tolerant walk stopped early. */
-    class StreamEnd(val page: OggPage?, val failure: AudioKodecException? = null)
+    /** Where a logical stream ends, and the reason a tolerant walk stopped early. */
+    class StreamEnd(
+        /** The last usable page. */
+        val page: OggPage?,
+        /**
+         * The granule position the stream ends at, or -1 when no page states it.
+         *
+         * RFC 3533 lets the last page hold no packet, and such a page states
+         * no position. The page before it does.
+         */
+        val granule: Long,
+        /**
+         * Offset after the page that the stream's last packet finishes on, or
+         * [Long.MAX_VALUE] for a stream that no end-of-stream page closes. The
+         * granule position of that page may cut samples off the end.
+         */
+        val lastPacketEnd: Long,
+        val failure: AudioKodecException? = null,
+    )
 
     /**
      * Finds the end page of the logical stream that begins at [from].
@@ -229,10 +246,12 @@ internal class OggReader(
         var lastSequence = 0
         var selectedPageSeen = false
         var packetOpen = false
+        var granule = -1L
+        var lastPacketEnd = Long.MAX_VALUE
         val size = reader.size
         fun stop(failure: AudioKodecException): StreamEnd {
             if (!options.tolerant) throw failure
-            return StreamEnd(last, failure)
+            return StreamEnd(last, granule, Long.MAX_VALUE, failure)
         }
         while (size < 0 || at < size) {
             val page = try {
@@ -266,6 +285,10 @@ internal class OggReader(
             lastSequence = page.sequenceNumber
             last = page
             if (page.segments.isNotEmpty()) packetOpen = page.segments.last() == 255
+            // A packet that finishes on a page without a position leaves the
+            // end unknown, until a later page states one.
+            if (page.granulePosition >= 0 || page.finishesAPacket) granule = page.granulePosition
+            if (page.finishesAPacket) lastPacketEnd = at
             if (page.isLast) {
                 if (packetOpen && !options.tolerant) {
                     throw TruncatedStreamException(
@@ -273,7 +296,7 @@ internal class OggReader(
                         page.offset,
                     )
                 }
-                return StreamEnd(page)
+                return StreamEnd(page, granule, if (packetOpen) Long.MAX_VALUE else lastPacketEnd)
             }
         }
         if (last != null) {
@@ -282,7 +305,7 @@ internal class OggReader(
                 at,
             ))
         }
-        return StreamEnd(null)
+        return StreamEnd(null, -1L, Long.MAX_VALUE)
     }
 
     /** Reads packets out of the pages of one logical stream. */

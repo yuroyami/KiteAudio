@@ -94,6 +94,8 @@ internal object OggAnalyser {
         val audioStartOffset: Long,
         /** Byte offset immediately after this logical stream's first EOS page. */
         val streamEndOffset: Long,
+        /** Byte offset after the page the last packet finishes on, see [OggReader.StreamEnd.lastPacketEnd]. */
+        val lastPacketEnd: Long,
         /**
          * The mapping's header packets as they were read.
          *
@@ -147,11 +149,11 @@ internal object OggAnalyser {
         val audioStart = headers.endOffset
         val ogg = OggReader(reader, options)
 
-        // The last page of the stream states where it ends, which is the only
-        // place an Ogg file records its length.
+        // The last position a page states is where the stream ends, and the
+        // only place an Ogg file records its length.
         val end = ogg.findStreamEnd(audio.serialNumber, audio.firstPageOffset)
         val last = end.page
-        val granule = last?.granulePosition ?: -1L
+        val granule = end.granule
         val streamEnd = if (last != null) {
             if (last.offset > Long.MAX_VALUE - last.byteLength) {
                 throw CorruptStreamException("an Ogg page offset overflows 64 bits", last.offset)
@@ -162,12 +164,12 @@ internal object OggAnalyser {
         }
         val vorbisConfig = if (audio.codec == AudioCodec.VORBIS) readVorbisConfig(headers, options) else null
         val startGranule = when (audio.codec) {
-            AudioCodec.OPUS -> opusStartGranule(ogg, audio, audioStart, options)
-            AudioCodec.VORBIS, AudioCodec.FLAC -> audioStartGranule(reader, ogg, headers, streamEnd, options, vorbisConfig)
+            AudioCodec.OPUS -> opusStartGranule(ogg, audio, audioStart, end.lastPacketEnd, options)
+            AudioCodec.VORBIS, AudioCodec.FLAC -> audioStartGranule(reader, ogg, headers, streamEnd, end.lastPacketEnd, options, vorbisConfig)
             else -> 0L
         }
         val speexTiming = if (audio.codec == AudioCodec.SPEEX && last != null) {
-            OggSpeexTiming.of(ogg, audio, audioStart, streamEnd, granule, options)
+            OggSpeexTiming.of(ogg, audio, audioStart, streamEnd, end.lastPacketEnd, granule, options)
         } else {
             null
         }
@@ -177,7 +179,7 @@ internal object OggAnalyser {
             granule == 0L && last?.isLast == true && last.offset == audioStart && last.segments.isEmpty() -> 0L
             // Header-only granules cannot state an audio length. Unknown lets
             // the decoder meet any later damage rather than declaring EOF.
-            granule <= 0 -> null
+            granule <= 0 -> if (audio.codec == AudioCodec.FLAC) statedFlacFrames(audio, options) else null
             audio.codec == AudioCodec.OPUS -> (granule - startGranule - audio.preSkip).coerceAtLeast(0L)
             speexTiming != null -> speexTiming.duration
             else -> (granule - startGranule).coerceAtLeast(0L)
@@ -189,6 +191,7 @@ internal object OggAnalyser {
             durationFrames = duration,
             audioStartOffset = audioStart,
             streamEndOffset = streamEnd,
+            lastPacketEnd = end.lastPacketEnd,
             headerPackets = headers.packets,
             startGranule = startGranule,
             headerPacketCount = headers.packets.size,
@@ -198,6 +201,11 @@ internal object OggAnalyser {
             speexTiming = speexTiming,
         )
     }
+
+    /** The length STREAMINFO states, for a stream whose pages state none. */
+    private fun statedFlacFrames(audio: Stream, options: DecodeOptions): Long? =
+        FlacMetadata.parseStreamInfoBody(audio.identification, 17, options, audio.firstPageOffset)
+            .totalSamples.takeIf { it > 0 }
 
     /** Damaged or unsupported setup can still be probed; playback retains its typed failure. */
     private fun readVorbisConfig(headers: Headers, options: DecodeOptions): VorbisConfig? = try {
@@ -220,6 +228,7 @@ internal object OggAnalyser {
         ogg: OggReader,
         headers: Headers,
         until: Long,
+        lastPacketEnd: Long,
         options: DecodeOptions,
         vorbis: VorbisConfig?,
     ): Long {
@@ -265,7 +274,7 @@ internal object OggAnalyser {
             // A Vorbis priming packet can finish a page without producing PCM.
             if (samples == 0L || packet.granule < 0) continue
             val start = packet.granule - samples
-            if (flac == null && packet.isLast) {
+            if (flac == null && packet.pageEndOffset >= lastPacketEnd) {
                 if (start > 0) {
                     throw UnsupportedFeatureException(
                         "a positive Vorbis origin on a single audio page",
@@ -460,11 +469,17 @@ internal object OggAnalyser {
      * end at, and their lengths are in their first bytes, so the difference
      * is where they began. A stream cut out of a longer one begins above
      * zero. One that begins below zero is invalid, unless that page also ends
-     * the stream, in which case the granule position is cutting samples off
+     * the audio, in which case the granule position is cutting samples off
      * the end and the start is zero. Anything unreadable here is left for the
      * decoder to meet, so the answer is then zero too.
      */
-    private fun opusStartGranule(ogg: OggReader, audio: Stream, from: Long, options: DecodeOptions): Long {
+    private fun opusStartGranule(
+        ogg: OggReader,
+        audio: Stream,
+        from: Long,
+        lastPacketEnd: Long,
+        options: DecodeOptions,
+    ): Long {
         val packets = ogg.packets(audio.serialNumber, from)
         // A packet's length is its first stream's, which in a multistream
         // packet is framed to state its own size.
@@ -487,7 +502,7 @@ internal object OggAnalyser {
             }
             if (packet.granule < 0) continue
             val start = packet.granule - samples
-            if (start >= 0 || packet.isLast || options.tolerant) return start.coerceAtLeast(0L)
+            if (start >= 0 || packet.pageEndOffset >= lastPacketEnd || options.tolerant) return start.coerceAtLeast(0L)
             throw CorruptStreamException(
                 "the first Opus page ends at granule position ${packet.granule}, " +
                     "before the $samples samples its packets hold",

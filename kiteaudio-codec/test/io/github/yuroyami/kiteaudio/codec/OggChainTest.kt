@@ -244,7 +244,9 @@ internal object OggChainFixtures {
     }
 
     fun flac(serial: Int, samples: IntArray, bits: Int = 24, rate: Int = 8000, granule: Long = samples.size.toLong()): ByteArray {
-        val native = AudioKodec.encode(samples, AudioFormat(rate, 1), bits, EncodeTarget.flac(bits))
+        val encoded = AudioKodec.encode(samples, AudioFormat(rate, 1), bits, EncodeTarget.flac(bits))
+        // The length stays unknown only when STREAMINFO does not state it either.
+        val native = if (granule < 0) FlacContinuityFixtures.withTotal(encoded, 0) else encoded
         val audio = AudioKodec.probe(native).dataOffset.toInt()
         val id = byteArrayOf(0x7F) + "FLAC".encodeToByteArray() + byteArrayOf(1, 0, 0, 1) + native.copyOf(42).also { it[4] = 0 }
         val comments = TagStressFixtures.commentBody(listOf("TITLE=Link $serial"))

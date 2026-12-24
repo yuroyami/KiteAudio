@@ -46,7 +46,6 @@ internal class OggFlacDecoder(
     override val bitDepth: Int = streamInfo.bitsPerSample
 
     override val durationFrames: Long? = parsed.durationFrames
-        ?: streamInfo.totalSamples.takeIf { it > 0 }
 
     override val info: AudioInfo = AudioInfo(
         container = AudioContainer.OGG,

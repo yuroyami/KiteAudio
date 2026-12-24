@@ -37,6 +37,7 @@ internal object OggSpeexTiming {
         stream: OggAnalyser.Stream,
         audioStart: Long,
         streamEnd: Long,
+        lastPacketEnd: Long,
         lastGranule: Long,
         options: DecodeOptions,
     ): Timing? {
@@ -47,23 +48,22 @@ internal object OggSpeexTiming {
         val decoder = SpeexPacketDecoder(mode.toInt(), stream.channels, frames)
         val la = decoder.lookahead.toLong()
 
-        val first = ogg.pageAt(audioStart) ?: return null
-        if (first.serialNumber != stream.serialNumber) return null
-        val offset = if (first.granulePosition > 0) first.segments.count { it < 255 }.toLong() * decoder.maxSamples - first.granulePosition else 0L
-        val single = first.isLast
+        val first = firstPage(ogg, stream.serialNumber, audioStart, streamEnd) ?: return null
+        val offset = if (first.granulePosition > 0) first.finishedPackets.toLong() * decoder.maxSamples - first.granulePosition else 0L
+        val single = first.offset + first.byteLength >= lastPacketEnd
 
         // Every packet but the last holds its frames; the last may end early with a terminator.
         var count = 0L
-        var lastPacket: ByteArray? = null
+        var lastPacket: OggReader.Packet? = null
         val packets = ogg.packets(stream.serialNumber, audioStart, streamEnd)
         while (true) {
             val packet = packets.next() ?: break
             count++
-            lastPacket = packet.bytes.copyOf(packet.length)
+            lastPacket = packet
         }
         val lastFrames = lastPacket?.let {
             try {
-                decoder.countSamples(it)
+                decoder.countSamples(it.bytes)
             } catch (_: AudioKodecException) {
                 0
             }
@@ -78,6 +78,17 @@ internal object OggSpeexTiming {
             else -> minOf(lastGranule + la + offset - trim, available)
         }
         return Timing(trim, offset, duration.coerceAtLeast(0L))
+    }
+
+    /** The stream's first page from [from] on. Pages of other streams in the file may lie before it. */
+    private fun firstPage(ogg: OggReader, serial: Int, from: Long, until: Long): OggPage? {
+        var at = from
+        while (at < until) {
+            val page = ogg.pageAt(at) ?: return null
+            if (page.serialNumber == serial) return page
+            at = page.offset + page.byteLength
+        }
+        return null
     }
 
     private fun u32(bytes: ByteArray, at: Int): Long =

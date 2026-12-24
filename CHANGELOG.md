@@ -207,6 +207,10 @@
   an offset inside the packet. The first exception is now the cause.
 - `probe` reports a Speex file as stereo when its header states three or more channels, as the decoder
   and speexdec play it.
+- An Ogg file whose last page holds no packet keeps its duration and bitrate, and Speex its end trim. The
+  position comes from the last page that states one. `probe` falls back to STREAMINFO for Ogg FLAC, as `open` did.
+- Speex keeps its start trim and full length when another stream shares the Ogg file. It played 5 to 20 ms
+  late with a cut end.
 
 ## 0.4.0 - 2026-12-05
 
