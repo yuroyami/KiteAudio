@@ -7,7 +7,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.locks.LockSupport
 import javax.sound.sampled.LineUnavailableException
 import javax.sound.sampled.TargetDataLine
 import kotlin.test.Test
@@ -26,32 +25,49 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 class JvmAudioInputTest {
 
     /**
-     * A line that delivers silence in real time: a read returns when its samples were recorded.
-     * After [fullReads] reads it returns no bytes, as a line does that the system stopped.
+     * A line that records silence in real time and behaves as the direct lines of the JDK do. It keeps 80 ms.
+     * A read that misses bytes sleeps for a quarter of that and looks again. After [fullReads] reads it returns no
+     * bytes, as a line does that the system stopped. With [tellsAvailable] false, it never says what it holds.
      */
-    private class FakeLine(private val fullReads: Int = Int.MAX_VALUE) {
+    private class FakeLine(private val fullReads: Int = Int.MAX_VALUE, private val tellsAvailable: Boolean = true) {
         @Volatile private var running = false
         private val reads = AtomicInteger()
         val largestRead = AtomicInteger()
-        private var recordedTo = 0L
+        private var startedAt = 0L
+        private var readTo = 0L
+
+        private fun held(): Int {
+            val arrived = (System.nanoTime() - startedAt) * 48_000 / 1_000_000_000
+            readTo = maxOf(readTo, arrived - 3840)
+            return (arrived - readTo).toInt()
+        }
+
+        private fun read(samples: Int): Int {
+            largestRead.accumulateAndGet(samples, ::maxOf)
+            if (reads.incrementAndGet() > fullReads) return 0
+            var done = 0
+            while (running) {
+                val take = minOf(held(), samples - done)
+                readTo += take
+                done += take
+                if (done == samples) break
+                val until = System.nanoTime() + 20_000_000
+                while (running && System.nanoTime() < until) Thread.sleep(1)
+            }
+            return done
+        }
 
         val line: TargetDataLine = Proxy.newProxyInstance(
             TargetDataLine::class.java.classLoader, arrayOf(TargetDataLine::class.java),
         ) { proxy, method, arguments ->
             when (method.name) {
-                "start" -> { running = true; recordedTo = System.nanoTime(); null }
+                "start" -> { startedAt = System.nanoTime(); readTo = 0; running = true; null }
+                "available" -> if (running && tellsAvailable) held() * 2 else 0
                 "stop", "close" -> { running = false; null }
                 "flush" -> null
                 "isOpen" -> true
                 "getBufferSize" -> 4 * 960 * 2
-                "read" -> if (reads.incrementAndGet() > fullReads) 0 else {
-                    val bytes = arguments[2] as Int
-                    largestRead.accumulateAndGet(bytes / 2, ::maxOf)
-                    // The line keeps 80 ms. Older sound is gone.
-                    recordedTo = maxOf(recordedTo, System.nanoTime() - 80_000_000L) + bytes / 2 * 1_000_000_000L / 48_000
-                    while (running && System.nanoTime() < recordedTo) LockSupport.parkNanos(recordedTo - System.nanoTime())
-                    if (running) bytes else 0
-                }
+                "read" -> read(arguments[2] as Int / 2) * 2
                 "hashCode" -> System.identityHashCode(proxy)
                 "equals" -> proxy === arguments[0]
                 "toString" -> "FakeLine"
@@ -217,6 +233,18 @@ class JvmAudioInputTest {
         assertTrue(events.stopped.await(2, TimeUnit.SECONDS), "Stopped arrives: ${events.list}")
         input.close()
         assertEquals(1, calls.get())
+    }
+
+    @Test
+    fun aLineThatDoesNotSayWhatItHoldsStillRecordsEverything() {
+        val events = Events()
+        val enough = CountDownLatch(100)
+        val input = JvmAudioInput(480, { FakeLine(tellsAvailable = false).line }, events.observer)
+        val startedAt = System.nanoTime()
+        input.start { _, _ -> enough.countDown() }
+        assertTrue(enough.await(3, TimeUnit.SECONDS), "one second of sound arrives: ${events.list}")
+        assertTrue(System.nanoTime() - startedAt < 2_000_000_000L, "the worker does not wait before every read")
+        input.close()
     }
 
     @Test

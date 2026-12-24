@@ -209,7 +209,7 @@ microphone hears sound.
 | --- | --- |
 | Format | Mono, 48 kHz, Float32 only. There is no stereo capture and no other sample rate. |
 | Frame size | 120, 240, 480 or 960 samples. Another size throws `IllegalArgumentException` before the microphone opens. |
-| Frame timing | The JVM and Android read one frame at a time. A sound card or a device that delivers longer periods than the frame still gives a few frames at once. |
+| Frame timing | The JVM and Android read one frame at a time. The JVM looks about once per millisecond whether the line holds a frame. A sound card or a device that delivers longer periods than the frame still gives a few frames at once. |
 | iOS timing | An `AVAudioEngine` tap can deliver about 100 ms per buffer. Then frames arrive in bursts. A consumer that needs a steady pace keeps a buffer of its own. |
 | Devices | Android can choose a device with `preferDevice`. The JVM and iOS record from the default input. There is no list of input devices. |
 | Recovery | No automatic recovery. After `DeviceLost`, the app calls `start()` again. |
