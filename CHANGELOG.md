@@ -67,6 +67,8 @@
 - Breaking: every `Synth` call that takes a channel throws `IllegalArgumentException` for a number
   outside 0 to 15. `noteOn(16, ...)` played on channel 0. In Swift, `setPercussion`, `reset` and the
   one-channel `allSoundOff` and `allNotesOff` now need `try`.
+- Synth: the pan keeps the power of both channels constant. A centered sound is 3 dB louder than in
+  0.4.0, and a hard-panned one plays as before.
 
 ## 0.4.0 - 2026-12-05
 

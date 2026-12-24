@@ -35,8 +35,12 @@ internal object ToneFont {
         return SoundFont("tone", listOf(Preset("tone", 0, 0, listOf(top))), listOf(Instrument("tone", listOf(zone))), listOf(sample))
     }
 
-    /** A synth over [font] with no reverb. */
-    fun synth(font: SoundFont, maxVoices: Int = 16): Synth = Synth(font, RATE, maxVoices).apply { reverb.wet = 0.0 }
+    /** A synth over [font] with no reverb, so the output is the sum of the voices. */
+    fun synth(font: SoundFont, maxVoices: Int = 16): Synth = Synth(font, RATE, maxVoices).apply {
+        reverb.wet = 0.0
+        reverb.dry = 1.0
+        chorus.level = 0.0
+    }
 
     /** The next [frames] frames, interleaved. */
     fun Synth.take(frames: Int): FloatArray = FloatArray(frames * 2).also { render(it, frames) }

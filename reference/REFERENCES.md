@@ -1280,7 +1280,7 @@ official copy remains online, and this repository pins no copy or checksum.
 | LFOs: a triangle from -1 to 1 | "Both of the format's LFOs are this shape" (`Lfo.kt`) |
 | Linear and four-point Hermite interpolation | No source stated (`Voice.kt`) |
 | Band-limited interpolation: a Kaiser-windowed sinc with 16 zero crossings, 512 entries for each crossing and a beta of 10 | No source stated. `SincKernel.kt` computes the window and the Bessel function I0 from their definitions |
-| Pan law: `(1 - pan) / 2` and `(1 + pan) / 2` | No source stated (`Voice.kt`) |
+| Pan law: the cosine and sine of a quarter turn, so the power of both channels is constant | MIDI Association, [RP-036, Default Pan Formula](https://midi.org/default-pan-formula) (`Voice.kt`) |
 | Control rate of 16 frames | No source stated (`Voice.kt`) |
 
 ### Freeverb numbers

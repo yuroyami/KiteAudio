@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -30,12 +31,14 @@ class LoopBoundaryTest {
     private val guardChange = 30_000
 
     // Half way between two frames, linear weighs the frame after the loop end by 1/2, and cubic
-    // weighs the frame before the loop start by -1/16. The center pan sends half to each side.
-    // Written as exact fractions, because a JS Float literal is not rounded to 32 bits.
-    /** 0.22888184 when printed. */
-    private val linearEffect = guardChange / 2f / 2f / 32768f
-    /** 0.02861023 when printed. */
-    private val cubicEffect = guardChange / 16f / 2f / 32768f
+    // weighs the frame before the loop start by -1/16. The center pan sends the
+    // square root of one half to each side.
+    /** About 0.32369. */
+    private val linearEffect = (guardChange / 2 * sqrt(0.5) / 32768).toFloat()
+    /** About 0.04046. */
+    private val cubicEffect = (guardChange / 16.0 * sqrt(0.5) / 32768).toFloat()
+    /** The gain of the center is not an exact Float, so an effect is off by its rounding. */
+    private val rounding = 1e-6f
 
     private fun font(data: ShortArray, extras: List<Pair<Int, Int>> = emptyList(), sampleMode: Int = 1): SoundFont =
         KiteSynth.readFont(
@@ -115,8 +118,8 @@ class LoopBoundaryTest {
 
     @Test
     fun withGuardFramesAChangeOfOnlyTheGuardsMovesTheSteadySound() {
-        assertEquals(linearEffect, guardEffect(flat(), Interpolation.Linear, LoopBoundary.GuardFrames, outside = ::outsideHeaderLoop))
-        assertEquals(cubicEffect, guardEffect(flat(), Interpolation.Cubic, LoopBoundary.GuardFrames, outside = ::outsideHeaderLoop))
+        assertEquals(linearEffect, guardEffect(flat(), Interpolation.Linear, LoopBoundary.GuardFrames, outside = ::outsideHeaderLoop), rounding)
+        assertEquals(cubicEffect, guardEffect(flat(), Interpolation.Cubic, LoopBoundary.GuardFrames, outside = ::outsideHeaderLoop), rounding)
     }
 
     @Test
@@ -159,8 +162,8 @@ class LoopBoundaryTest {
             )
             assertEquals(0f, guardEffect(periodic(), interpolation, LoopBoundary.Wrapped, offsets, outsideLoop), "$interpolation")
         }
-        assertEquals(linearEffect, guardEffect(periodic(), Interpolation.Linear, LoopBoundary.GuardFrames, offsets, outsideLoop))
-        assertEquals(cubicEffect, guardEffect(periodic(), Interpolation.Cubic, LoopBoundary.GuardFrames, offsets, outsideLoop))
+        assertEquals(linearEffect, guardEffect(periodic(), Interpolation.Linear, LoopBoundary.GuardFrames, offsets, outsideLoop), rounding)
+        assertEquals(cubicEffect, guardEffect(periodic(), Interpolation.Cubic, LoopBoundary.GuardFrames, offsets, outsideLoop), rounding)
     }
 
     @Test
@@ -172,7 +175,7 @@ class LoopBoundaryTest {
         assertEquals(48, plan.loopStartFrame)
         assertEquals(80, plan.loopEndFrame)
         val afterLoop = { frame: Int -> frame >= 80 }
-        assertEquals(linearEffect, guardEffect(periodic(), Interpolation.Linear, LoopBoundary.GuardFrames, offsets, afterLoop))
+        assertEquals(linearEffect, guardEffect(periodic(), Interpolation.Linear, LoopBoundary.GuardFrames, offsets, afterLoop), rounding)
         // Cubic already wraps the taps after the loop end, and the frame before the loop start did not change.
         assertEquals(0f, guardEffect(periodic(), Interpolation.Cubic, LoopBoundary.GuardFrames, offsets, afterLoop))
         for (interpolation in Interpolation.entries) {

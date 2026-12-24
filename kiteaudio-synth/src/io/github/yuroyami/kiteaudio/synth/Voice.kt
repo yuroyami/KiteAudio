@@ -1,12 +1,15 @@
 package io.github.yuroyami.kiteaudio.synth
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Which part of its envelope a voice is in. */
 public enum class EnvelopeStage { Delay, Attack, Hold, Decay, Sustain, Release, Finished }
@@ -161,8 +164,8 @@ public class Voice {
 
     /** Attenuation, velocity and the channel's volume as one gain, and the two sides of the pan. */
     private var baseGain = 0.0
-    private var gainLeft = 0.5
-    private var gainRight = 0.5
+    private var gainLeft = 0.0
+    private var gainRight = 0.0
     /** How much of this voice goes to the room and to the chorus, 0 to 1. */
     private var reverbSend = 0.0
     private var chorusSend = 0.0
@@ -754,8 +757,11 @@ public class Voice {
         val attenuation = (plan.attenuationCb + modSum[Generator.InitialAttenuation.id]).coerceIn(0.0, 1440.0)
         baseGain = Units.gainOf(attenuation)
         val pan = ((plan.pan + modSum[Generator.Pan.id]) / 500.0).coerceIn(-1.0, 1.0)
-        gainLeft = (1.0 - pan) * 0.5
-        gainRight = (1.0 + pan) * 0.5
+        // Equal power: the squares of both gains always sum to 1 (MIDI Association RP-036).
+        val turn = (pan + 1.0) * (PI / 4.0)
+        // The cosine of a quarter turn is not exactly zero, and a hard pan must leave the other side silent.
+        gainLeft = if (pan >= 1.0) 0.0 else cos(turn)
+        gainRight = sin(turn)
         // The pitch depths and the modulated tune come from the pitch plan, the right side's for a pair.
         val pitchPlan = pitchPlan ?: plan
         val pitchSum = pitchSum

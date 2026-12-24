@@ -217,6 +217,9 @@ taps. A loop shorter than the kernel wraps as many times as the kernel needs. A 
 `LoopBoundary` modes. `Voice.render` always reads with cubic interpolation, so only
 `Synth.interpolation` selects `BandLimited`.
 
+The pan keeps the power of both channels constant, as the MIDI Association recommends in RP-036. A
+sound in the center has 0.71 of its hard-panned level in each channel.
+
 Setting the reverb's wet level to zero does not reset its dry
 level: use `dry = 1.0` too when you want the unattenuated dry mix. Voices are mixed into Float32 PCM;
 many loud voices can exceed the nominal `-1f..1f` range. The host owns any limiter, master gain or
