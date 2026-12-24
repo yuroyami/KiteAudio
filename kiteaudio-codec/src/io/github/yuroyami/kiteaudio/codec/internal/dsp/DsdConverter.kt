@@ -49,32 +49,53 @@ internal class DsdConverter {
         val jLo = 4 * first - 2 * HALF3 - HALF2
         val n1 = 4 * (count - 1) + 4 * HALF3 + 2 * HALF2 + 1
         if (y1.size < n1) y1 = DoubleArray(n1)
+        // Kotlin/JS represents a Long as an object, and reads a property of the
+        // companion through a call. The loops below use neither: positions count
+        // from the window's start, and tables and taps are local variables.
+        val y1 = y1
+        val tables = tables
+        val shift = (jLo - 5 - windowStart).toInt()
+        // Where the stream starts, where its last whole byte ends, and where it ends.
+        // What lies past the bytes this call reads makes no difference.
+        val reach = shift.toLong() + n1 + STAGE1_BYTES
+        val low = (-windowStart).coerceAtLeast(shift.toLong()).toInt()
+        val high = ((if (lastBits < 8) totalBytes - 1 else totalBytes) - windowStart).coerceIn(low.toLong(), reach).toInt()
+        val end = (totalBytes - windowStart).coerceIn(low.toLong(), reach).toInt()
         for (n in 0 until n1) {
-            val j = jLo + n
+            val at = shift + n
             var sum = 0.0
-            for (q in 0 until STAGE1_BYTES) {
-                val b = j - 5 + q
-                if (b < 0 || b >= totalBytes) continue
-                val byte = window[(b - windowStart).toInt()].toInt() and 0xFF
-                sum += if (b == totalBytes - 1 && lastBits < 8) partial(q, byte, lastBits) else tables[q][byte]
+            if (at >= low && at + STAGE1_BYTES <= high) {
+                for (q in 0 until STAGE1_BYTES) sum += tables[q][window[at + q].toInt() and 0xFF]
+            } else {
+                // Only a run that reaches over an end of the stream looks at each byte.
+                for (q in 0 until STAGE1_BYTES) {
+                    val b = at + q
+                    if (b < low || b >= end) continue
+                    val byte = window[b].toInt() and 0xFF
+                    sum += if (b >= high) partial(q, byte, lastBits) else tables[q][byte]
+                }
             }
             y1[n] = sum
         }
         val mLo = 2 * first - HALF3
         val n2 = 2 * (count - 1) + 2 * HALF3 + 1
         if (y2.size < n2) y2 = DoubleArray(n2)
+        val y2 = y2
+        val stage2 = STAGE2
+        // y1 index 2m + i - jLo, for m = mLo + n.
+        val offset2 = (2 * mLo - HALF2 - jLo).toInt()
         for (n in 0 until n2) {
-            // y1 index 2m + i - jLo, for m = mLo + n.
-            val base = (2 * (mLo + n) - HALF2 - jLo).toInt()
+            val base = offset2 + 2 * n
             var sum = 0.0
-            for (i in 0 until STAGE2.size) sum += STAGE2[i] * y1[base + i]
+            for (i in 0 until stage2.size) sum += stage2[i] * y1[base + i]
             y2[n] = sum
         }
+        val stage3 = STAGE3
         var o = outAt
         for (k in 0 until count) {
             val base = 2 * k
             var sum = 0.0
-            for (i in 0 until STAGE3.size) sum += STAGE3[i] * y2[base + i]
+            for (i in 0 until stage3.size) sum += stage3[i] * y2[base + i]
             out[o] = sum.toFloat()
             o += step
         }
@@ -160,18 +181,16 @@ internal class DsdConverter {
         )
 
         /** Stage 1 as ten tables: a byte's contribution by its place in the 80-bit window, most significant bit first in time. */
-        private val tables: Array<DoubleArray> by lazy {
-            Array(STAGE1_BYTES) { q ->
-                DoubleArray(256) { byte ->
-                    var sum = 0.0
-                    for (t in 0 until 8) {
-                        val s = 8 * q - 40 + t
-                        if (s < -HALF1) continue
-                        val bit = (byte shr (7 - t)) and 1
-                        sum += if (bit == 1) STAGE1[s + HALF1] else -STAGE1[s + HALF1]
-                    }
-                    sum
+        private val tables: Array<DoubleArray> = Array(STAGE1_BYTES) { q ->
+            DoubleArray(256) { byte ->
+                var sum = 0.0
+                for (t in 0 until 8) {
+                    val s = 8 * q - 40 + t
+                    if (s < -HALF1) continue
+                    val bit = (byte shr (7 - t)) and 1
+                    sum += if (bit == 1) STAGE1[s + HALF1] else -STAGE1[s + HALF1]
                 }
+                sum
             }
         }
     }
