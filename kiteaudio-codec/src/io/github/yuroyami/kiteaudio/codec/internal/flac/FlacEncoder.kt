@@ -13,6 +13,7 @@ import io.github.yuroyami.kiteaudio.codec.internal.tag.FlacPicture
 import io.github.yuroyami.kiteaudio.codec.internal.tag.VorbisComment
 import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
 import kotlin.math.abs
+import kotlin.math.floor
 
 /**
  * Encodes FLAC.
@@ -66,6 +67,12 @@ internal class FlacEncoder(
     /** Working space for the four stereo candidates. */
     private val mid = IntArray(if (channels == 2) blockSize else 0)
     private val side = IntArray(if (channels == 2) blockSize else 0)
+
+    /** Room for residuals: one for the best candidate of each channel and one for the candidate on trial. */
+    private val spareBuffers = ArrayList<IntArray>()
+    private val rice = FlacRicePlanner(maxPartitionOrder)
+    private val wideSums = DoubleArray(if (maxLpcOrder > 0) blockSize else 0)
+    private val windowed = DoubleArray(if (maxLpcOrder > 0) blockSize else 0)
 
     private val frameWriter = BitWriterMsb(blockSize * channels + 1024)
     private val hash = Md5()
@@ -326,6 +333,7 @@ internal class FlacEncoder(
         // the three ways a stereo pair can be stored as a difference.
         val channelCode: Int
         val plan: Array<SubframePlan>
+        val planned: Array<SubframePlan>
         if (channels == 2) {
             for (i in 0 until frames) {
                 val left = blocks[0][i]
@@ -337,6 +345,7 @@ internal class FlacEncoder(
             val rightPlan = planFor(blocks[1], frames, bitsPerSample)
             val midPlan = planFor(mid, frames, bitsPerSample)
             val sidePlan = planFor(side, frames, bitsPerSample + 1)
+            planned = arrayOf(leftPlan, rightPlan, midPlan, sidePlan)
 
             val independent = leftPlan.bits + rightPlan.bits
             val leftSide = leftPlan.bits + sidePlan.bits
@@ -364,6 +373,7 @@ internal class FlacEncoder(
         } else {
             channelCode = channels - 1
             plan = Array(channels) { planFor(blocks[it], frames, bitsPerSample) }
+            planned = plan
         }
 
         writeFrameHeader(frameNumber, frames, channelCode)
@@ -375,6 +385,7 @@ internal class FlacEncoder(
         for (subframe in plan) {
             writeSubframe(subframe, frames)
         }
+        for (subframe in planned) subframe.folded?.let { spareBuffers += it }
         frameWriter.alignToByte()
 
         val bodyBytes = frameWriter.byteLength
@@ -498,14 +509,15 @@ internal class FlacEncoder(
         val bitsPerSample: Int,
         /** 0 constant, 1 verbatim, 2 fixed, 3 linear. */
         val kind: Int,
-        val order: Int,
-        val residual: IntArray,
-        val coefficients: IntArray,
-        val shift: Int,
-        val precision: Int,
-        val partitionOrder: Int,
-        val riceParameters: IntArray,
         val bits: Int,
+        val order: Int = 0,
+        /** The residual with its signs folded, in a buffer that goes back to [spareBuffers] once the frame is written. */
+        val folded: IntArray? = null,
+        val coefficients: IntArray = NO_VALUES,
+        val shift: Int = 0,
+        val precision: Int = 0,
+        val partitionOrder: Int = 0,
+        val riceParameters: IntArray = NO_VALUES,
     )
 
     /**
@@ -525,186 +537,162 @@ internal class FlacEncoder(
                 break
             }
         }
-        if (constant) {
-            return SubframePlan(
-                samples, bits, kind = 0, order = 0, residual = IntArray(0),
-                coefficients = IntArray(0), shift = 0, precision = 0,
-                partitionOrder = 0, riceParameters = IntArray(0),
-                bits = SUBFRAME_HEADER_BITS + bits,
-            )
-        }
+        if (constant) return SubframePlan(samples, bits, kind = 0, bits = SUBFRAME_HEADER_BITS + bits)
 
+        // Storing every sample whole is the fallback, and for noise it wins.
+        val verbatim = SUBFRAME_HEADER_BITS + frames * bits
         var best: SubframePlan? = null
+        var trial = takeBuffer()
 
         // The fixed predictors are cheap to try and often win on quiet or
         // simple material, where a linear predictor's coefficients would cost
         // more than they save.
         for (order in 0..4) {
             if (frames <= order) continue
-            val residual = IntArray(frames)
-            for (i in 0 until order) residual[i] = samples[i]
-            for (i in order until frames) {
-                residual[i] = samples[i] - fixedPrediction(samples, i, order)
-            }
-            val rice = planRice(residual, frames, order)
-            val cost = SUBFRAME_HEADER_BITS + order * bits + rice.bits
-            if (best == null || cost < best.bits) {
+            val union = foldFixedResidual(samples, frames, order, trial)
+            val overhead = SUBFRAME_HEADER_BITS + order * bits
+            val limit = best?.bits ?: (verbatim + 1)
+            if (rice.plan(trial, frames, order, union, limit - overhead)) {
+                val beaten = best?.folded
                 best = SubframePlan(
-                    samples, bits, kind = 2, order = order, residual = residual,
-                    coefficients = IntArray(0), shift = 0, precision = 0,
-                    partitionOrder = rice.partitionOrder, riceParameters = rice.parameters,
-                    bits = cost,
+                    samples, bits, kind = 2, bits = overhead + rice.bits, order = order, folded = trial,
+                    partitionOrder = rice.partitionOrder,
+                    riceParameters = rice.parameters.copyOf(1 shl rice.partitionOrder),
                 )
+                trial = beaten ?: takeBuffer()
             }
         }
 
         if (maxLpcOrder > 0 && frames > maxLpcOrder * 2) {
             val autocorrelation = autocorrelate(samples, frames, maxLpcOrder)
             val lpc = levinsonDurbin(autocorrelation, maxLpcOrder)
+            val peak = peakOf(samples, frames)
             for (order in 1..maxLpcOrder) {
                 val quantised = quantiseCoefficients(lpc[order - 1], order) ?: continue
-                val residual = IntArray(frames)
-                for (i in 0 until order) residual[i] = samples[i]
-                var usable = true
-                for (i in order until frames) {
-                    var sum = 0L
-                    for (j in 0 until order) {
-                        sum += quantised.coefficients[j].toLong() * samples[i - 1 - j]
-                    }
-                    val predicted = (sum shr quantised.shift)
-                    val difference = samples[i].toLong() - predicted
-                    if (difference > Int.MAX_VALUE || difference < Int.MIN_VALUE) {
-                        usable = false
-                        break
-                    }
-                    residual[i] = difference.toInt()
-                }
-                if (!usable) continue
-                val rice = planRice(residual, frames, order)
-                val cost = SUBFRAME_HEADER_BITS + order * bits + 4 + 5 +
-                    order * quantised.precision + rice.bits
-                if (best == null || cost < best.bits) {
+                val union = foldLinearResidual(samples, frames, peak, quantised, trial)
+                if (union < 0) continue
+                val overhead = SUBFRAME_HEADER_BITS + order * bits + 4 + 5 + order * quantised.precision
+                val limit = best?.bits ?: (verbatim + 1)
+                if (rice.plan(trial, frames, order, union, limit - overhead)) {
+                    val beaten = best?.folded
                     best = SubframePlan(
-                        samples, bits, kind = 3, order = order, residual = residual,
-                        coefficients = quantised.coefficients, shift = quantised.shift,
-                        precision = quantised.precision,
-                        partitionOrder = rice.partitionOrder, riceParameters = rice.parameters,
-                        bits = cost,
+                        samples, bits, kind = 3, bits = overhead + rice.bits, order = order, folded = trial,
+                        coefficients = quantised.coefficients, shift = quantised.shift, precision = quantised.precision,
+                        partitionOrder = rice.partitionOrder,
+                        riceParameters = rice.parameters.copyOf(1 shl rice.partitionOrder),
                     )
+                    trial = beaten ?: takeBuffer()
                 }
             }
         }
+        spareBuffers += trial
+        return best ?: SubframePlan(samples, bits, kind = 1, bits = verbatim)
+    }
 
-        // Storing every sample whole is the fallback, and for noise it wins.
-        val verbatim = SUBFRAME_HEADER_BITS + frames * bits
-        if (best == null || verbatim < best.bits) {
-            return SubframePlan(
-                samples, bits, kind = 1, order = 0, residual = IntArray(0),
-                coefficients = IntArray(0), shift = 0, precision = 0,
-                partitionOrder = 0, riceParameters = IntArray(0), bits = verbatim,
-            )
+    private fun takeBuffer(): IntArray = spareBuffers.removeLastOrNull() ?: IntArray(blockSize)
+
+    private fun peakOf(samples: IntArray, frames: Int): Int {
+        var peak = 0
+        for (i in 0 until frames) peak = maxOf(peak, abs(samples[i]))
+        return peak
+    }
+
+    /** Puts what a fixed predictor leaves into [folded], with the signs folded, and returns every value ored together. */
+    private fun foldFixedResidual(samples: IntArray, frames: Int, order: Int, folded: IntArray): Int {
+        when (order) {
+            0 -> for (i in 0 until frames) folded[i] = fold(samples[i])
+            1 -> for (i in 1 until frames) folded[i] = fold(samples[i] - samples[i - 1])
+            2 -> for (i in 2 until frames) folded[i] = fold(samples[i] - 2 * samples[i - 1] + samples[i - 2])
+            3 -> for (i in 3 until frames) {
+                folded[i] = fold(samples[i] - 3 * samples[i - 1] + 3 * samples[i - 2] - samples[i - 3])
+            }
+            else -> for (i in 4 until frames) {
+                folded[i] = fold(samples[i] - 4 * samples[i - 1] + 6 * samples[i - 2] - 4 * samples[i - 3] + samples[i - 4])
+            }
         }
-        return best
+        return unionOf(folded, order, frames)
     }
-
-    private fun fixedPrediction(samples: IntArray, at: Int, order: Int): Int = when (order) {
-        0 -> 0
-        1 -> samples[at - 1]
-        2 -> 2 * samples[at - 1] - samples[at - 2]
-        3 -> 3 * samples[at - 1] - 3 * samples[at - 2] + samples[at - 3]
-        else -> 4 * samples[at - 1] - 6 * samples[at - 2] + 4 * samples[at - 3] - samples[at - 4]
-    }
-
-    private class RicePlan(val partitionOrder: Int, val parameters: IntArray, val bits: Int)
 
     /**
-     * Chooses how to partition the residual and what parameter each partition
-     * gets.
+     * The same for a linear predictor. Returns a negative number when a value
+     * does not fit in 31 bits, which no predictor worth its bits comes near.
      *
-     * More partitions mean each one can be tuned to its own stretch of audio,
-     * and each one costs its own parameter. The best split is found by trying
-     * every order up to the configured maximum.
+     * The sums are built up one group of coefficients after the other for the
+     * whole block, since that is a loop a compiler can turn into vector
+     * instructions.
      */
-    private fun planRice(residual: IntArray, frames: Int, predictorOrder: Int): RicePlan {
-        var bestOrder = 0
-        var bestParameters = IntArray(1)
-        var bestBits = Int.MAX_VALUE
-
-        for (order in 0..maxPartitionOrder) {
-            val partitions = 1 shl order
-            if (frames % partitions != 0) continue
-            val partitionSize = frames / partitions
-            if (partitionSize <= predictorOrder) continue
-
-            val parameters = IntArray(partitions)
-            // Two bits for the method and four for the order.
-            var bits = 2 + 4
-            var position = predictorOrder
-            for (partition in 0 until partitions) {
-                val count = if (partition == 0) partitionSize - predictorOrder else partitionSize
-                val chosen = bestParameterFor(residual, position, count)
-                parameters[partition] = chosen.parameter
-                bits += 4 + chosen.bits
-                position += count
-            }
-            if (bits < bestBits) {
-                bestBits = bits
-                bestOrder = order
-                bestParameters = parameters
-            }
+    private fun foldLinearResidual(
+        samples: IntArray,
+        frames: Int,
+        peak: Int,
+        predictor: QuantisedCoefficients,
+        folded: IntArray,
+    ): Int {
+        val order = predictor.coefficients.size
+        val largestSum = predictor.coefficients.sumOf { abs(it) }.toDouble() * peak
+        if (largestSum < Int.MAX_VALUE && largestSum / (1 shl predictor.shift) + peak < 1 shl 30) {
+            predict(samples, frames, predictor.coefficients, folded)
+            for (i in order until frames) folded[i] = fold(samples[i] - (folded[i] shr predictor.shift))
+        } else {
+            predictWide(samples, frames, predictor.coefficients, wideSums)
+            val scale = 1.0 / (1 shl predictor.shift)
+            // A value out of range stops at the end of an Int, whose folded form is negative.
+            for (i in order until frames) folded[i] = fold((samples[i] - floor(wideSums[i] * scale)).toInt())
         }
-
-        if (bestBits == Int.MAX_VALUE) {
-            // Nothing divided evenly, which only happens for a very short
-            // block. One partition always works.
-            val chosen = bestParameterFor(residual, predictorOrder, frames - predictorOrder)
-            return RicePlan(0, intArrayOf(chosen.parameter), 2 + 4 + 4 + chosen.bits)
-        }
-        return RicePlan(bestOrder, bestParameters, bestBits)
+        return unionOf(folded, order, frames)
     }
 
-    private class RiceChoice(val parameter: Int, val bits: Int)
-
-    /**
-     * Finds the Rice parameter that costs the fewest bits for one partition.
-     *
-     * The cost of a parameter is one unary bit per step of the quotient plus
-     * the parameter's own width for every sample, so a parameter that is too
-     * small explodes the quotients and one that is too large wastes the
-     * remainder bits. Both sides are steep, so every candidate is measured.
-     */
-    private fun bestParameterFor(residual: IntArray, from: Int, count: Int): RiceChoice {
-        if (count <= 0) return RiceChoice(0, 0)
-        var sum = 0L
-        for (i in from until from + count) {
-            sum += zigzag(residual[i]).toLong()
-        }
-        // Start from the parameter the mean suggests and check its neighbours,
-        // which is enough: the cost curve has one minimum.
-        val mean = sum / count
-        var start = 0
-        while ((1L shl (start + 1)) <= mean && start < MAX_RICE_PARAMETER) start++
-
-        var bestParameter = start
-        var bestBits = Int.MAX_VALUE
-        val low = if (start - 2 < 0) 0 else start - 2
-        val high = if (start + 2 > MAX_RICE_PARAMETER) MAX_RICE_PARAMETER else start + 2
-        for (parameter in low..high) {
-            var bits = 0L
-            for (i in from until from + count) {
-                bits += (zigzag(residual[i]) ushr parameter) + 1 + parameter
+    private fun predict(samples: IntArray, frames: Int, coefficients: IntArray, sums: IntArray) {
+        val order = coefficients.size
+        for (i in order until frames) sums[i] = 0
+        var j = 0
+        while (j + 4 <= order) {
+            val a = coefficients[j]
+            val b = coefficients[j + 1]
+            val c = coefficients[j + 2]
+            val d = coefficients[j + 3]
+            for (i in order until frames) {
+                sums[i] += a * samples[i - j - 1] + b * samples[i - j - 2] + c * samples[i - j - 3] + d * samples[i - j - 4]
             }
-            if (bits < bestBits) {
-                bestBits = if (bits > Int.MAX_VALUE) Int.MAX_VALUE else bits.toInt()
-                bestParameter = parameter
-            }
+            j += 4
         }
-        return RiceChoice(bestParameter, bestBits)
+        while (j < order) {
+            val a = coefficients[j]
+            for (i in order until frames) sums[i] += a * samples[i - j - 1]
+            j++
+        }
     }
 
-    /** Folds a signed value so that small negatives stay small. */
-    private fun zigzag(value: Int): Int =
-        if (value < 0) (-value shl 1) - 1 else value shl 1
+    /** The same where a sum outgrows an `Int`. It stays far below 2^53, so a `Double` holds it exactly. */
+    private fun predictWide(samples: IntArray, frames: Int, coefficients: IntArray, sums: DoubleArray) {
+        val order = coefficients.size
+        for (i in order until frames) sums[i] = 0.0
+        var j = 0
+        while (j + 4 <= order) {
+            val a = coefficients[j].toDouble()
+            val b = coefficients[j + 1].toDouble()
+            val c = coefficients[j + 2].toDouble()
+            val d = coefficients[j + 3].toDouble()
+            for (i in order until frames) {
+                sums[i] += a * samples[i - j - 1] + b * samples[i - j - 2] + c * samples[i - j - 3] + d * samples[i - j - 4]
+            }
+            j += 4
+        }
+        while (j < order) {
+            val a = coefficients[j].toDouble()
+            for (i in order until frames) sums[i] += a * samples[i - j - 1]
+            j++
+        }
+    }
+
+    private fun unionOf(folded: IntArray, from: Int, to: Int): Int {
+        var union = 0
+        for (i in from until to) union = union or folded[i]
+        return union
+    }
+
+    /** Moves the sign into the lowest bit, so that small negatives stay small. */
+    private fun fold(value: Int): Int = (value shl 1) xor (value shr 31)
 
     private fun writeSubframe(plan: SubframePlan, frames: Int) {
         frameWriter.writeBits(0, 1)
@@ -750,20 +738,15 @@ internal class FlacEncoder(
         // chooses from.
         frameWriter.writeBits(0, 2)
         frameWriter.writeBits(plan.partitionOrder, 4)
+        val folded = checkNotNull(plan.folded)
         val partitions = 1 shl plan.partitionOrder
         val partitionSize = frames shr plan.partitionOrder
         var position = plan.order
         for (partition in 0 until partitions) {
-            val count = if (partition == 0) partitionSize - plan.order else partitionSize
+            val end = (partition + 1) * partitionSize
             val parameter = plan.riceParameters[partition]
             frameWriter.writeBits(parameter, 4)
-            for (i in 0 until count) {
-                val folded = zigzag(plan.residual[position++])
-                frameWriter.writeUnary(folded ushr parameter)
-                if (parameter > 0) {
-                    frameWriter.writeBits(folded and ((1 shl parameter) - 1), parameter)
-                }
-            }
+            while (position < end) frameWriter.writeRice(folded[position++], parameter)
         }
     }
 
@@ -776,19 +759,43 @@ internal class FlacEncoder(
      * to the usual Tukey for the orders this encoder tries.
      */
     private fun autocorrelate(samples: IntArray, frames: Int, order: Int): DoubleArray {
-        val windowed = DoubleArray(frames)
         val half = (frames - 1) / 2.0
         for (i in 0 until frames) {
             val t = (i - half) / half
             windowed[i] = samples[i] * (1.0 - t * t)
         }
         val result = DoubleArray(order + 1)
-        for (lag in 0..order) {
+        var lag = 0
+        // Four lags at a time, each summed in the order it would be alone.
+        while (lag + 3 <= order) {
+            var first = 0.0
+            var second = 0.0
+            var third = 0.0
+            var fourth = 0.0
+            for (i in lag until minOf(lag + 3, frames)) {
+                first += windowed[i] * windowed[i - lag]
+                if (i > lag) second += windowed[i] * windowed[i - lag - 1]
+                if (i > lag + 1) third += windowed[i] * windowed[i - lag - 2]
+            }
+            for (i in lag + 3 until frames) {
+                val value = windowed[i]
+                first += value * windowed[i - lag]
+                second += value * windowed[i - lag - 1]
+                third += value * windowed[i - lag - 2]
+                fourth += value * windowed[i - lag - 3]
+            }
+            result[lag] = first
+            result[lag + 1] = second
+            result[lag + 2] = third
+            result[lag + 3] = fourth
+            lag += 4
+        }
+        while (lag <= order) {
             var sum = 0.0
             for (i in lag until frames) {
                 sum += windowed[i] * windowed[i - lag]
             }
-            result[lag] = sum
+            result[lag++] = sum
         }
         return result
     }
@@ -899,11 +906,12 @@ internal class FlacEncoder(
     private companion object {
         val MAGIC = byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte())
 
+        val NO_VALUES = IntArray(0)
+
         /** Bits every subframe header occupies: a pad bit, a type, a flag. */
         const val SUBFRAME_HEADER_BITS = 8
 
         const val MAX_LPC_ORDER = 32
-        const val MAX_RICE_PARAMETER = 14
         const val COEFFICIENT_PRECISION = 15
         const val MAX_COEFFICIENT_SHIFT = 15
         const val PADDING_BYTES = 4096

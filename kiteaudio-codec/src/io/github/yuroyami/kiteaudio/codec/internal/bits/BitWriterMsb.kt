@@ -88,6 +88,18 @@ internal class BitWriterMsb(initialCapacity: Int = 4096) {
         writeBit(1)
     }
 
+    /** Writes [value], unsigned, as a Rice code with [parameter] low bits, 0 to 30. */
+    fun writeRice(value: Int, parameter: Int) {
+        val quotient = value ushr parameter
+        val low = (1 shl parameter) or (value and ((1 shl parameter) - 1))
+        if (quotient + 1 + parameter <= 32) {
+            writeBits(low, quotient + 1 + parameter)
+        } else {
+            writeUnary(quotient)
+            writeBits(low, parameter)
+        }
+    }
+
     fun writeBytes(bytes: ByteArray, from: Int = 0, to: Int = bytes.size) {
         require(from >= 0 && to >= from && to <= bytes.size) {
             "range $from until $to is out of bounds for a ${bytes.size}-byte array"
