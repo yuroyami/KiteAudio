@@ -112,7 +112,7 @@ class BrowserOutputDeviceTest {
     }
 
     @Test
-    fun theListHoldsTheOutputsWithTheFirstAsTheDefault() {
+    fun theListHoldsTheOutputsWithTheEntryNamedDefaultAsTheDefault() {
         val devices = runSuspending { BrowserOutputDevices(FakeWebAudio(outputs = outputs + ("abc" to "Speakers"))).list() }
         assertEquals(listOf("default", "abc", "xyz"), devices.map { it.id })
         assertEquals(listOf(true, false, false), devices.map { it.isDefault })
@@ -121,6 +121,29 @@ class BrowserOutputDeviceTest {
         assertEquals(emptyList(), runSuspending { BrowserOutputDevices(FakeWebAudio()).list() })
         val refusing = FakeWebAudio().apply { listFailure = "NotAllowedError" }
         assertFailsWith<IllegalStateException> { runSuspending { BrowserOutputDevices(refusing).list() } }
+    }
+
+    @Test
+    fun onlyTheIdOfAnEntryMakesItTheDefault() {
+        fun defaults(vararg ids: String) =
+            runSuspending { BrowserOutputDevices(FakeWebAudio(outputs = ids.map { it to it })).list() }.map { it.isDefault }
+        assertEquals(listOf(true, false, false), defaults("default", "a", "b"))
+        assertEquals(listOf(true), defaults(""))
+        assertEquals(listOf(false), defaults("a"))
+        assertEquals(listOf(false, false), defaults("a", "b"))
+    }
+
+    @Test
+    fun theOnlyListedDeviceNeverPlaysOnTheSystemOutput() {
+        val web = FakeWebAudio(outputs = listOf("abc123" to "USB headset"))
+        val devices = BrowserOutputDevices(web)
+        open(web, device = runSuspending { devices.list() }.single(), devices = devices).close()
+        assertEquals(listOf<Pair<Int, String?>>(48_000 to "abc123"), web.contexts)
+
+        val fixed = FakeWebAudio(sinks = false, outputs = listOf("abc123" to "USB headset"))
+        val listed = BrowserOutputDevices(fixed)
+        assertFailsWith<UnsupportedOperationException> { open(fixed, device = runSuspending { listed.list() }.single(), devices = listed) }
+        assertTrue(fixed.contexts.isEmpty())
     }
 
     @Test

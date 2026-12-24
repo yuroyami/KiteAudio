@@ -365,7 +365,7 @@ public data class AudioOutputDevice(
     val id: String,
     /** A name to show to people. */
     val name: String,
-    /** True for the device that an open with no device plays on. */
+    /** True for the device that an open with no device plays on. In a browser, a list can hold no such device. */
     val isDefault: Boolean,
     /** Empty when the platform does not say. */
     val sampleRates: List<Int>,

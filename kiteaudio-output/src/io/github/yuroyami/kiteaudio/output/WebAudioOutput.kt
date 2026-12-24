@@ -120,12 +120,13 @@ internal class BrowserOutputDevices<H : Any>(private val api: WebAudioApi<H>) {
 }
 
 /**
- * Devices for the `deviceId` and `label` pairs of `enumerateDevices()`. The Media Capture
- * specification puts the default output first among the outputs. Browsers give no rates.
+ * Devices for the `deviceId` and `label` pairs of `enumerateDevices()`. The default output is an entry of
+ * its own with the id "default", or with an empty id before the page has a permission. A browser can also
+ * list only the outputs that the user picked, and then no entry is the default. Browsers give no rates.
  */
 internal fun browserOutputDevices(outputs: List<Pair<String, String>>): List<AudioOutputDevice> =
-    outputs.distinctBy { it.first }.mapIndexed { index, (id, label) ->
-        AudioOutputDevice(id, label, isDefault = index == 0, sampleRates = emptyList(), channelCounts = emptyList())
+    outputs.distinctBy { it.first }.map { (id, label) ->
+        AudioOutputDevice(id, label, isDefault = id == "default" || id.isEmpty(), sampleRates = emptyList(), channelCounts = emptyList())
     }
 
 /**

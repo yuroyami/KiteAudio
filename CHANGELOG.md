@@ -37,6 +37,8 @@
 - JVM MIDI: a SysEx that `javax.sound.midi` delivers in several parts arrives as one complete
   message instead of a cut one.
 - `kiteaudio-output` in a browser: `close()` from the `Started` event no longer leaves a page timer running.
+- `kiteaudio-output` in a browser: only the entry with the id `default`, or an empty id, has `isDefault`. A
+  listed device that is not the default no longer plays on the system speakers. A list can hold no default.
 
 ## 0.4.0 - 2026-12-05
 

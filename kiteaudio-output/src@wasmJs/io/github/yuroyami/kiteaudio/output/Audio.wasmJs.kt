@@ -198,7 +198,8 @@ public actual fun openAudioOutput(
 ): AudioOutput = openBrowserOutput(WasmWebAudio, format, bufferFrames, BrowserTechnique.Auto, device, formatPolicy, wasmOutputDevices, onEvent)
 
 /**
- * The outputs of `navigator.mediaDevices.enumerateDevices()`. The first one is the default. The
+ * The outputs of `navigator.mediaDevices.enumerateDevices()`. The default is the one
+ * with the id `"default"` or an empty id, and there can be none. The
  * names are empty until the page has a media permission, for example from `getUserMedia`, and a
  * browser may list fewer outputs or none before then. Node.js and a page that is not a secure
  * context have no `navigator.mediaDevices`, so the list is empty there.
