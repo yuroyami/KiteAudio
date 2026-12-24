@@ -37,6 +37,15 @@ internal interface FileReadHandle {
 
 internal expect fun openFileReadHandle(path: Path): FileReadHandle
 
+/** A second handle to a file that is being written, for going back in it. */
+internal interface FilePatchHandle : AutoCloseable {
+    /** Overwrites bytes at [position] and returns how many it wrote. */
+    fun writeAt(position: Long, bytes: ByteArray, offset: Int, count: Int): Int
+}
+
+/** Opens the existing file at [path] for writing and keeps what it holds. */
+internal expect fun openFilePatchHandle(path: Path): FilePatchHandle
+
 private class SeekableFileAudioSource(private val handle: FileReadHandle) : AudioSource {
     override val size: Long = handle.size
     private var closed = false

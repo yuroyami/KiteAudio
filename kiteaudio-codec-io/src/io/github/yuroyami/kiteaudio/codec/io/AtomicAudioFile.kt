@@ -12,8 +12,9 @@ import kotlin.random.Random
  *
  * The destination's parent directory must exist. A staging directory is
  * reserved beside it, so the replacement stays on the same filesystem and
- * cannot overwrite an existing temporary file. The sink moves forwards only;
- * encoding therefore needs a known frame count. [block] may also write tags.
+ * cannot overwrite an existing temporary file. The sink can be patched, so
+ * every [io.github.yuroyami.kiteaudio.codec.EncodeTarget] works, with or
+ * without a known frame count. [block] may also write tags.
  *
  * Replacement uses kotlinx-io's `FileSystem.atomicMove`, without a copy and
  * delete fallback. Atomicity follows the platform filesystem's guarantees;
@@ -34,7 +35,7 @@ public fun Path.writeAudioAtomically(block: (AudioSink) -> Unit) {
     val temporary = Path(staging, "audio")
     var failure: Throwable? = null
     try {
-        SystemFileSystem.sink(temporary).asAudioSink().use(block)
+        temporary.openAudioSink().use(block)
         SystemFileSystem.atomicMove(temporary, this)
     } catch (error: Throwable) {
         failure = error

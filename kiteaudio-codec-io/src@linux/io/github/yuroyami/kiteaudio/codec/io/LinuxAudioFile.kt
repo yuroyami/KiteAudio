@@ -12,6 +12,7 @@ import platform.posix.EINTR
 import platform.posix.O_CLOEXEC
 import platform.posix.O_NONBLOCK
 import platform.posix.O_RDONLY
+import platform.posix.O_WRONLY
 import platform.posix.S_IFMT
 import platform.posix.S_IFREG
 import platform.posix.close
@@ -19,6 +20,7 @@ import platform.posix.errno
 import platform.posix.fstat
 import platform.posix.open
 import platform.posix.pread
+import platform.posix.pwrite
 import platform.posix.stat
 
 internal actual fun openNativeReadOnly(path: String): Int = open(path, O_RDONLY or O_NONBLOCK or O_CLOEXEC)
@@ -33,4 +35,12 @@ internal actual fun readNativeFile(descriptor: Int, position: Long, into: ByteAr
         var got: Long
         do { got = pread(descriptor, pinned.addressOf(offset), count.convert(), position) } while (got < 0 && errno == EINTR)
         got.toInt()
+    }
+
+internal actual fun openNativeWriteOnly(path: String): Int = open(path, O_WRONLY or O_NONBLOCK or O_CLOEXEC)
+internal actual fun writeNativeFile(descriptor: Int, position: Long, bytes: ByteArray, offset: Int, count: Int): Int =
+    bytes.usePinned { pinned ->
+        var wrote: Long
+        do { wrote = pwrite(descriptor, pinned.addressOf(offset), count.convert(), position) } while (wrote < 0 && errno == EINTR)
+        wrote.toInt()
     }

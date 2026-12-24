@@ -9,17 +9,8 @@ import kotlin.wasm.unsafe.withScopedMemoryAllocator
 
 /** WASI snapshot preview1's documented imports and memory layouts. */
 internal actual fun openFileReadHandle(path: Path): FileReadHandle {
-    val (directory, relative) = findPreopenedDirectory(path.toString())
-    val descriptor = withScopedMemoryAllocator { allocator ->
-        val encoded = relative.encodeToByteArray()
-        val name = allocator.allocate(encoded.size)
-        for (index in encoded.indices) (name + index).storeByte(encoded[index])
-        val opened = allocator.allocate(4)
-        // FD_READ, FD_SEEK, FD_TELL and FD_FILESTAT_GET, with no write rights.
-        val rights = (1L shl 1) or (1L shl 2) or (1L shl 5) or (1L shl 21)
-        checkWasi(pathOpen(directory, 1, name.address.toInt(), encoded.size, 0, rights, 0, 4, opened.address.toInt()), "opening $path")
-        opened.loadInt()
-    }
+    // FD_READ, FD_SEEK, FD_TELL and FD_FILESTAT_GET, with no write rights.
+    val descriptor = openPreopened(path, (1L shl 1) or (1L shl 2) or (1L shl 5) or (1L shl 21))
     return try {
         val length = withScopedMemoryAllocator { allocator ->
             val stat = allocator.allocate(64)
@@ -50,6 +41,40 @@ internal actual fun openFileReadHandle(path: Path): FileReadHandle {
     }
 }
 
+internal actual fun openFilePatchHandle(path: Path): FilePatchHandle {
+    // FD_SEEK and FD_WRITE, which is what fd_pwrite asks for.
+    val descriptor = openPreopened(path, (1L shl 2) or (1L shl 6))
+    return object : FilePatchHandle {
+        override fun writeAt(position: Long, bytes: ByteArray, offset: Int, count: Int): Int =
+            withScopedMemoryAllocator { allocator ->
+                val data = allocator.allocate(count)
+                for (index in 0 until count) (data + index).storeByte(bytes[offset + index])
+                val vector = allocator.allocate(8)
+                vector.storeInt(data.address.toInt())
+                (vector + 4).storeInt(count)
+                val result = allocator.allocate(4)
+                checkWasi(fdPwrite(descriptor, vector.address.toInt(), 1, position, result.address.toInt()), "patching $path")
+                val wrote = result.loadInt()
+                if (wrote !in 0..count) throw IOException("WASI returned an invalid $wrote-byte write")
+                wrote
+            }
+        override fun close() { checkWasi(fdClose(descriptor), "closing $path") }
+    }
+}
+
+/** Opens the existing file at [path] with [rights], through the preopened directory that holds it. */
+private fun openPreopened(path: Path, rights: Long): Int {
+    val (directory, relative) = findPreopenedDirectory(path.toString())
+    return withScopedMemoryAllocator { allocator ->
+        val encoded = relative.encodeToByteArray()
+        val name = allocator.allocate(encoded.size)
+        for (index in encoded.indices) (name + index).storeByte(encoded[index])
+        val opened = allocator.allocate(4)
+        checkWasi(pathOpen(directory, 1, name.address.toInt(), encoded.size, 0, rights, 0, 4, opened.address.toInt()), "opening $path")
+        opened.loadInt()
+    }
+}
+
 private fun findPreopenedDirectory(path: String): Pair<Int, String> {
     var best: Pair<Int, String>? = null
     var bestRank = -1
@@ -59,7 +84,8 @@ private fun findPreopenedDirectory(path: String): Pair<Int, String> {
         val name = withScopedMemoryAllocator { allocator ->
             val stat = allocator.allocate(8)
             val error = fdPrestatGet(descriptor, stat.address.toInt())
-            if (error == 8) return@withScopedMemoryAllocator null // BADF ends the preopen list.
+            // BADF ends the preopen list, and so does INVAL, which Node gives for a file that is already open.
+            if (error == 8 || error == 28) return@withScopedMemoryAllocator null
             checkWasi(error, "finding preopened directories")
             if (stat.loadByte().toInt() != 0) throw IOException("WASI advertised an unsupported preopen type")
             val length = (stat + 4).loadInt()
@@ -102,6 +128,8 @@ private external fun pathOpen(fd: Int, dirFlags: Int, path: Int, length: Int, fl
 private external fun fdFilestatGet(fd: Int, result: Int): Int
 @WasmImport("wasi_snapshot_preview1", "fd_pread")
 private external fun fdPread(fd: Int, vectors: Int, count: Int, offset: Long, result: Int): Int
+@WasmImport("wasi_snapshot_preview1", "fd_pwrite")
+private external fun fdPwrite(fd: Int, vectors: Int, count: Int, offset: Long, result: Int): Int
 @WasmImport("wasi_snapshot_preview1", "fd_close")
 private external fun fdClose(fd: Int): Int
 @WasmImport("wasi_snapshot_preview1", "fd_prestat_get")

@@ -32,3 +32,19 @@ internal actual fun openFileReadHandle(path: Path): FileReadHandle {
         throw IOException("could not inspect the audio file: $path", failure)
     }
 }
+
+internal actual fun openFilePatchHandle(path: Path): FilePatchHandle {
+    val fs = nodeFileSystem() ?: throw UnsupportedFeatureException(
+        "patching files in this JavaScript host", "use Node.js 20.16 or later, or encode to a byte array")
+    val descriptor = try {
+        fs.openSync(path.toString(), fs.constants.O_WRONLY) as Int
+    } catch (failure: Throwable) {
+        throw IOException("could not open the audio file for patching: $path", failure)
+    }
+    return object : FilePatchHandle {
+        // Unlike a read, a write takes its position as a number only.
+        override fun writeAt(position: Long, bytes: ByteArray, offset: Int, count: Int): Int =
+            fs.writeSync(descriptor, bytes, offset, count, position.toDouble()) as Int
+        override fun close() { fs.closeSync(descriptor) }
+    }
+}

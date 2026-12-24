@@ -1,7 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec.io
 
 import io.github.yuroyami.kiteaudio.codec.AudioKodec
-import io.github.yuroyami.kiteaudio.codec.AudioKodecException
+import io.github.yuroyami.kiteaudio.codec.ByteArrayAudioSink
 import io.github.yuroyami.kiteaudio.codec.EncodeTarget
 import io.github.yuroyami.kiteaudio.codec.asPcmSource
 import io.github.yuroyami.kiteaudio.core.AudioChannel
@@ -32,11 +32,12 @@ class AudioFileTest {
         write(path, oldBytes)
         val sink = path.asAudioSink()
         assertEquals(0L, sink.position)
-        assertFalse(sink.canPatch)
+        assertTrue(sink.canPatch)
         assertContentEquals(oldBytes, read(path), "constructing a sink changed the file")
         sink.write(ByteArray(0), 0, 0)
         assertFailsWith<IllegalArgumentException> { sink.write(ByteArray(4), 3, 2) }
         assertFailsWith<IllegalArgumentException> { sink.write(ByteArray(4), 0, -1) }
+        assertFailsWith<IllegalArgumentException> { sink.patchAt(0, ByteArray(1), 0, 1) }
         assertContentEquals(oldBytes, read(path), "a rejected write changed the file")
         sink.close()
         sink.close()
@@ -65,18 +66,53 @@ class AudioFileTest {
     }
 
     @Test
-    fun anUnknownFrameCountDoesNotTruncateTheDestination() = withDirectory { directory ->
-        val path = Path(directory, "existing.wav")
-        write(path, oldBytes)
-        val pcm = object : PcmSource {
-            override val format: AudioFormat = this@AudioFileTest.format
-            override val frameCount: Long? = null
-            override fun read(into: FloatArray, offset: Int, frames: Int): Int = error("validation must precede reading")
+    fun everyTargetWritesToAFileWhatItWritesInMemory() = withDirectory { directory ->
+        val format = AudioFormat(48_000, 2)
+        // Long enough that the first bytes have left the sink's own buffer when they are patched.
+        val samples = FloatArray(2 * 48_000) { ((it * 7_919) % 1_000) / 2_000f - 0.25f }
+        val targets = listOf(
+            EncodeTarget.wav(), EncodeTarget.wavFloat(), EncodeTarget.wavMuLaw(), EncodeTarget.wavALaw(),
+            EncodeTarget.wavImaAdpcm(), EncodeTarget.wavMsAdpcm(), EncodeTarget.aiff(24), EncodeTarget.aiffFloat(),
+            EncodeTarget.aiffMuLaw(), EncodeTarget.aiffALaw(), EncodeTarget.au(), EncodeTarget.auFloat(),
+            EncodeTarget.auMuLaw(), EncodeTarget.auALaw(), EncodeTarget.flac(), EncodeTarget.wavPack(),
+            EncodeTarget.alac(), EncodeTarget.mp3(), EncodeTarget.mp3Vbr(), EncodeTarget.opus(), EncodeTarget.vorbis(),
+        )
+        for (target in targets) for (known in listOf(true, false)) {
+            fun source() = object : PcmSource {
+                private val whole = samples.asPcmSource(format)
+                override val format: AudioFormat = whole.format
+                override val frameCount: Long? = if (known) whole.frameCount else null
+                override fun read(into: FloatArray, offset: Int, frames: Int): Int = whole.read(into, offset, frames)
+            }
+            val expected = ByteArrayAudioSink().also { AudioKodec.encode(source(), target, it) }.toByteArray()
+            val atomic = Path(directory, "atomic")
+            atomic.writeAudioAtomically { AudioKodec.encode(source(), target, it) }
+            assertContentEquals(expected, read(atomic), "$target, known length $known, atomic")
+            val direct = Path(directory, "direct")
+            direct.asAudioSink().use { AudioKodec.encode(source(), target, it) }
+            assertContentEquals(expected, read(direct), "$target, known length $known, direct")
         }
+    }
+
+    @Test
+    fun patchesReachTheFileAndStayInsideWhatWasWritten() = withDirectory { directory ->
+        val path = Path(directory, "patched")
+        val expected = ByteArray(200_000) { it.toByte() }
         path.asAudioSink().use { sink ->
-            assertFailsWith<AudioKodecException> { AudioKodec.encode(pcm, EncodeTarget.wav(), sink) }
+            sink.write(expected.copyOf(), 0, 150_000)
+            for (at in listOf(0, 65_530, 149_997)) {
+                byteArrayOf(9, 8, 7).copyInto(expected, at)
+                sink.patchAt(at.toLong(), byteArrayOf(1, 9, 8, 7), 1, 3)
+            }
+            assertFailsWith<IllegalArgumentException> { sink.patchAt(149_998, ByteArray(3), 0, 3) }
+            assertFailsWith<IllegalArgumentException> { sink.patchAt(-1, ByteArray(3), 0, 3) }
+            sink.write(expected, 150_000, 50_000)
+            // More than one write of the file handle.
+            ByteArray(100_000) { 5 }.copyInto(expected, 20_000)
+            sink.patchAt(20_000, ByteArray(100_000) { 5 }, 0, 100_000)
+            assertEquals(200_000L, sink.position)
         }
-        assertContentEquals(oldBytes, read(path))
+        assertContentEquals(expected, read(path))
     }
 
     @Test

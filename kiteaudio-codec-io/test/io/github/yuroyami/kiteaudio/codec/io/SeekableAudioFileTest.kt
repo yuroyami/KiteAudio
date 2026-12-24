@@ -51,6 +51,17 @@ class SeekableAudioFileTest {
     }
 
     @Test
+    fun aSecondFileOpensWhileAnotherIsOpen() = withFile { path ->
+        write(path, byteArrayOf(1, 2, 3))
+        val output = ByteArray(1)
+        path.openAudioSource().use { first ->
+            path.openAudioSource().use { second -> assertEquals(1, second.readAt(2, output, 0, 1)) }
+            assertEquals(1, first.readAt(1, output, 0, 1))
+            assertEquals(2, output[0])
+        }
+    }
+
+    @Test
     fun allWritableLosslessContainersSeekLikeSequentialArrayDecodes() = withFile { path ->
         val frames = 4_101
         val format = AudioFormat(48_000, 2)

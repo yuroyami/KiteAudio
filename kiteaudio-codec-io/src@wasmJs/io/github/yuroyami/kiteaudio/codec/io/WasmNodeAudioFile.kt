@@ -46,3 +46,25 @@ internal actual fun openFileReadHandle(path: Path): FileReadHandle {
         throw IOException("could not inspect the audio file: $path", failure)
     }
 }
+
+@JsFun("(fs, path) => fs.openSync(path, fs.constants.O_WRONLY)")
+private external fun nodeOpenForWriting(fs: JsAny, path: String): Int
+@JsFun("(fs, fd, position, text) => { const bytes = new Uint8Array(text.length); for (let i = 0; i < bytes.length; i++) bytes[i] = text.charCodeAt(i); return fs.writeSync(fd, bytes, 0, bytes.length, position); }")
+private external fun nodeWrite(fs: JsAny, fd: Int, position: Double, text: String): Int
+
+internal actual fun openFilePatchHandle(path: Path): FilePatchHandle {
+    val fs = nodeFileSystem() ?: throw UnsupportedFeatureException(
+        "patching files in this WebAssembly JavaScript host", "use Node.js 20.16 or later, or encode to a byte array")
+    val descriptor = try {
+        nodeOpenForWriting(fs, path.toString())
+    } catch (failure: Throwable) {
+        throw IOException("could not open the audio file for patching: $path", failure)
+    }
+    return object : FilePatchHandle {
+        override fun writeAt(position: Long, bytes: ByteArray, offset: Int, count: Int): Int {
+            val text = CharArray(count) { (bytes[offset + it].toInt() and 0xFF).toChar() }.concatToString()
+            return nodeWrite(fs, descriptor, position.toDouble(), text)
+        }
+        override fun close() { nodeClose(fs, descriptor) }
+    }
+}

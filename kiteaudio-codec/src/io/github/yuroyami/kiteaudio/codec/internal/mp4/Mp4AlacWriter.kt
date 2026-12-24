@@ -108,7 +108,7 @@ internal class Mp4AlacWriter(
         if (!sink.canPatch) {
             throw AudioKodecException(
                 "an MP4 file states the size of its audio before the audio, so ALAC needs a sink that " +
-                    "can be patched; encode to a file or a byte array",
+                    "can be patched, such as a byte array or the Path.asAudioSink of kiteaudio-codec-io",
             )
         }
         // Everything that can refuse does so before the first byte.

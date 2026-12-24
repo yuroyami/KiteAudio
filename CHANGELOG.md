@@ -142,6 +142,10 @@
 - CoreMIDI, on the JVM and on Apple targets: the port list follows changes for every `MidiDevices`
   of the process. Before, only the first one saw a port come or go, and none did once that one was
   closed.
+- `Path.asAudioSink` and `Path.writeAudioAtomically` can go back and correct a header, so every
+  encode target works on a file, with or without a known frame count, and gives the bytes it gives
+  in memory. ALAC was refused before, and FLAC files had no MD5.
+- `Path.openAudioSource` opens a file on WASI while another file is open.
 
 ## 0.4.0 - 2026-12-05
 

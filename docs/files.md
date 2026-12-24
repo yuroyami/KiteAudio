@@ -54,5 +54,11 @@ Atomicity follows the platform filesystem. WASI cannot verify that guarantee.
 unused sink leaves the file untouched. Once writing begins, a later failure can leave partial
 output. Use `writeAudioAtomically` to replace a file that must survive a failed encode.
 
-The kotlinx-io sink cannot go back and patch a length. WAV, AIFF and AU output through it
-therefore needs a float or integer PCM source whose frame count is known.
+Both ways of writing to a path can go back and correct the header, because the module opens
+the file a second time for that. Every `EncodeTarget` therefore works, with or without a
+known frame count, and gives the same bytes as encoding in memory. Do not rename the file
+before the sink is closed. A path that names a pipe or a device only moves forwards.
+
+`RawSink.asAudioSink()` only moves forwards too. WAV, AIFF and AU output through it needs a
+float or integer PCM source whose frame count is known, ALAC is refused, FLAC gets no MD5
+sum, and a variable-bitrate MP3 gets no seek table.

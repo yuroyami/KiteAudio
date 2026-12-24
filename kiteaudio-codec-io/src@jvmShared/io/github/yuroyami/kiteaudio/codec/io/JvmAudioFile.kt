@@ -24,3 +24,18 @@ internal actual fun openFileReadHandle(path: Path): FileReadHandle {
         throw failure
     }
 }
+
+internal actual fun openFilePatchHandle(path: Path): FilePatchHandle {
+    val file = File(path.toString())
+    // The mode "rw" would create a file that is not there.
+    if (!file.isFile) throw IOException("not a regular audio file: $path")
+    val handle = RandomAccessFile(file, "rw")
+    return object : FilePatchHandle {
+        override fun writeAt(position: Long, bytes: ByteArray, offset: Int, count: Int): Int {
+            handle.seek(position)
+            handle.write(bytes, offset, count)
+            return count
+        }
+        override fun close() { handle.close() }
+    }
+}
