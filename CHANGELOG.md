@@ -44,6 +44,8 @@
   coupling channel ends the stream like other damage. Before, it threw `UnsupportedFeatureException`.
 - An Ogg FLAC packet whose start is damaged throws `CorruptStreamException`, or ends a tolerant decode
   after the frames before it. Before, it was skipped as metadata and the rest played one block early.
+- `DecodeOptions(tolerant = true)`: a chained Ogg file ends at the first damage, as its guide says.
+  Before, playback went on with the next recording at a wrong position.
 - A reserved value in a FLAC frame throws `CorruptStreamException`, or ends a tolerant decode after the
   frames before it. Before, one flipped bit could throw `UnsupportedFeatureException` in both modes.
 - `DecodeOptions(tolerant = true)`: a damaged packet that runs out of bits, or a damaged frame header in

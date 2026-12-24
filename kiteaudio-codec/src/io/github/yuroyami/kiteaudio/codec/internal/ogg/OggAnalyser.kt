@@ -10,6 +10,7 @@ import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFormatException
 import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
+import io.github.yuroyami.kiteaudio.codec.internal.asPacketDamage
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacDecoder
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacFrameReader
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacMetadata
@@ -234,10 +235,10 @@ internal object OggAnalyser {
     ): Long {
         val audio = headers.audio
         if (audio.codec == AudioCodec.VORBIS && vorbis == null) return 0L
-        val flac = if (audio.codec == AudioCodec.FLAC) {
-            val info = FlacMetadata.parseStreamInfoBody(audio.identification, 17, options, audio.firstPageOffset)
-            FlacFrameReader(reader, info, options, headersOnly = true)
+        val info = if (audio.codec == AudioCodec.FLAC) {
+            FlacMetadata.parseStreamInfoBody(audio.identification, 17, options, audio.firstPageOffset)
         } else null
+        val flac = info?.let { FlacFrameReader(reader, it, options, headersOnly = true) }
         val packets = ogg.packets(audio.serialNumber, headers.endOffset, until)
         val bits = VorbisBitReader(ByteArray(0), 0)
         var previousBlock = 0
@@ -247,9 +248,15 @@ internal object OggAnalyser {
             if (packet.length == 0) continue
             val produced = try {
                 if (flac != null) {
-                    // A damaged packet throws here: its frames cannot be counted.
                     if (isFlacMetadataBlock(packet.bytes, packet.length)) continue
-                    flac.packetHeader(packet.bytes, packet.length, packet.startOffset).blockSize
+                    try {
+                        flac.packetHeader(packet.bytes, packet.length, packet.startOffset).blockSize
+                    } catch (damage: AudioKodecException) {
+                        if (damage.asPacketDamage() == null) throw damage
+                        // A damaged frame still takes its time. Where STREAMINFO states one
+                        // block size, every frame but the last holds that many samples.
+                        info.maximumBlockSize.takeIf { it == info.minimumBlockSize } ?: return 0L
+                    }
                 } else {
                     val config = vorbis ?: return 0L
                     bits.reset(packet.bytes, packet.length)

@@ -92,7 +92,10 @@ internal open class OggChainDecoder(
         (durationFrames == null || positionFrames < durationFrames)
 
     private fun advance() {
+        // Damage ended the link early, and nothing behind damage is played.
+        val short = current?.let { it.positionFrames < (it.durationFrames ?: 0L) } == true
         current?.close()
+        if (short) ended = true
         current = null
         link++
         if (link == parsed.links.size) ended = true

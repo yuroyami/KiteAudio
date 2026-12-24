@@ -689,6 +689,48 @@ class OggTest {
         return out
     }
 
+    @Test
+    fun damageOnTheFirstOggFlacPageKeepsThePositionsBehindIt() {
+        val blocks = List(4) { block -> FloatArray(BLOCK) { ((it * 37 + block * 911) % 2000 - 1000) / 32768f } }
+        val good = blocks.map { flacFrame(it) }
+        val badSync = good[1].copyOf().also { it[0] = 0x12 }
+        val badHeader = good[1].copyOf().also { it[2] = (it[2].toInt() xor 0x10).toByte() }
+        for (origin in listOf(0L, 4000L, 158_760_000L)) {
+            for (damaged in listOf(badSync, badHeader)) {
+                val bytes = oggFlac(listOf(good[0], damaged, good[2], good[3]), framesOnFirstPage = 3, origin = origin)
+                assertEquals(4L * BLOCK, AudioKodec.probe(bytes).durationFrames, "origin $origin")
+                for (tolerant in listOf(false, true)) {
+                    AudioKodec.open(bytes, DecodeOptions(tolerant = tolerant)).use { decoder ->
+                        assertEquals(3L * BLOCK + 10, decoder.seek(3L * BLOCK + 10))
+                        val frame = assertNotNull(decoder.nextFrame())
+                        assertEquals(3L * BLOCK + 10, frame.positionFrames)
+                        assertContentEquals(blocks[3].copyOfRange(10, BLOCK), frame.samples.copyOf(frame.sampleCount))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun tolerantDecodingOfAChainEndsAtDamageInsideALink() {
+        val blocks = List(4) { block -> FloatArray(BLOCK) { ((it * 37 + block * 911) % 2000 - 1000) / 32768f } }
+        val good = blocks.map { flacFrame(it) }
+        val damaged = good[1].copyOf().also { it[0] = 0x12 }
+        val second = oggFlac(good)
+        val bytes = oggFlac(listOf(good[0], damaged, good[2], good[3])) + second
+        assertFailsWith<CorruptStreamException> { AudioKodec.decode(bytes) }
+        assertContentEquals(blocks[0], AudioKodec.decode(bytes, DecodeOptions(tolerant = true)).samples)
+        AudioKodec.open(bytes, DecodeOptions(tolerant = true)).use { decoder ->
+            assertNotNull(decoder.nextFrame())
+            assertEquals(null, decoder.nextFrame())
+            // The link behind the damage can still be reached with a seek.
+            decoder.seek(4L * BLOCK)
+            val frame = assertNotNull(decoder.nextFrame())
+            assertEquals(4L * BLOCK, frame.positionFrames)
+            assertContentEquals(blocks[0], frame.samples.copyOf(frame.sampleCount))
+        }
+    }
+
     /** One FLAC frame of mono 16-bit audio. */
     private fun flacFrame(samples: FloatArray): ByteArray {
         val file = AudioKodec.encode(samples, AudioFormat(44_100, 1), EncodeTarget.flac(16))
@@ -696,9 +738,13 @@ class OggTest {
     }
 
     /** An Ogg FLAC stream of [packets], each frame of which holds [BLOCK] samples, four frames in all. */
-    private fun oggFlac(packets: List<ByteArray>, framesOnFirstPage: Int = packets.size): ByteArray {
+    private fun oggFlac(packets: List<ByteArray>, framesOnFirstPage: Int = packets.size, origin: Long = 0L): ByteArray {
         val id = oggFlacId(1)
-        // The largest block of STREAMINFO stays. The shape becomes mono with an unknown length.
+        // Every block has the one size. The shape becomes mono with an unknown length.
+        for (at in listOf(17, 19)) {
+            id[at] = (BLOCK ushr 8).toByte()
+            id[at + 1] = BLOCK.toByte()
+        }
         val packed = (44_100L shl 44) or (15L shl 36)
         for (i in 0 until 8) id[27 + i] = (packed ushr (56 - i * 8)).toByte()
         val comment = flacMetadata(type = 4, last = true, body = commentBody("TITLE=Frames"))
@@ -709,12 +755,12 @@ class OggTest {
         builder.page(
             serial = 39,
             sequence = 2,
-            granule = if (rest.isEmpty()) 4L * BLOCK else framesOnFirstPage.toLong() * BLOCK,
+            granule = origin + if (rest.isEmpty()) 4L * BLOCK else framesOnFirstPage.toLong() * BLOCK,
             flags = if (rest.isEmpty()) 4 else 0,
             packets = packets.take(framesOnFirstPage),
         )
         if (rest.isNotEmpty()) {
-            builder.page(serial = 39, sequence = 3, granule = 4L * BLOCK, flags = 4, packets = rest)
+            builder.page(serial = 39, sequence = 3, granule = origin + 4L * BLOCK, flags = 4, packets = rest)
         }
         return builder.build()
     }
