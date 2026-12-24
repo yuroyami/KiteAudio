@@ -70,7 +70,7 @@ internal class FlacEncoder(
 
     /** Room for residuals: one for the best candidate of each channel and one for the candidate on trial. */
     private val spareBuffers = ArrayList<IntArray>()
-    private val rice = FlacRicePlanner(maxPartitionOrder)
+    private val rice = FlacRicePlanner(maxPartitionOrder, wideParameters = bitsPerSample > 16)
     private val wideSums = DoubleArray(if (maxLpcOrder > 0) blockSize else 0)
     private val windowed = DoubleArray(if (maxLpcOrder > 0) blockSize else 0)
 
@@ -518,6 +518,7 @@ internal class FlacEncoder(
         val precision: Int = 0,
         val partitionOrder: Int = 0,
         val riceParameters: IntArray = NO_VALUES,
+        val parameterBits: Int = 0,
     )
 
     /**
@@ -557,7 +558,7 @@ internal class FlacEncoder(
                 best = SubframePlan(
                     samples, bits, kind = 2, bits = overhead + rice.bits, order = order, folded = trial,
                     partitionOrder = rice.partitionOrder,
-                    riceParameters = rice.parameters.copyOf(1 shl rice.partitionOrder),
+                    riceParameters = rice.parameters.copyOf(1 shl rice.partitionOrder), parameterBits = rice.parameterBits,
                 )
                 trial = beaten ?: takeBuffer()
             }
@@ -579,7 +580,7 @@ internal class FlacEncoder(
                         samples, bits, kind = 3, bits = overhead + rice.bits, order = order, folded = trial,
                         coefficients = quantised.coefficients, shift = quantised.shift, precision = quantised.precision,
                         partitionOrder = rice.partitionOrder,
-                        riceParameters = rice.parameters.copyOf(1 shl rice.partitionOrder),
+                        riceParameters = rice.parameters.copyOf(1 shl rice.partitionOrder), parameterBits = rice.parameterBits,
                     )
                     trial = beaten ?: takeBuffer()
                 }
@@ -734,9 +735,8 @@ internal class FlacEncoder(
     }
 
     private fun writeResidual(plan: SubframePlan, frames: Int) {
-        // Method zero is four-bit parameters, which is what this encoder
-        // chooses from.
-        frameWriter.writeBits(0, 2)
+        // Method zero has parameters of four bits and method one of five.
+        frameWriter.writeBits(plan.parameterBits - 4, 2)
         frameWriter.writeBits(plan.partitionOrder, 4)
         val folded = checkNotNull(plan.folded)
         val partitions = 1 shl plan.partitionOrder
@@ -745,7 +745,7 @@ internal class FlacEncoder(
         for (partition in 0 until partitions) {
             val end = (partition + 1) * partitionSize
             val parameter = plan.riceParameters[partition]
-            frameWriter.writeBits(parameter, 4)
+            frameWriter.writeBits(parameter, plan.parameterBits)
             while (position < end) frameWriter.writeRice(folded[position++], parameter)
         }
     }

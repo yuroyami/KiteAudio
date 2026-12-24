@@ -13,7 +13,16 @@ package io.github.yuroyami.kiteaudio.codec.internal.flac
  * coarser one adds up pairs. The partitions form a binary tree in which node
  * `n` has the halves `2n` and `2n + 1`, and node 1 is the whole block.
  */
-internal class FlacRicePlanner(private val maxPartitionOrder: Int) {
+internal class FlacRicePlanner(
+    private val maxPartitionOrder: Int,
+    /**
+     * Whether a parameter may take five bits. That is residual coding method
+     * one, which loud 24-bit audio needs: its parameters go past the 14 that
+     * four bits hold.
+     */
+    wideParameters: Boolean = false,
+) {
+    private val maxParameter = if (wideParameters) MAX_WIDE_PARAMETER else MAX_NARROW_PARAMETER
 
     private val nodes = 2 shl maxPartitionOrder
 
@@ -36,6 +45,9 @@ internal class FlacRicePlanner(private val maxPartitionOrder: Int) {
     var partitionOrder = 0
         private set
     val parameters = IntArray(1 shl maxPartitionOrder)
+    /** Four, or five when a parameter does not fit in four. */
+    var parameterBits = PARAMETER_BITS
+        private set
     var bits = 0
         private set
 
@@ -87,6 +99,7 @@ internal class FlacRicePlanner(private val maxPartitionOrder: Int) {
             val partitions = 1 shl order
             // Two bits for the method and four for the order.
             var total = 2 + 4
+            var largest = 0
             for (partition in 0 until partitions) {
                 val node = partitions + partition
                 val count = count(node, frames, predictorOrder)
@@ -101,11 +114,15 @@ internal class FlacRicePlanner(private val maxPartitionOrder: Int) {
                     }
                 }
                 trial[partition] = chosen
-                total += PARAMETER_BITS + chosenBits
+                if (chosen > largest) largest = chosen
+                total += chosenBits
             }
+            val width = if (largest > MAX_NARROW_PARAMETER) PARAMETER_BITS + 1 else PARAMETER_BITS
+            total += width * partitions
             if (total < best) {
                 best = total
                 partitionOrder = order
+                parameterBits = width
                 trial.copyInto(parameters, 0, 0, partitions)
             }
         }
@@ -122,13 +139,13 @@ internal class FlacRicePlanner(private val maxPartitionOrder: Int) {
 
     private fun low(start: Int): Int = if (start < REACH) 0 else start - REACH
 
-    private fun high(start: Int): Int = if (start > MAX_PARAMETER - REACH) MAX_PARAMETER else start + REACH
+    private fun high(start: Int): Int = if (start > maxParameter - REACH) maxParameter else start + REACH
 
     /** The highest parameter whose power of two is not above the mean. */
     private fun startFor(sum: Double, count: Int): Int {
         val mean = (sum / count).toInt()
         val start = if (mean == 0) 0 else 31 - mean.countLeadingZeroBits()
-        return if (start > MAX_PARAMETER) MAX_PARAMETER else start
+        return if (start > maxParameter) maxParameter else start
     }
 
     /**
@@ -195,9 +212,10 @@ internal class FlacRicePlanner(private val maxPartitionOrder: Int) {
     }
 
     private companion object {
-        /** The highest parameter that four bits hold. The fifteenth stands for a partition stored plainly. */
-        const val MAX_PARAMETER = 14
-        const val PARAMETERS = 16
+        /** The highest parameters that four and five bits hold. All ones stands for a partition stored plainly. */
+        const val MAX_NARROW_PARAMETER = 14
+        const val MAX_WIDE_PARAMETER = 30
+        const val PARAMETERS = 32
         const val PARAMETER_BITS = 4
 
         /** How far from the start a parameter is still measured. */

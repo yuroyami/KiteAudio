@@ -31,6 +31,7 @@
 - The MP3 encoder is about a fifth faster, with the same output.
 - The FLAC encoder is 8 to 15 times as fast on the JVM, with the same output, and allocates a tenth or less
   at the default effort.
+- Loud or noisy 24-bit FLAC files come out up to 20 percent smaller. Such blocks were stored uncompressed.
 - The MP3 encoder keeps samples past full scale, as the Vorbis and Opus encoders do. Before, it clipped
   them.
 - The MP3 encoder at a constant bitrate divides each frame by what its channels need. Centered stereo

@@ -5,6 +5,7 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -185,6 +186,50 @@ class FlacEncodeOracleTest {
             )
             run(listOf(flac, "--silent", "--test", encoded.absolutePath), name)
             TestSignals.assertExact(original, AudioKodec.decode(encoded.readBytes()).samples, name)
+        }
+    }
+
+    @Test
+    fun loudTwentyFourBitAudioIsAboutAsSmallAsTheReferenceMakesIt() {
+        val flac = flac ?: return skip()
+        // Noise at these levels needs Rice parameters past 14.
+        for (level in intArrayOf(-48, -36, -24, -12)) {
+            val random = java.util.Random(335)
+            val scale = 8_388_608.0 * 10.0.pow(level / 20.0)
+            assertAboutAsSmallAsTheReference(flac, "noise at $level dBFS", 24) {
+                (random.nextGaussian() * scale).toInt().coerceIn(-8_388_608, 8_388_607)
+            }
+        }
+    }
+
+    private fun assertAboutAsSmallAsTheReference(flac: String, what: String, depth: Int, sample: (Int) -> Int) {
+        val samples = IntArray(200_000, sample)
+        val format = AudioFormat(44_100, 2)
+        val wave = temp("$what.wav")
+        wave.writeBytes(AudioKodec.encode(samples.asIntPcmSource(format, depth), EncodeTarget.wav(depth)))
+        for (effort in intArrayOf(0, 5, 8)) {
+            val ours = temp("$what $effort ours.flac")
+            ours.writeBytes(AudioKodec.encode(samples.asIntPcmSource(format, depth), EncodeTarget.flac(depth, effort)))
+            run(listOf(flac, "--silent", "--test", ours.absolutePath), what)
+            val back = temp("$what $effort back.wav")
+            run(listOf(flac, "--silent", "--force", "--decode", "-o", back.absolutePath, ours.absolutePath), what)
+            assertContentEquals(samples, integers(back.readBytes()), "$what, effort $effort")
+            assertContentEquals(samples, integers(ours.readBytes()), "$what, effort $effort")
+            val theirs = temp("$what $effort theirs.flac")
+            run(listOf(flac, "--silent", "--force", "--no-padding", "-$effort", "-o", theirs.absolutePath, wave.absolutePath), what)
+            assertTrue(ours.length() - 4_096 < theirs.length() * 1.02, "$what, effort $effort: ${ours.length()} bytes to ${theirs.length()}")
+        }
+    }
+
+    private fun integers(bytes: ByteArray): IntArray = AudioKodec.open(bytes).use { decoder ->
+        val access = decoder as IntPcmAccess
+        val blocks = generateSequence { access.nextIntFrame()?.let { it.samples.copyOf(it.frameCount * decoder.format.channels) } }.toList()
+        IntArray(blocks.sumOf { it.size }).also { all ->
+            var at = 0
+            for (block in blocks) {
+                block.copyInto(all, at)
+                at += block.size
+            }
         }
     }
 
