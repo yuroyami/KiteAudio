@@ -22,6 +22,11 @@ fi
 cd "$root"
 ./kotlin task :kiteaudio-core:aarAndroidRelease :kiteaudio-output:aarAndroidRelease
 
+# Prints the MD5 of a file. Linux has md5sum, macOS has md5.
+md5_of() {
+  if command -v md5sum >/dev/null; then md5sum < "$1" | cut -d' ' -f1; else md5 -q "$1"; fi
+}
+
 # Writes one artifact with a POM and checksums. The toolchain refuses an artifact without checksums.
 stage() {
   local artifact=$1 aar=$2
@@ -45,7 +50,7 @@ stage() {
 EOF
   local file
   for file in "$dir/$artifact-local.aar" "$dir/$artifact-local.pom"; do
-    md5 -q "$file" > "$file.md5"
+    md5_of "$file" > "$file.md5"
     shasum -a 1 "$file" | cut -d' ' -f1 > "$file.sha1"
     shasum -a 256 "$file" | cut -d' ' -f1 > "$file.sha256"
   done
