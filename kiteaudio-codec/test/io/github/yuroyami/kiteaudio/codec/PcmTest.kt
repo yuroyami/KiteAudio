@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PcmTest {
@@ -150,6 +151,23 @@ class PcmTest {
             layout.channels,
         )
         assertEquals(0, layout.waveMask)
+    }
+
+    @Test
+    fun remappingFillsTheGivenArrayAlsoBetweenIdenticalLayouts() {
+        val swapped = ChannelLayout.of(AudioChannel.FRONT_RIGHT, AudioChannel.FRONT_LEFT)
+        val samples = floatArrayOf(0.1f, 0.2f, 0.3f, 0.4f)
+        val into = FloatArray(5) { 9f }
+        assertSame(into, Pcm.remapChannels(samples, 2, swapped, ChannelLayout.STEREO, into))
+        assertContentEquals(floatArrayOf(0.2f, 0.1f, 0.4f, 0.3f, 9f), into)
+        assertSame(into, Pcm.remapChannels(samples, 2, ChannelLayout.STEREO, ChannelLayout.STEREO, into))
+        assertContentEquals(floatArrayOf(0.1f, 0.2f, 0.3f, 0.4f, 9f), into)
+        // Nothing to fill: the input is the result, and an array that is too short stays as it is.
+        val short = FloatArray(3) { 9f }
+        assertSame(samples, Pcm.remapChannels(samples, 2, ChannelLayout.STEREO, ChannelLayout.STEREO))
+        assertSame(samples, Pcm.remapChannels(samples, 2, ChannelLayout.STEREO, ChannelLayout.STEREO, samples))
+        assertSame(samples, Pcm.remapChannels(samples, 2, ChannelLayout.STEREO, ChannelLayout.STEREO, short))
+        assertContentEquals(floatArrayOf(9f, 9f, 9f), short)
     }
 
     @Test

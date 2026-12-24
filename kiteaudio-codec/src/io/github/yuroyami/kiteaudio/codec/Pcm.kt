@@ -117,7 +117,10 @@ public object Pcm {
      * infinity. Clamping happens here rather than in the decoders, because a
      * lossy codec can overshoot
      * the nominal range legitimately and only the step that must fit the value
-     * into a fixed number of bits has to care.
+     * into a fixed number of bits has to care. NaN becomes 0.
+     *
+     * [into] is filled and returned when it is long enough, otherwise a new
+     * array is allocated.
      */
     public fun intFromFloat(
         samples: FloatArray,
@@ -154,6 +157,9 @@ public object Pcm {
      * Writes [planes], one array per channel, as one interleaved array.
      *
      * Every plane must hold at least [frameCount] samples.
+     *
+     * [into] is filled and returned when it is long enough and is not one of
+     * the [planes]. Otherwise a new array is allocated.
      */
     public fun interleave(
         planes: Array<FloatArray>,
@@ -211,7 +217,12 @@ public object Pcm {
      *
      * Both layouts must name the same channels; only the order may differ.
      * This is how decoders whose codec uses its own channel order produce the
-     * canonical order, and it is a no-op when the two already agree.
+     * canonical order.
+     *
+     * [into] is filled and returned when it is long enough and is not
+     * [samples]. Otherwise a new array is allocated, except when the two
+     * layouts are the same: then the result is [samples] itself, and a change
+     * to the result changes the input.
      */
     public fun remapChannels(
         samples: FloatArray,
@@ -228,7 +239,10 @@ public object Pcm {
         require(samples.size >= needed) {
             "samples holds ${samples.size} entries, which is short of $needed"
         }
-        if (from == to) return samples
+        val usable = into != null && into.size >= needed && into !== samples
+        if (from == to) {
+            return if (usable) samples.copyInto(into, 0, 0, needed) else samples
+        }
         val map = IntArray(channels)
         val taken = BooleanArray(channels)
         for (target in 0 until channels) {
@@ -244,11 +258,7 @@ public object Pcm {
             taken[found] = true
             map[target] = found
         }
-        val out = if (into != null && into.size >= needed && into !== samples) {
-            into
-        } else {
-            FloatArray(needed)
-        }
+        val out = if (usable) into else FloatArray(needed)
         for (f in 0 until frameCount) {
             val base = f * channels
             for (target in 0 until channels) {
@@ -306,6 +316,9 @@ public object Pcm {
      * Mixes interleaved [samples] in [from] into [to], with the coefficients
      * [mixMatrix] gives. Nothing is clipped: a downmix of loud channels can
      * pass full scale, as it does in ffmpeg.
+     *
+     * [into] is filled and returned when it is long enough and is not [samples].
+     * Otherwise a new array is allocated.
      */
     public fun mixChannels(
         samples: FloatArray,
@@ -350,6 +363,9 @@ public object Pcm {
      * half their sum and side half their difference. [midSideToStereo]
      * undoes it exactly for audio of up to 23 bits, whose sums a float holds
      * exactly, and to within float rounding otherwise.
+     *
+     * [into] is filled and returned when it is long enough, otherwise a new
+     * array is allocated. It can be [samples], to convert in place.
      */
     public fun stereoToMidSide(samples: FloatArray, frameCount: Int, into: FloatArray? = null): FloatArray {
         val out = pairOutput(samples, frameCount, into)
@@ -362,7 +378,13 @@ public object Pcm {
         return out
     }
 
-    /** Turns interleaved mid and side [samples] back into left and right: their sum and their difference. */
+    /**
+     * Turns interleaved mid and side [samples] back into left and right:
+     * their sum and their difference.
+     *
+     * [into] is filled and returned when it is long enough, otherwise a new
+     * array is allocated. It can be [samples], to convert in place.
+     */
     public fun midSideToStereo(samples: FloatArray, frameCount: Int, into: FloatArray? = null): FloatArray {
         val out = pairOutput(samples, frameCount, into)
         for (f in 0 until frameCount) {
