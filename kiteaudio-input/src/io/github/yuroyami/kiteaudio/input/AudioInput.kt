@@ -49,7 +49,11 @@ public sealed interface AudioInputEvent {
     /** The stream started. [processing] is the voice processing that is really on. */
     public data class Started(val processing: VoiceProcessing) : AudioInputEvent
 
-    /** The stream has stopped, and the capture callback runs no more. May follow [DeviceLost] or [Failed]. */
+    /**
+     * The stream has stopped, and the capture callback runs no more. May follow [DeviceLost] or [Failed].
+     *
+     * It is the last event of a stream. The observer can call [AudioInput.start] right here.
+     */
     public data object Stopped : AudioInputEvent
 
     /**
@@ -70,7 +74,8 @@ public sealed interface AudioInputEvent {
      * The system ended the stream: the microphone went away, or another app took it.
      *
      * The input sends this event once, then [Stopped] once, and [AudioInput.isRunning] is false. The input
-     * does not resume by itself. To record again, call [AudioInput.start] after [Stopped] arrives.
+     * does not resume by itself. To record again, call [AudioInput.start] when [Stopped] arrives. The
+     * observer can do that itself.
      */
     public data class DeviceLost(val reason: String) : AudioInputEvent
 
@@ -98,7 +103,7 @@ public interface AudioInput {
      *
      * A microphone that does not start arrives as [AudioInputEvent.Failed]. After
      * [AudioInputEvent.DeviceLost] the stream is over. Call this function again after
-     * [AudioInputEvent.Stopped] to record.
+     * [AudioInputEvent.Stopped] to record. The event observer can call it from [AudioInputEvent.Stopped].
      *
      * @throws IllegalStateException when the input is closed, or when the previous stream is still stopping.
      */

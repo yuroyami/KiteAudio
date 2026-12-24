@@ -31,6 +31,9 @@ internal class JvmAudioInput(
     }
 
     private val stateLock = Any()
+
+    /** Keeps Stopped of one stream before Started of the next. Never taken while [stateLock] is held. */
+    private val eventLock = Any()
     @Volatile private var generation: Generation? = null
     private var closed = false
     override val isRunning: Boolean get() = generation?.active == true
@@ -78,7 +81,9 @@ internal class JvmAudioInput(
             val samples = ShortArray(frameSamples)
             val overruns = OverrunMeter(line.bufferSize / 2, System::nanoTime)
             // Java Sound has no voice processing, so the source changes nothing.
-            if (current.active) deliverInputEvent(onEvent, AudioInputEvent.Started(VoiceProcessing(false, false, false)))
+            synchronized(eventLock) {
+                if (current.active) deliverInputEvent(onEvent, AudioInputEvent.Started(VoiceProcessing(false, false, false)))
+            }
             while (current.active) {
                 val dropped = overruns.droppedBeforeRead()
                 if (dropped > 0) deliverInputEvent(onEvent, AudioInputEvent.Overrun(dropped))
@@ -106,10 +111,11 @@ internal class JvmAudioInput(
         } finally {
             current.active = false
             synchronized(stateLock) { haltLine() }
-            try {
-                deliverInputEvent(onEvent, AudioInputEvent.Stopped)
-            } finally {
+            // The stream is cleared first, so the observer can start the next one from Stopped. The event lock
+            // holds back Started of that stream until the observer has returned.
+            synchronized(eventLock) {
                 synchronized(stateLock) { if (generation === current) generation = null }
+                deliverInputEvent(onEvent, AudioInputEvent.Stopped)
             }
         }
     }

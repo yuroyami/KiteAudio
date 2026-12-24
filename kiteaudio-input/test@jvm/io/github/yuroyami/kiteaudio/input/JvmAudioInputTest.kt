@@ -141,6 +141,30 @@ class JvmAudioInputTest {
     }
 
     @Test
+    fun theObserverStartsTheNextStreamFromStopped() {
+        val events = Events()
+        val again = CountDownLatch(1)
+        lateinit var input: AudioInput
+        input = JvmAudioInput(960, FakeLine().line) { event ->
+            events.observer(event)
+            if (event is AudioInputEvent.Stopped && events.list.count { it is AudioInputEvent.Stopped } == 1) {
+                input.start { _, _ -> again.countDown() }
+                // The next stream waits with its Started until this observer has returned.
+                Thread.sleep(50)
+                events.list += AudioInputEvent.Failed("the observer returns")
+            }
+        }
+        input.start { _, _ -> input.stop() }
+        assertTrue(again.await(2, TimeUnit.SECONDS), "a frame of the second stream arrives: ${events.list}")
+        assertTrue(input.isRunning)
+        input.close()
+        assertEquals(
+            listOf("Started", "Stopped", "Failed", "Started", "Stopped"),
+            events.list.map { it::class.simpleName },
+        )
+    }
+
+    @Test
     fun framesKeepTheirSizeForEveryFrameSize() {
         for (frameSamples in intArrayOf(120, 240, 480, 960)) {
             val sizes = CopyOnWriteArrayList<Int>()

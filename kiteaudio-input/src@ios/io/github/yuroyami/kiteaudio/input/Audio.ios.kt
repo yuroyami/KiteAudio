@@ -277,11 +277,9 @@ internal class IosAudioInput(
     private fun finish(current: Generation) {
         if (!current.finished.compareAndSet(false, true)) return
         release(current)
-        try {
-            deliverInputEvent(onEvent, AudioInputEvent.Stopped)
-        } finally {
-            val _ = generation.compareAndSet(current, null)
-        }
+        // The stream is cleared first, so the observer can start the next one from Stopped.
+        val _ = generation.compareAndSet(current, null)
+        deliverInputEvent(onEvent, AudioInputEvent.Stopped)
     }
 
     private fun release(current: Generation) {

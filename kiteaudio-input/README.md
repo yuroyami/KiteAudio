@@ -183,7 +183,8 @@ microphone hears sound.
   safe from any thread, also from the callback, and safe when the stream is already stopped. A callback
   that calls `stop()` gets no more frames.
 - `start()` on a running input does nothing. `start()` while the previous stream is still stopping
-  throws `IllegalStateException`. Call `start()` again after `Stopped` arrives.
+  throws `IllegalStateException`. Call `start()` again when `Stopped` arrives. The
+  observer can do that itself, from inside the event.
 - `close()` stops the stream and frees the microphone for good. It is safe to call more than once.
   `start()` after `close()` throws `IllegalStateException`.
 - A start that fails sends `Failed`. It does not throw, and no `Stopped` follows.
