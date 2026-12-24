@@ -69,6 +69,8 @@
   one-channel `allSoundOff` and `allNotesOff` now need `try`.
 - Synth: the pan keeps the power of both channels constant. A centered sound is 3 dB louder than in
   0.4.0, and a hard-panned one plays as before.
+- Synth: the attack of the modulation envelope is convex, as SoundFont 2.04 says. Pitch and filter
+  sweeps on the attack rise fast and then level off, and no longer rise in a straight line.
 
 ## 0.4.0 - 2026-12-05
 

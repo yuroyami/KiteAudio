@@ -1265,6 +1265,7 @@ official copy remains online, and this repository pins no copy or checksum.
 | Stereo sample pairs | SoundFont 2.04, section 7.10 | `VoicePlan.kt` and `Voice.kt` cite the section |
 | Units: timecents, centibels, cents and absolute cents from 8.176 Hz | SoundFont 2.04 | `Units.kt`, `Lfo.kt` and `Filter.kt` say "the format", with no section |
 | Volume envelope: attack linear in amplitude, decay and release linear in centibels | SoundFont 2.04 | `Voice.kt` says "what the format says", with no section |
+| Modulation envelope: convex attack, decay and release linear | SoundFont 2.04, section 9.1.7 | `Voice.kt` cites the section |
 | SF3: Ogg Vorbis samples, `ifil` version 3, sample type bit `0x10` | None named | `SoundFontReader.kt`, `SoundFont.kt` and `SoundFontWriter.kt` name no document. The module does not decode Vorbis; the caller passes a decoder |
 | Drum channel and Reset All Controllers | MMA, [General MIDI](https://midi.org/general-midi) System Level 1 | `Synth.kt` says "as General MIDI says", with no document |
 | Drum kits on bank 128 | None named | `Synth.kt` says "where every SoundFont keeps its drum kits", with no document |

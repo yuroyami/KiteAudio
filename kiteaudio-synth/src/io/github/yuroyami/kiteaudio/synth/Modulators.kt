@@ -50,10 +50,13 @@ public fun sourceCurve(source: Int, raw: Int): Double {
 
 private fun shape(type: Int, t: Double): Double = when (type) {
     CONCAVE -> concave(t)
-    CONVEX -> 1.0 - concave(1.0 - t)
+    CONVEX -> convex(t)
     SWITCH -> if (t >= 0.5) 1.0 else 0.0
     else -> t
 }
+
+/** Fast then slow: [concave] turned around. The attack of the modulation envelope is this shape too. */
+internal fun convex(t: Double): Double = 1.0 - concave(1.0 - t)
 
 /** Slow then fast: the format's own curve, the one a velocity or a volume knob is heard through. */
 private fun concave(t: Double): Double = when {

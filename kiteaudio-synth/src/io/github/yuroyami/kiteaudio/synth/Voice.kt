@@ -935,7 +935,9 @@ public class Voice {
 
 /**
  * The modulation envelope: it runs from 0 to 1 through the same stages as the volume envelope, and
- * turns with the same key and release. It moves in straight lines at the full-scale rate.
+ * turns with the same key and release. The attack follows the format's convex curve, fast at first
+ * and level at the end (SoundFont 2.04, section 9.1.7). The decay and the release are straight lines
+ * at the full-scale rate.
  */
 internal class ModEnvelope {
     var value = 0.0
@@ -982,7 +984,7 @@ internal class ModEnvelope {
                     val take = min(left, attackFrames - stageFrames)
                     stageFrames += take
                     left -= take
-                    value = stageFrames.toDouble() / attackFrames
+                    value = convex(stageFrames.toDouble() / attackFrames)
                     if (stageFrames >= attackFrames) enter(EnvelopeStage.Hold)
                 }
                 EnvelopeStage.Hold -> {
