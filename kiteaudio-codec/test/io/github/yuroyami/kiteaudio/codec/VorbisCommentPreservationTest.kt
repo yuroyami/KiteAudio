@@ -23,7 +23,7 @@ class VorbisCommentPreservationTest {
                 file = AudioKodec.writeTags(file, AudioKodec.readTags(file).edit { set(TagField.TITLE, "Edit $edit") })
                 val written = TagStressFixtures.flacComments(file)
                 assertEquals(vendor, written.first)
-                assertEquals(listOf("TITLE=Edit $edit") + comments, written.second)
+                assertEquals(comments + "TITLE=Edit $edit", written.second)
                 assertContentEquals(audio, TagStressFixtures.flacAudio(file))
             }
         }
@@ -49,7 +49,8 @@ class VorbisCommentPreservationTest {
         val file = TagStressFixtures.flac(listOf("artist=Old", "title=Old", "PRIVATE=", "PRIVATE=same", "PRIVATE=same", "COVERART=invalid", "COVERARTMIME=image/private"))
         val tags = AudioKodec.readTags(file).edit { remove(TagField.ARTIST); set(TagField.TITLE, "New") }
         val written = AudioKodec.writeTags(file, tags)
-        assertEquals(listOf("TITLE=New", "PRIVATE=", "PRIVATE=same", "PRIVATE=same"), TagStressFixtures.flacComments(written).second)
+        // The name keeps its spelling, and artwork that cannot be read stays.
+        assertEquals(listOf("title=New", "PRIVATE=", "PRIVATE=same", "PRIVATE=same", "COVERART=invalid", "COVERARTMIME=image/private"), TagStressFixtures.flacComments(written).second)
         assertContentEquals(TagStressFixtures.flacAudio(file), TagStressFixtures.flacAudio(written))
     }
 
@@ -60,7 +61,7 @@ class VorbisCommentPreservationTest {
         val file = TagStressFixtures.flac(unknown + known)
         val tags = AudioKodec.readTags(file).edit { set(TagField.TITLE, "New"); setReplayGain(null) }
         val written = AudioKodec.writeTags(file, tags)
-        assertEquals(listOf("TITLE=New") + unknown, TagStressFixtures.flacComments(written).second)
+        assertEquals(unknown + "TITLE=New", TagStressFixtures.flacComments(written).second)
         assertContentEquals(TagStressFixtures.flacAudio(file), TagStressFixtures.flacAudio(written))
     }
 
@@ -73,7 +74,7 @@ class VorbisCommentPreservationTest {
         )) {
             val file = TagStressFixtures.flac(comments)
             val written = AudioKodec.writeTags(file, AudioKodec.readTags(file).edit { set(TagField.TITLE, "Changed") })
-            assertEquals(listOf("TITLE=Changed") + comments, TagStressFixtures.flacComments(written).second)
+            assertEquals(comments + "TITLE=Changed", TagStressFixtures.flacComments(written).second)
             assertContentEquals(TagStressFixtures.flacAudio(file), TagStressFixtures.flacAudio(written))
         }
     }

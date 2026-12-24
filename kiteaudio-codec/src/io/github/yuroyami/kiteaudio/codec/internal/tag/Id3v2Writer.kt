@@ -1,10 +1,9 @@
 package io.github.yuroyami.kiteaudio.codec.internal.tag
 
 import io.github.yuroyami.kiteaudio.codec.tag.RawTagEntry
+import io.github.yuroyami.kiteaudio.codec.tag.RawTags
 import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
 import io.github.yuroyami.kiteaudio.codec.tag.TagChapter
-import io.github.yuroyami.kiteaudio.codec.tag.TagField
-import io.github.yuroyami.kiteaudio.codec.tag.TagFormat
 import io.github.yuroyami.kiteaudio.codec.tag.TagPicture
 import io.github.yuroyami.kiteaudio.codec.tag.PictureType
 import io.github.yuroyami.kiteaudio.codec.AudioKodecException
@@ -16,8 +15,8 @@ import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
  * Version 2.4 is written by default and version 2.3 on request, because some
  * hardware players never learned the newer one. Version 2.2 is read and never
  * written: a file that had one is upgraded to the requested version, which
- * defaults to 2.4. Standard identifiers are mapped to their four-character
- * counterparts; old frames without a safe counterpart are omitted.
+ * defaults to 2.4. [Id3FramePlan] chooses the frames, and this object encodes
+ * them.
  *
  * Unsynchronisation is not applied. It exists so that a player scanning for an
  * MPEG frame sync cannot find one inside the tag, and every player written
@@ -28,87 +27,7 @@ internal object Id3v2Writer {
 
     fun build(tags: TagBundle, major: Int, padding: Int): ByteArray {
         require(major == 3 || major == 4) { "AudioKodec writes ID3v2.3 or 2.4, not 2.$major" }
-        val frames = ArrayList<ByteArray>()
-
-        for ((field, values) in tags.fields) {
-            if (values.isEmpty()) continue
-            if (values.any { '\u0000' in it }) {
-                throw UnsupportedFeatureException("null characters in ID3 ${field.name}")
-            }
-            when (field) {
-                TagField.DATE, TagField.ORIGINAL_DATE -> {
-                    if (major == 3) {
-                        for ((key, value) in Id3Dates.legacyFields(field, values)) {
-                            frames.add(textFrame(key, listOf(value), major))
-                        }
-                    } else {
-                        val key = TagMapping.id3FrameFor(field, major)!!
-                        frames.add(textFrame(key, textValues(key, values, major), major))
-                    }
-                }
-                TagField.TRACK_TOTAL, TagField.DISC_TOTAL -> {
-                    // A missing number or several totals needs its own field;
-                    // pairing lists would invent relationships the caller never stated.
-                    val numberField = if (field == TagField.TRACK_TOTAL) TagField.TRACK_NUMBER else TagField.DISC_NUMBER
-                    if (tags.all(numberField).isEmpty() || values.distinct().size > 1) {
-                        frames.add(userTextFrame(TagMapping.vorbisKeyFor(field)!!, values, major))
-                    }
-                }
-                TagField.TRACK_NUMBER, TagField.DISC_NUMBER -> {
-                    if (values.any { '/' in it }) {
-                        throw UnsupportedFeatureException("a slash inside ID3 ${field.name}")
-                    }
-                    val totalField = if (field == TagField.TRACK_NUMBER) TagField.TRACK_TOTAL else TagField.DISC_TOTAL
-                    val total = tags.all(totalField).distinct().singleOrNull()
-                    val id = TagMapping.id3FrameFor(field, major)!!
-                    val numbered = values.map { joinWithTotal(it, total) }
-                    frames.add(textFrame(id, textValues(id, numbered, major), major))
-                }
-                TagField.COMMENT -> frames.addAll(commentLikeFrames("COMM", "COM", values, tags, major))
-                TagField.LYRICS -> frames.addAll(commentLikeFrames("USLT", "ULT", values, tags, major))
-                TagField.MUSICBRAINZ_RECORDING_ID -> frames.add(recordingFrame(values, major))
-                TagField.GENRE -> frames.add(textFrame("TCON", Id3Genres.storedValues(values, major), major))
-                else -> {
-                    val frameId = TagMapping.id3FrameFor(field, major)
-                    if (frameId != null && frameId.startsWith("W")) {
-                        // URL frames hold the URL and nothing else: no
-                        // encoding byte, which a reader would take for an
-                        // empty URL, and one frame per value.
-                        for (value in values) frames.add(urlFrame(frameId, value, major))
-                    } else if (frameId != null) {
-                        frames.add(textFrame(frameId, textValues(frameId, values, major), major))
-                    } else {
-                        val description = TagMapping.userTextDescriptionFor(field) ?: field.name
-                        frames.add(userTextFrame(description, values, major))
-                    }
-                }
-            }
-        }
-
-        // ID3 has no Opus loudness convention, so an R128 gain is restated
-        // against the ReplayGain reference rather than relabelled.
-        tags.replayGain?.inReplayGainReference()?.let { gain ->
-            gain.trackGainDb?.let {
-                frames.add(userTextFrame("replaygain_track_gain", formatDecibels(it), major))
-            }
-            gain.trackPeak?.let {
-                frames.add(userTextFrame("replaygain_track_peak", it.toString(), major))
-            }
-            gain.albumGainDb?.let {
-                frames.add(userTextFrame("replaygain_album_gain", formatDecibels(it), major))
-            }
-            gain.albumPeak?.let {
-                frames.add(userTextFrame("replaygain_album_peak", it.toString(), major))
-            }
-        }
-
-        frames.addAll(pictureFrames(tags.pictures, major))
-        for (chapter in tags.chapters) {
-            frames.add(chapterFrame(chapter, major))
-        }
-        val datesUnchanged = primaryDatesUnchanged(tags)
-        frames.addAll(unmodelledFrames(tags, major, datesUnchanged))
-        frames.addAll(opaqueFrames(tags, major, frames, datesUnchanged))
+        val frames = Id3FramePlan(tags, major).build()
 
         var body = 0L
         for (frame in frames) body += frame.size
@@ -152,10 +71,7 @@ internal object Id3v2Writer {
     /** Bytes in the header, which the declared size excludes. */
     private const val HEADER = 10
 
-    private fun joinWithTotal(number: String, total: String?): String =
-        if (total.isNullOrBlank()) number else "$number/$total"
-
-    private fun recordingFrame(values: List<String>, major: Int): ByteArray {
+    internal fun recordingFrame(values: List<String>, major: Int): ByteArray {
         val identifiers = values.distinct()
         if (identifiers.size != 1 || !TagMapping.isRecordingIdentifier(identifiers.single())) {
             throw UnsupportedFeatureException(
@@ -177,10 +93,12 @@ internal object Id3v2Writer {
         if (major >= 4) return values
         val stored = if (preserveDuplicates) values else values.distinct()
         if (TagMapping.id3UsesSlashList(id, major)) {
-            if (stored.any { '/' in it }) {
+            // One value may hold a slash, as AC/DC does. In a list it could
+            // not be told from the separator.
+            if (stored.size > 1 && stored.any { '/' in it }) {
                 throw UnsupportedFeatureException(
                     "a literal slash in ID3v2.3 '$id'",
-                    "ID3v2.3 '$id' uses slashes between values; write ID3v2.4 to preserve a literal slash",
+                    "ID3v2.3 '$id' uses slashes between values; write ID3v2.4 to preserve a literal slash in a list",
                 )
             }
             return listOf(stored.joinToString("/"))
@@ -239,7 +157,7 @@ internal object Id3v2Writer {
     }
 
     /** A URL link frame, whose body is the Latin-1 URL with no encoding byte. */
-    private fun urlFrame(id: String, url: String, major: Int): ByteArray {
+    internal fun urlFrame(id: String, url: String, major: Int): ByteArray {
         if (!TagText.isLatin1(url) || '\u0000' in url) {
             throw UnsupportedFeatureException(
                 "representing URL in ID3 '$id'",
@@ -248,9 +166,6 @@ internal object Id3v2Writer {
         }
         return frame(id, TagText.encodeLatin1(url), major)
     }
-
-    private fun userTextFrame(description: String, value: String, major: Int): ByteArray =
-        userTextFrame(description, listOf(value), major)
 
     internal fun userTextFrame(
         description: String,
@@ -287,60 +202,6 @@ internal object Id3v2Writer {
         return frame("TXXX", body, major)
     }
 
-    /**
-     * Comment or lyric frames for [values], keeping the identity each one had.
-     *
-     * ID3 tells these frames apart by language and description, and the
-     * merged view keeps only their text. So every original frame whose text is
-     * still one of the values is written back with its own language and
-     * description, including several frames that share one text. A value no
-     * original frame held is new, and gets the undetermined language and an
-     * empty description, or a numbered description when that identity is
-     * already taken, because two frames may not share one.
-     */
-    private fun commentLikeFrames(
-        id: String,
-        version22Id: String,
-        values: List<String>,
-        tags: TagBundle,
-        major: Int,
-    ): List<ByteArray> {
-        val requested = TagValueIndex<String>(naturalOrder())
-        for (value in values) requested.add(value)
-        val originalText = TagValueIndex<String>(naturalOrder())
-        val originals = ArrayList<RawTagEntry>()
-        for (block in tags.raw.blocks) {
-            if (!isId3(block.format)) continue
-            for (entry in block.entries) {
-                if ((entry.key == id || entry.key == version22Id) &&
-                    !TagMapping.isReservedComment(entry) && entry.text != null && entry.text in requested
-                ) {
-                    originals.add(entry)
-                    originalText.add(entry.text)
-                }
-            }
-        }
-        val frames = ArrayList<ByteArray>()
-        val used = TagValueIndex(compareBy<Pair<String, String>> { it.first }.thenBy { it.second })
-        for (entry in originals) {
-            val language = entry.language?.takeIf { it.length == 3 && TagText.isLatin1(it) } ?: UNDETERMINED
-            val identity = language to (entry.description ?: "")
-            if (!used.add(identity)) continue
-            frames.add(commentFrame(id, entry.text!!, identity.first, identity.second, major))
-        }
-        // Every smaller candidate has already been used or found occupied.
-        // Advancing once preserves the first-unused identity without rescans.
-        var next = 2
-        for (value in values) {
-            if (value in originalText) continue
-            var description = ""
-            while ((UNDETERMINED to description) in used) description = (next++).toString()
-            used.add(UNDETERMINED to description)
-            frames.add(commentFrame(id, value, UNDETERMINED, description, major))
-        }
-        return frames
-    }
-
     internal fun commentFrame(
         id: String,
         value: String,
@@ -369,34 +230,48 @@ internal object Id3v2Writer {
     /** The language code ID3 writers use when nobody stated one. */
     private const val UNDETERMINED = "xxx"
 
-    private fun isId3(format: TagFormat): Boolean =
-        format == TagFormat.ID3V2_2 || format == TagFormat.ID3V2_3 || format == TagFormat.ID3V2_4
-
     /** Every block in a mixed write must receive the same picture captions. */
     fun normaliseArtwork(tags: TagBundle, major: Int): TagBundle = TagBundle(
         fields = tags.fields,
-        pictures = canonicalPictures(tags.pictures, major),
+        pictures = canonicalPictures(tags.pictures, major, tags.raw),
         chapters = tags.chapters.map { chapter ->
             if (chapter.id3Source?.samePictures(chapter.pictures) == true) chapter
-            else chapter.copy(pictures = canonicalPictures(chapter.pictures, major))
+            else chapter.copy(pictures = canonicalPictures(chapter.pictures, major, RawTags.EMPTY))
         },
         replayGain = tags.replayGain,
         raw = tags.raw,
-    )
+    ).withCustomEdits(tags.customEdits)
 
     private fun pictureFrames(pictures: List<TagPicture>, major: Int): List<ByteArray> =
-        canonicalPictures(pictures, major).map { pictureFrame(it, it.description, major) }
+        canonicalPictures(pictures, major, RawTags.EMPTY).map { pictureFrame(it, it.description, major) }
 
-    private fun canonicalPictures(pictures: List<TagPicture>, major: Int): List<TagPicture> {
+    /**
+     * Gives every new picture a description of its own, as ID3 asks. A
+     * picture that [raw] shows in an ID3 tag already keeps the one it has,
+     * because nobody asked to change it.
+     */
+    internal fun canonicalPictures(pictures: List<TagPicture>, major: Int, raw: RawTags): List<TagPicture> {
         val unique = TagPictureMerge()
         for (picture in pictures) unique.add(picture)
+        val stored = StoredPictures<Unit>()
+        for (block in raw.blocks) if (Id3Dates.isId3(block.format)) {
+            for (picture in Id3v2Reader.picturesOf(block)) stored.add(picture, Unit)
+        }
         val reserved = TagValueIndex<String>(naturalOrder())
         for (picture in unique.pictures) reserved.add(picture.description)
         val used = TagValueIndex<String>(naturalOrder())
         val icons = mutableSetOf<PictureType>()
+        for (picture in unique.pictures) if (stored.find(picture) != null) {
+            used.add(picture.description)
+            icons.add(picture.type)
+        }
         val result = ArrayList<TagPicture>()
         var suffix = 1
         for (picture in unique.pictures) {
+            if (stored.find(picture) != null) {
+                result.add(picture)
+                continue
+            }
             if ((picture.type == PictureType.FILE_ICON || picture.type == PictureType.OTHER_FILE_ICON) &&
                 !icons.add(picture.type)
             ) {
@@ -428,7 +303,7 @@ internal object Id3v2Writer {
         return result
     }
 
-    private fun pictureFrame(picture: TagPicture, caption: String, major: Int): ByteArray {
+    internal fun pictureFrame(picture: TagPicture, caption: String, major: Int): ByteArray {
         val encoding = encodingFor(listOf(caption), major)
         val mime = TagText.encodeLatin1(picture.mimeType)
         val description = encodeText(caption, encoding)
@@ -452,7 +327,7 @@ internal object Id3v2Writer {
     }
 
     /** Writes a CHAP frame, including its title and chapter-local pictures. */
-    private fun chapterFrame(chapter: TagChapter, major: Int): ByteArray {
+    internal fun chapterFrame(chapter: TagChapter, major: Int): ByteArray {
         if (!TagText.isLatin1(chapter.id) || '\u0000' in chapter.id ||
             chapter.title?.contains('\u0000') == true
         ) {
@@ -514,144 +389,19 @@ internal object Id3v2Writer {
         return frame("CHAP", body, major)
     }
 
-    /**
-     * Re-emits entries AudioKodec does not model.
-     *
-     * Modelled fields and pictures are rebuilt above from the edited view.
-     * Binary/private frames have no such view, so dropping them would make an
-     * unrelated title edit destructive.
-     */
-    private fun unmodelledFrames(tags: TagBundle, major: Int, datesUnchanged: Boolean): List<ByteArray> {
-        val frames = ArrayList<ByteArray>()
-        val userText = LinkedHashMap<String, MutableList<String>>()
-        val ordinaryText = LinkedHashMap<String, MutableList<String>>()
-        for (block in tags.raw.blocks) {
-            val isId3 = block.format == TagFormat.ID3V2_2 ||
-                block.format == TagFormat.ID3V2_3 ||
-                block.format == TagFormat.ID3V2_4
-            if (!isId3) continue
-            val combinedDate = Id3Dates.combined(block)
-            for (entry in block.entries) {
-                if (entry.id3FrameFlags != null) continue
-                if (TagMapping.fieldFor(block.format, entry) != null) continue
-                if (TagMapping.numberAndTotalFor(block.format, entry.key) != null) continue
-                if (entry.key == "APIC" || entry.key == "PIC" || entry.key == "CHAP") continue
-                if ((entry.key == "TXXX" || entry.key == "TXX") &&
-                    entry.description?.let { isModelledLoudnessName(it) } == true
-                ) continue
-
-                if (Id3Dates.isAuxiliary(entry.key)) {
-                    if (!datesUnchanged) continue
-                    val key = Id3Dates.auxiliaryKey(entry.key)
-                    if (key != "TRDA" && combinedDate != null) continue
-                    if (major != 3 || block.format == TagFormat.ID3V2_4) Id3Dates.cannotConvert(key)
-                }
-
-                val key = when {
-                    entry.key.length == 4 -> entry.key
-                    Id3Dates.isAuxiliary(entry.key) -> Id3Dates.auxiliaryKey(entry.key)
-                    else -> Id3v22Frames.identifier(entry.key, major) ?: continue
-                }
-                if (entry.key == "LNK") {
-                    val old = entry.binary ?: continue
-                    if (old.size < 4) continue
-                    val linked = Id3v22Frames.identifier(old.decodeToString(0, 3), major) ?: continue
-                    val body = ByteArray(checkedArraySize(old.size.toLong() + 1, "an upgraded ID3 link"))
-                    linked.encodeToByteArray().copyInto(body)
-                    old.copyInto(body, 4, 3)
-                    frames.add(frame(key, body, major))
-                    continue
-                }
-                if (key == "UFID" && entry.description == TagMapping.MUSICBRAINZ_OWNER &&
-                    !tags.all(TagField.MUSICBRAINZ_RECORDING_ID).isEmpty()
-                ) continue
-                if (entry.binary == null && entry.text != null) {
-                    if (key == "TXXX") {
-                        userText.getOrPut(entry.description ?: "") { mutableListOf() }.add(entry.text)
-                        continue
-                    }
-                    if (key.startsWith("T")) {
-                        ordinaryText.getOrPut(key) { mutableListOf() }.add(entry.text)
-                        continue
-                    }
-                }
-                rawFrame(key, entry, major)?.let { frames.add(it) }
-            }
+    /** The people list of version 2.3, which holds pairs of a role and a name. */
+    internal fun peopleFrame(values: List<String>, major: Int): ByteArray {
+        val encoding = encodingFor(values, major)
+        val terminator = ByteArray(TagText.terminatorSize(encoding))
+        val parts = values.map { encodeText(it, encoding) }
+        val body = ByteArray(checkedArraySize(1L + parts.sumOf { it.size.toLong() + terminator.size }, "an ID3 people list"))
+        body[0] = encoding.toByte()
+        var position = 1
+        for (part in parts) {
+            part.copyInto(body, position)
+            position += part.size + terminator.size
         }
-        // Raw lists carry their original order and multiplicity. Only the
-        // merged convenience fields deduplicate values.
-        for ((description, values) in userText) {
-            frames.add(userTextFrame(description, values, major, preserveDuplicates = true))
-        }
-        for ((key, values) in ordinaryText) {
-            frames.add(textFrame(key, textValues(key, values, major, preserveDuplicates = true), major))
-        }
-        return frames
-    }
-
-    /**
-     * Writes back the frames the reader kept as stored because they are
-     * compressed or encrypted.
-     *
-     * Their payload is never interpreted, so it can only be copied. That is
-     * safe within one ID3 version and not across two: versions 2.3 and 2.4 put
-     * these flags in different bits and the bytes they announce in a different
-     * order. A rewrite that would change the version is refused rather than
-     * written without the frames. A frame flagged to be discarded when the
-     * tag is altered is discarded, as the specification asks. A collision
-     * with a rewritten frame is refused because its unreadable identity
-     * cannot safely be matched to the caller's values.
-     */
-    private fun opaqueFrames(tags: TagBundle, major: Int, written: List<ByteArray>, datesUnchanged: Boolean): List<ByteArray> {
-        val writtenIds = written.mapTo(HashSet()) { it.decodeToString(0, 4) }
-        val frames = ArrayList<ByteArray>()
-        for (block in tags.raw.blocks) {
-            if (!isId3(block.format)) continue
-            val sourceMajor = when (block.format) {
-                TagFormat.ID3V2_3 -> 3
-                TagFormat.ID3V2_4 -> 4
-                else -> continue
-            }
-            for (entry in block.entries) {
-                val flags = entry.id3FrameFlags ?: continue
-                if (!datesUnchanged && (Id3Dates.isAuxiliary(entry.key) || Id3Dates.isYear(entry.key))) continue
-                val payload = entry.binary ?: continue
-                val discardOnTagAlter = if (sourceMajor == 4) 0x4000 else 0x8000
-                if (flags and discardOnTagAlter != 0) continue
-                if (entry.key in writtenIds && (entry.key == "UFID" || entry.key == "TXXX")) {
-                    throw UnsupportedFeatureException(
-                        "combining opaque ID3 '${entry.key}' identities",
-                        "this tag holds an unreadable '${entry.key}' owner or description; " +
-                            "it cannot be combined safely with another frame of that kind",
-                    )
-                }
-                if (entry.key in writtenIds) {
-                    throw UnsupportedFeatureException(
-                        "rewriting metadata beside an opaque ID3 '${entry.key}' frame",
-                        "this tag holds an unreadable '${entry.key}' frame that cannot safely be " +
-                            "combined with or replaced by another frame of that kind; " +
-                            "remove the opaque entry explicitly to discard it",
-                    )
-                }
-                if (sourceMajor != major) {
-                    throw UnsupportedFeatureException(
-                        "converting a compressed or encrypted ID3 frame between versions",
-                        "this tag holds a compressed or encrypted ID3v2.$sourceMajor '${entry.key}' " +
-                            "frame, which cannot be rewritten as ID3v2.$major without decoding it; " +
-                            "write ID3v2.$sourceMajor to keep it",
-                    )
-                }
-                frames.add(frame(entry.key, payload, major, flags))
-            }
-        }
-        return frames
-    }
-
-    private fun primaryDatesUnchanged(tags: TagBundle): Boolean {
-        if (tags.raw.blocks.none { block ->
-            Id3Dates.isId3(block.format) && block.entries.any { Id3Dates.isAuxiliary(it.key) }
-        }) return true
-        return tags.all(TagField.DATE) == TagAssembler.primaryDates(tags.raw.blocks)
+        return frame("IPLS", body, major)
     }
 
     internal fun rawFrame(
@@ -660,7 +410,7 @@ internal object Id3v2Writer {
         major: Int,
     ): ByteArray? {
         if (key == "COMM" && entry.text != null) {
-            val language = entry.language?.takeIf { it.length == 3 && TagText.isLatin1(it) } ?: UNDETERMINED
+            val language = entry.language?.takeIf { it.length == 3 && TagText.isLatin1(it) } ?: "xxx"
             return commentFrame(key, entry.text, language, entry.description ?: "", major)
         }
         if (key == "UFID") {
@@ -678,7 +428,7 @@ internal object Id3v2Writer {
         }
         if (key == "TXXX") {
             val text = entry.text ?: return entry.binary?.let { frame(key, it, major) }
-            return userTextFrame(entry.description ?: "", text, major)
+            return userTextFrame(entry.description ?: "", listOf(text), major)
         }
         if (key == "WXXX") {
             val text = entry.text ?: return entry.binary?.let { frame(key, it, major) }
@@ -732,6 +482,18 @@ internal object Id3v2Writer {
         return out
     }
 
+    /** A stored frame with a fresh header. Nothing of its payload or its identifier is interpreted. */
+    internal fun storedFrame(id: ByteArray, body: ByteArray, from: Int, to: Int, major: Int, flags: Int): ByteArray {
+        val size = to - from
+        val out = ByteArray(checkedArraySize(10L + size, "a stored ID3 frame"))
+        id.copyInto(out, 0)
+        if (major >= 4) writeSyncsafe(out, 4, size) else writeUInt32Be(out, 4, size.toLong())
+        out[8] = (flags ushr 8).toByte()
+        out[9] = flags.toByte()
+        body.copyInto(out, 10, from, to)
+        return out
+    }
+
     private fun writeSyncsafe(out: ByteArray, at: Int, value: Int) {
         require(value in 0..MAX_SYNCSAFE_SIZE) {
             "a syncsafe integer is 0..$MAX_SYNCSAFE_SIZE, was $value"
@@ -748,13 +510,6 @@ internal object Id3v2Writer {
         out[at + 1] = (v ushr 16).toByte()
         out[at + 2] = (v ushr 8).toByte()
         out[at + 3] = v.toByte()
-    }
-
-    /** Formats a gain the way every ReplayGain writer does. */
-    fun formatDecibels(value: Double): String {
-        val rounded = (value * 100).toLong() / 100.0
-        val sign = if (rounded >= 0) "+" else ""
-        return "$sign$rounded dB"
     }
 
     private fun checkedArraySize(size: Long, what: String): Int {

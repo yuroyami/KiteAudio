@@ -61,7 +61,7 @@ class PictureTagTest {
     }
 
     @Test
-    fun leadingId3AndNativeArtworkUseTheSameDisambiguatedCaptions() {
+    fun leadingId3AndNativeArtworkKeepTheirCaptionsAndStayMerged() {
         val pictures = listOf(picture(1), picture(2))
         val tags = TagBundle(emptyMap(), pictures)
         for (version in 3..4) {
@@ -69,14 +69,14 @@ class PictureTagTest {
                 val withPictures = AudioKodec.writeTags(native, tags)
                 val id3 = PictureTagFixtures.id3(pictures, version)
                 var bytes = id3 + withPictures
-                // The source has caption collisions across formats. After one
-                // edit every emitted representation must use the same names.
+                // The source has caption collisions across formats. Nobody
+                // changed a picture, so each one stays as it is stored.
                 repeat(5) { edit ->
                     val read = AudioKodec.readTags(bytes)
                     bytes = AudioKodec.writeTags(bytes, read.edit { set(TagField.TITLE, "Edit $edit") }, TagWriteOptions(id3Version = version, padding = 0))
                     val after = AudioKodec.readTags(bytes)
                     assertEquals(2, after.pictures.size)
-                    assertEquals(listOf("", " [1]"), after.pictures.map { it.description })
+                    assertEquals(listOf("", ""), after.pictures.map { it.description })
                     assertTrue(after.raw.blocks.any { it.format == TagFormat.VORBIS_COMMENT })
                     val nativeBytes = bytes.copyOfRange(after.raw.blocks.first().size.toInt(), bytes.size)
                     if (native[0] == 'f'.code.toByte()) assertContentEquals(TagStressFixtures.flacAudio(native), TagStressFixtures.flacAudio(nativeBytes))

@@ -9,6 +9,7 @@ import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.internal.tag.FlacPicture
 import io.github.yuroyami.kiteaudio.codec.internal.tag.VorbisComment
+import io.github.yuroyami.kiteaudio.codec.internal.tag.WantedPictures
 import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
 
 /**
@@ -63,8 +64,24 @@ internal object OggTagWriter {
         options: DecodeOptions,
         sourceEnd: Long = reader.size,
         chaptersPreservedElsewhere: Boolean = false,
+    ) = plan(reader, tags, options, sourceEnd, chaptersPreservedElsewhere).invoke(sink)
+
+    /**
+     * Builds the new headers and checks how the file ends, so that a refusal
+     * comes before any output. The result writes the file.
+     *
+     * [keepsLoudness] says that the loudness comments in the bundle come from
+     * this file. Others are restated under the names this codec uses.
+     */
+    fun plan(
+        reader: SourceReader,
+        tags: TagBundle,
+        options: DecodeOptions,
+        sourceEnd: Long = reader.size,
+        chaptersPreservedElsewhere: Boolean = false,
         prepared: OggAnalyser.Parsed? = null,
-    ) {
+        keepsLoudness: Boolean = true,
+    ): (AudioSink) -> Unit {
         val parsed = prepared ?: prepare(reader, options)
         val stream = parsed.audio ?: throw CorruptStreamException("the prepared Ogg stream has no audio")
 
@@ -83,22 +100,61 @@ internal object OggTagWriter {
         }
 
         val commentIndex = commentIndex(stream.codec, headers)
-        headers[commentIndex] = buildComment(stream.codec, tags, headers, commentIndex, chaptersPreservedElsewhere)
+        val wanted = WantedPictures(tags)
+        headers[commentIndex] =
+            buildComment(stream.codec, tags, headers, commentIndex, chaptersPreservedElsewhere, keepsLoudness, wanted)
         if (stream.codec == AudioCodec.FLAC) {
-            rebuildFlacPictures(headers, tags)
+            rebuildFlacPictures(headers, tags, wanted)
         }
 
-        val writer = PageWriter(sink, serial)
         val ogg = OggReader(reader, options)
-        if (parsed.streams.size > 1) {
-            copyMultiplexed(ogg, reader, parsed, headers, sourceEnd, writer)
-            return
+        if (sourceEnd >= 0) requireWholePages(ogg, reader, serial, parsed.audioStartOffset, sourceEnd)
+        return { sink ->
+            val writer = PageWriter(sink, serial)
+            if (parsed.streams.size > 1) {
+                copyMultiplexed(ogg, reader, parsed, headers, sourceEnd, writer)
+            } else {
+                writeIdentification(writer, headers)
+                writeOtherHeaders(writer, headers)
+                copyAudioPages(ogg, reader, serial, parsed.audioStartOffset, sourceEnd, writer)
+            }
         }
-
-        writeIdentification(writer, headers)
-        writeOtherHeaders(writer, headers)
-        copyAudioPages(ogg, reader, serial, parsed.audioStartOffset, sourceEnd, writer)
     }
+
+    /**
+     * Refuses a file that was cut inside a page.
+     *
+     * A recording that was interrupted has no page marked as the last one.
+     * That is no obstacle to a tag edit as long as the last page is whole, and
+     * one read near the end tells. A file that ends in anything else, such as
+     * data behind the stream, is walked to its marked last page.
+     */
+    private fun requireWholePages(ogg: OggReader, reader: SourceReader, serial: Int, from: Long, to: Long) {
+        if (to <= from) return
+        val window = minOf(to - from, MAX_PAGE_BYTES.toLong()).toInt()
+        val tail = ByteArray(window)
+        reader.seek(to - window)
+        if (reader.readSome(tail, 0, window) == window) {
+            for (at in window - PAGE_HEADER_BYTES downTo 0) {
+                if (!matches(tail, at, "OggS")) continue
+                val segments = tail[at + PAGE_HEADER_BYTES - 1].toInt() and 0xFF
+                if (segments > window - at - PAGE_HEADER_BYTES) continue
+                var size = PAGE_HEADER_BYTES + segments
+                for (index in 0 until segments) size += tail[at + PAGE_HEADER_BYTES + index].toInt() and 0xFF
+                if (size == window - at) return
+            }
+        }
+        var at = from
+        while (at < to) {
+            val page = ogg.pageAt(at) ?: break
+            at = page.offset + page.byteLength
+            if (page.serialNumber == serial && page.isLast) return
+        }
+        throw TruncatedStreamException("the Ogg logical stream ends inside a page", at)
+    }
+
+    private const val PAGE_HEADER_BYTES = 27
+    private const val MAX_PAGE_BYTES = PAGE_HEADER_BYTES + 255 + 255 * 255
 
     /** The identification packet has a page to itself, which is what every mapping requires and what a reader looking for it expects. */
     private fun writeIdentification(writer: PageWriter, headers: List<ByteArray>) {
@@ -172,8 +228,7 @@ internal object OggTagWriter {
             }
             if (page.isLast) open.remove(page.serialNumber)
         }
-        if (serial in open) {
-            // As for a single stream, an unterminated stream is not rewritten.
+        if (serial in open && at != sourceEnd) {
             throw TruncatedStreamException("the Ogg logical stream ends before an end-of-stream page", at)
         }
         writer.copyOriginalRemainder(reader, at, sourceEnd)
@@ -208,6 +263,8 @@ internal object OggTagWriter {
         headers: List<ByteArray>,
         commentIndex: Int,
         chaptersPreservedElsewhere: Boolean,
+        keepsLoudness: Boolean,
+        wanted: WantedPictures,
     ): ByteArray {
         val vendor = existingVendor(codec, headers, commentIndex)
         val body = VorbisComment.build(
@@ -217,6 +274,10 @@ internal object OggTagWriter {
             includePictures = codec != AudioCodec.FLAC,
             chaptersPreservedElsewhere = chaptersPreservedElsewhere,
             preservedVendor = vendor,
+            opus = codec == AudioCodec.OPUS,
+            rewrites = true,
+            keepsLoudness = keepsLoudness,
+            wanted = wanted,
         )
         val suffix = existingCommentSuffix(codec, headers, commentIndex)
         return when (codec) {
@@ -374,11 +435,9 @@ internal object OggTagWriter {
                 return
             }
         }
-        // Rebuilding the headers of an unterminated logical stream would turn
-        // a malformed input into another malformed file and, for a bounded
-        // source, could silently drop bytes at the rewrite boundary. Tag
-        // editing therefore requires the stream's explicit EOS page even when
-        // tolerant probing was requested.
+        // Nothing marks the end of an interrupted recording. Its pages are as
+        // good as before when the last one ends with the file.
+        if (size >= 0 && at == size) return
         throw TruncatedStreamException(
             "the Ogg logical stream ends before an end-of-stream page",
             at,
@@ -412,7 +471,7 @@ internal object OggTagWriter {
      * Leaving the original packet in place while adding a base64 comment would
      * duplicate it and make `removePictures()` ineffective.
      */
-    private fun rebuildFlacPictures(headers: MutableList<ByteArray>, tags: TagBundle) {
+    private fun rebuildFlacPictures(headers: MutableList<ByteArray>, tags: TagBundle, wanted: WantedPictures) {
         val identification = headers.firstOrNull() ?: throw CorruptStreamException(
             "the Ogg FLAC identification packet is missing",
         )
@@ -430,8 +489,7 @@ internal object OggTagWriter {
         var insertAt = metadata.size
         while (insertAt > 1 && metadata[insertAt - 1][0].toInt() and 0x7F == 1) insertAt--
         val pictures = ArrayList<ByteArray>(tags.pictures.size)
-        for (picture in tags.pictures) {
-            val body = FlacPicture.build(picture)
+        for (body in FlacPicture.blocksFor(tags, wanted)) {
             if (body.size > 0xFF_FFFF) {
                 throw UnsupportedFeatureException(
                     "an Ogg FLAC picture larger than 16,777,215 bytes",

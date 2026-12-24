@@ -183,34 +183,38 @@ internal object FlacMetadata {
                 TYPE_VORBIS_COMMENT -> {
                     if (length > 0) {
                         val body = reader.readBytes(length)
-                        VorbisComment.parse(
+                        val block = VorbisComment.parse(
                             body,
                             0,
                             body.size,
                             bodyAt,
                             length.toLong() + 4,
                             options,
+                            recover = true,
+                        ) ?: RawTagBlock(
+                            // Not even the vendor can be read. A writer has to
+                            // know that something is here.
+                            TagFormat.VORBIS_COMMENT, bodyAt, length.toLong() + 4,
+                            listOf(RawTagEntry("VORBIS_COMMENT", binary = body).markUnreadableTag()),
                         )
-                            ?.let { tagBlocks.add(it) }
+                        tagBlocks.add(block)
                     }
                 }
 
                 TYPE_PICTURE -> {
                     if (length > 0) {
                         val body = reader.readBytes(length)
-                        FlacPicture.parse(body, options)?.let { picture ->
-                            if (pictureBlockOffset < 0) pictureBlockOffset = bodyAt
-                            // Pictures are carried as the same entry shape a
-                            // Vorbis comment uses, so one assembler handles
-                            // both.
-                            pictures.add(
-                                RawTagEntry(
-                                    "METADATA_BLOCK_PICTURE",
-                                    binary = body,
-                                    text = picture.mimeType,
-                                ),
-                            )
-                        }
+                        if (pictureBlockOffset < 0) pictureBlockOffset = bodyAt
+                        // Pictures are carried as the same entry shape a
+                        // Vorbis comment uses, so one assembler handles both.
+                        // One that cannot be read has no media type.
+                        pictures.add(
+                            RawTagEntry(
+                                "METADATA_BLOCK_PICTURE",
+                                binary = body,
+                                text = FlacPicture.parse(body, options)?.mimeType,
+                            ),
+                        )
                     }
                 }
             }

@@ -22,7 +22,8 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagPicture
  * A malformed frame stops the frame, not the block. Tag blocks written by
  * decades of different programs are the least reliable bytes in any audio
  * file, and a reader that gave up on the first bad frame would return nothing
- * for a great many real files.
+ * for a great many real files. A frame that cannot be read is kept as it was
+ * stored, so a rewrite of the tag does not lose it.
  */
 internal object Id3v2Reader {
 
@@ -89,22 +90,8 @@ internal object Id3v2Reader {
         val flags = bytes[offset + 5].toInt() and 0xFF
         val declaredSize = readSyncsafe(bytes, offset + 6) ?: return null
 
-        if (flags and 0x10 != 0) {
-            val footer = offset + HEADER_SIZE + declaredSize
-            if (footer > bytes.size - HEADER_SIZE ||
-                bytes[footer].toInt() != '3'.code ||
-                bytes[footer + 1].toInt() != 'D'.code ||
-                bytes[footer + 2].toInt() != 'I'.code ||
-                bytes[footer + 3] != bytes[offset + 3] ||
-                bytes[footer + 4] != bytes[offset + 4] ||
-                bytes[footer + 5] != bytes[offset + 5]
-            ) {
-                return null
-            }
-            for (index in 6..9) {
-                if (bytes[footer + index] != bytes[offset + index]) return null
-            }
-        }
+        // A footer only serves to find the tag from its end. The header has
+        // said everything already, so a footer that differs changes nothing.
 
         // A tag compressed as a whole is a version 2.2 feature that no writer
         // ever produced, and the specification does not say how to undo it.
@@ -155,122 +142,172 @@ internal object Id3v2Reader {
         var position = from
         val nameSize = if (major == 2) 3 else 4
         val headerSize = if (major == 2) 6 else 10
+        val used = usedEnd(body, from, end)
         while (position <= end - headerSize) {
             // Padding is a run of zero bytes, and it means the frames are over.
             if (body[position].toInt() == 0) break
 
-            val name = frameName(body, position, nameSize)
-            var size = when (major) {
+            val dataStart = position + headerSize
+            val size = when (major) {
                 2 -> readUInt24(body, position + 3)
-                4 -> readSyncsafe(body, position + 4) ?: break
+                4 -> frameSize24(body, position, end, used)
                 else -> readUInt32(body, position + 4)
             }
-            var frameFlags = 0
-            if (major >= 3) {
-                frameFlags = ((body[position + 8].toInt() and 0xFF) shl 8) or
-                    (body[position + 9].toInt() and 0xFF)
+            val flags = if (major < 3) 0 else {
+                ((body[position + 8].toInt() and 0xFF) shl 8) or (body[position + 9].toInt() and 0xFF)
             }
-            var dataStart = position + headerSize
+            val name = frameName(body, position, nameSize)
+            // Text frames of a v2.2 tag were sometimes copied into a newer
+            // one with their three-letter name and a zero after it.
+            val oldName = if (major >= 3 && name.isEmpty() && body[position + 3].toInt() == 0) {
+                frameName(body, position, 3)
+            } else ""
 
-            // A version 2.4 writer that used plain sizes is a known bug in
-            // several programs. When the syncsafe reading runs past the end
-            // and the plain reading fits exactly, the plain one was meant.
-            if (major == 4 && (size < 0 || size > end - dataStart)) {
-                val plain = readUInt32(body, position + 4)
-                if (plain in 0..(end - dataStart)) size = plain
+            if (size < 0 || size > end - dataStart) {
+                // A last frame that was cut short is kept as far as it goes.
+                if (name.isNotEmpty() && dataStart < end) {
+                    entries.add(unreadable(name, storedFrame(body, position, dataStart, end, major, flags, globalUnsynchronised)))
+                }
+                break
             }
-
-            if (size < 0 || size > end - dataStart) break
-
             val dataEnd = dataStart + size
-            if (major >= 3) {
-                val reservedFlags = if (major == 4) {
-                    frameFlags and 0x8FB0
-                } else {
-                    frameFlags and 0x1F1F
-                }
-                if (reservedFlags != 0) {
-                    position = dataEnd
-                    continue
-                }
-
-                // The two versions put the same flags in different bits, and
-                // then write the extra bytes those flags announce in a
-                // different order. Both differences matter, so both are here.
-                val compressed: Boolean
-                val encrypted: Boolean
-                val grouped: Boolean
-                val hasDataLength: Boolean
-                val frameUnsynchronised: Boolean
-                if (major == 4) {
-                    grouped = frameFlags and 0x0040 != 0
-                    compressed = frameFlags and 0x0008 != 0
-                    encrypted = frameFlags and 0x0004 != 0
-                    frameUnsynchronised = frameFlags and 0x0002 != 0
-                    hasDataLength = frameFlags and 0x0001 != 0
-                } else {
-                    compressed = frameFlags and 0x0080 != 0
-                    encrypted = frameFlags and 0x0040 != 0
-                    grouped = frameFlags and 0x0020 != 0
-                    frameUnsynchronised = false
-                    hasDataLength = false
-                }
-
-                if (compressed || encrypted) {
-                    // These need inflate or a format-specific decryptor, which
-                    // this module does not carry, and parsing their payload as
-                    // clear text would be wrong. They are kept exactly as
-                    // stored instead, so rewriting the tag does not lose them.
-                    // A version 2.4 frame under the tag-wide unsynchronisation
-                    // flag is still unsynchronised, which its own flag then
-                    // records, because the tag it is written into may not be.
-                    if (name.isNotEmpty()) {
-                        val keptFlags = if (globalUnsynchronised) frameFlags or 0x0002 else frameFlags
-                        entries.add(
-                            RawTagEntry(
-                                name,
-                                binary = body.copyOfRange(dataStart, dataEnd),
-                                id3FrameFlags = keptFlags,
-                            ),
-                        )
-                    }
-                    position = dataEnd
-                    continue
-                }
-                if (frameUnsynchronised || globalUnsynchronised) {
-                    val clean = undoUnsynchronisation(body.copyOfRange(dataStart, dataEnd))
-                    val prefixBytes = (if (grouped) 1 else 0) + (if (hasDataLength) 4 else 0)
-                    if (name.isNotEmpty() && prefixBytes < clean.size) {
-                        parseFrame(name, clean, prefixBytes, clean.size, major, entries, chapterDepth, options)
-                    }
-                    position = dataEnd
-                    continue
-                }
-                if (major == 4) {
-                    val prefixBytes =
-                        (if (grouped) 1 else 0) +
-                            (if (encrypted) 1 else 0) +
-                            (if (hasDataLength) 4 else 0)
-                    if (prefixBytes > dataEnd - dataStart) {
-                        position = dataEnd
-                        continue
-                    }
-                    dataStart += prefixBytes
-                } else {
-                    val prefixBytes = (if (encrypted) 1 else 0) + (if (grouped) 1 else 0)
-                    if (prefixBytes > dataEnd - dataStart) {
-                        position = dataEnd
-                        continue
-                    }
-                    dataStart += prefixBytes
-                }
-            }
-
-            if (name.isNotEmpty()) {
-                parseFrame(name, body, dataStart, dataEnd, major, entries, chapterDepth, options)
-            }
             position = dataEnd
+            if (size == 0) continue
+
+            val stored = storedFrame(body, dataStart - headerSize, dataStart, dataEnd, major, flags, globalUnsynchronised)
+            if (name.isEmpty()) {
+                val mapped = if (oldName.isEmpty()) null else Id3v22Frames.identifier(oldName, major)
+                if (mapped != null && mapped.startsWith("T")) {
+                    readFrame(mapped, body, dataStart, dataEnd, major, stored, entries, chapterDepth, options)
+                } else {
+                    val shown = oldName.ifEmpty { TagText.decodeLatin1(body, dataStart - headerSize, nameSize, options) }
+                    entries.add(unreadable(shown, stored))
+                }
+                continue
+            }
+            readFrame(name, body, dataStart, dataEnd, major, stored, entries, chapterDepth, options)
         }
+    }
+
+    /**
+     * A version 2.4 frame under the tag-wide unsynchronisation flag is still
+     * unsynchronised, which its own flag then records, because the tag it is
+     * written into may not be.
+     */
+    private fun storedFrame(
+        body: ByteArray,
+        header: Int,
+        from: Int,
+        to: Int,
+        major: Int,
+        flags: Int,
+        globalUnsynchronised: Boolean,
+    ): Id3StoredFrame {
+        val nameSize = if (major == 2) 3 else 4
+        return Id3StoredFrame(
+            major, body.copyOfRange(header, header + nameSize),
+            if (globalUnsynchronised) flags or 0x0002 else flags, body, from, to,
+        )
+    }
+
+    /** A frame nobody can interpret here, kept with its flags and its stored payload. */
+    private fun unreadable(name: String, stored: Id3StoredFrame): RawTagEntry {
+        stored.entryCount = 1
+        return RawTagEntry(name, binary = stored.payload(), id3FrameFlags = stored.flags)
+            .withId3Frame(stored).markUnreadableId3Frame()
+    }
+
+    /** Undoes what the frame flags announce, parses the frame and links its entries to it. */
+    private fun readFrame(
+        name: String,
+        body: ByteArray,
+        dataStart: Int,
+        dataEnd: Int,
+        major: Int,
+        stored: Id3StoredFrame,
+        entries: MutableList<RawTagEntry>,
+        chapterDepth: Int,
+        options: DecodeOptions,
+    ) {
+        // The two versions put the same flags in different bits, and then
+        // write the extra bytes those flags announce in a different order.
+        // Both differences matter, so both are here.
+        val flags = stored.flags
+        val reserved = when (major) {
+            4 -> flags and 0x8FB0
+            3 -> flags and 0x1F1F
+            else -> 0
+        }
+        if (reserved != 0) {
+            entries.add(unreadable(name, stored))
+            return
+        }
+        if (major >= 3 && flags and (if (major == 4) 0x000C else 0x00C0) != 0) {
+            // Compressed and encrypted frames need inflate or a
+            // format-specific decryptor, which this module does not carry, and
+            // parsing their payload as clear text would be wrong. They are
+            // kept exactly as stored, so rewriting the tag does not lose them.
+            stored.entryCount = 1
+            entries.add(RawTagEntry(name, binary = stored.payload(), id3FrameFlags = flags).withId3Frame(stored))
+            return
+        }
+        var data = body
+        var start = dataStart
+        var end = dataEnd
+        if (major == 4 && flags and 0x0002 != 0) {
+            data = undoUnsynchronisation(stored.payload())
+            start = 0
+            end = data.size
+        }
+        if (major >= 3 && flags and (if (major == 4) 0x0040 else 0x0020) != 0) start++
+        if (major == 4 && flags and 0x0001 != 0) start += 4
+        if (start == end) return
+
+        val before = entries.size
+        val complete = start < end && parseFrame(name, data, start, end, major, entries, chapterDepth, options)
+        if (entries.size == before) {
+            if (!complete) entries.add(unreadable(name, stored))
+            return
+        }
+        stored.entryCount = entries.size - before
+        stored.damaged = !complete
+        for (index in before until entries.size) entries[index].withId3Frame(stored)
+    }
+
+    /** One past the last byte that is not zero, so everything behind it is padding. */
+    internal fun usedEnd(body: ByteArray, from: Int, end: Int): Int {
+        var at = end
+        while (at > from && body[at - 1].toInt() == 0) at--
+        return at
+    }
+
+    /**
+     * The size of the v2.4 frame whose header is at [at].
+     *
+     * It should be syncsafe, but several programs wrote an ordinary 32-bit
+     * number. A byte above 127 can only be the second kind. Where both
+     * readings are possible, the one that ends at another frame, at the
+     * padding or at the end of the tag is the one that was meant.
+     */
+    internal fun frameSize24(body: ByteArray, at: Int, end: Int, used: Int): Int {
+        val plain = readUInt32(body, at + 4)
+        val syncsafe = readSyncsafe(body, at + 4) ?: return plain
+        val dataStart = at + 10
+        if (plain == syncsafe || plain !in 0..(end - dataStart)) return syncsafe
+        if (syncsafe > end - dataStart) return plain
+        fun endsWell(next: Int): Boolean {
+            if (next >= used) return true
+            if (next > end - 10 || frameName(body, next, 4).isEmpty()) return false
+            val size = readSyncsafe(body, next + 4) ?: readUInt32(body, next + 4)
+            return size in 0..(end - next - 10)
+        }
+        return if (!endsWell(dataStart + syncsafe) && endsWell(dataStart + plain)) plain else syncsafe
+    }
+
+    /** Text frames, by name. Three of the iTunes ones do not begin with a T. */
+    internal fun isTextFrame(name: String): Boolean = name.startsWith("T") || when (name) {
+        "GRP1", "GP1", "MVNM", "MVN", "MVIN", "MVI", "WFED", "WFD" -> true
+        else -> false
     }
 
     /** The frame identifier, or an empty string when the bytes are not one. */
@@ -285,6 +322,7 @@ internal object Id3v2Reader {
         return chars.concatToString()
     }
 
+    /** Reads one clear frame. False when some or all of it could not be interpreted. */
     private fun parseFrame(
         name: String,
         body: ByteArray,
@@ -294,56 +332,37 @@ internal object Id3v2Reader {
         into: MutableList<RawTagEntry>,
         chapterDepth: Int,
         options: DecodeOptions,
-    ) {
-        if (end <= start) return
-        val carriesEncoding = name.startsWith("T") ||
-            name == "WXX" ||
-            name == "WXXX" ||
-            name == "COM" ||
-            name == "COMM" ||
-            name == "ULT" ||
-            name == "USLT" ||
-            name == "PIC" ||
-            name == "APIC"
-        if (carriesEncoding) {
-            val encoding = body[start].toInt() and 0xFF
-            val highest = if (major == 4) TagText.UTF8 else TagText.UTF16_BOM
-            if (encoding !in TagText.LATIN1..highest) return
+    ): Boolean {
+        val isText = isTextFrame(name)
+        val carriesEncoding = isText || when (name) {
+            "WXX", "WXXX", "COM", "COMM", "ULT", "USLT", "PIC", "APIC" -> true
+            else -> false
         }
-        when {
+        // Encodings 2 and 3 belong to version 2.4, but writers use them in
+        // older tags too, and they mean the same there.
+        val encoding = body[start].toInt() and 0xFF
+        if (carriesEncoding && encoding !in TagText.LATIN1..TagText.UTF8) return false
+        val text = Id3FrameText(body, encoding, options)
+        return when {
             // Text frames, which is most of them. TXXX carries its own key.
-            name == "TXX" || name == "TXXX" ->
-                readUserText(name, body, start, end, major, into, options)
+            name == "TXX" || name == "TXXX" -> readUserText(name, body, start, end, major, into, text)
 
-            name.startsWith("T") -> {
-                val encoding = body[start].toInt() and 0xFF
-                forEachTextValue(body, start + 1, end, encoding, major, options) { value ->
-                    if (TagMapping.id3UsesSlashList(name, major)) {
-                        for (part in value.split('/')) into.add(RawTagEntry(name, text = part))
-                    } else {
-                        into.add(RawTagEntry(name, text = value))
-                    }
-                }
+            isText -> forEachTextValue(body, start + 1, end, major, text) { value ->
+                into.add(RawTagEntry(name, text = value))
             }
 
             name == "WXX" || name == "WXXX" ->
-                readUserUrl(name, body, start, end, into, options)
+                readUserUrl(name, body, start, end, into, text, options)
 
             // The other URL frames hold one Latin-1 string and nothing else.
-            name.startsWith("W") -> {
-                into.add(
-                    RawTagEntry(
-                        name,
-                        text = TagText.decodeLatin1(body, start, end - start, options),
-                    ),
-                )
-            }
+            name.startsWith("W") ->
+                into.add(RawTagEntry(name, text = TagText.decodeLatin1(body, start, end - start, options)))
 
             name == "COM" || name == "COMM" || name == "ULT" || name == "USLT" ->
-                readCommentLike(name, body, start, end, into, options)
+                readCommentLike(name, body, start, end, into, text, options)
 
             name == "PIC" || name == "APIC" ->
-                readPicture(name, body, start, end, into, options)
+                readPicture(name, body, start, end, into, text, options)
 
             name == "UFI" || name == "UFID" ->
                 readUniqueFileId(name, body, start, end, into, options)
@@ -351,12 +370,9 @@ internal object Id3v2Reader {
             name == "CHAP" ->
                 readChapter(name, body, start, end, major, into, chapterDepth, options)
 
-            name == "CTOC" -> {
-                // The table of contents only orders chapters that are already
-                // in their own frames, so it is kept raw and not modelled.
-                into.add(RawTagEntry(name, binary = body.copyOfRange(start, end)))
-            }
-
+            // The table of contents, CTOC, only orders chapters that are
+            // already in their own frames, so like every frame without a
+            // model it is kept raw.
             else -> into.add(RawTagEntry(name, binary = body.copyOfRange(start, end)))
         }
     }
@@ -367,42 +383,32 @@ internal object Id3v2Reader {
      * Version 2.4 allows several values in one frame, separated by the
      * encoding's terminator. Earlier versions hold one value, and a null in
      * the middle of one of those is a writer's mistake rather than a
-     * separator, so only version 2.4 splits.
+     * separator, so only version 2.4 splits. False when a value is malformed.
      */
     private inline fun forEachTextValue(
         body: ByteArray,
         start: Int,
         end: Int,
-        encoding: Int,
         major: Int,
-        options: DecodeOptions,
+        text: Id3FrameText,
         consume: (String) -> Unit,
-    ) {
+    ): Boolean {
         if (major < 4) {
-            val terminator = TagText.findTerminator(body, start, end, encoding)
-            decodeTextValue(body, start, terminator, encoding, options)?.let(consume)
-            return
+            consume(text.decodeTerminated(start, end) ?: return false)
+            return true
         }
+        val terminatorSize = TagText.terminatorSize(text.encoding)
+        var complete = true
         var position = start
         while (position < end) {
-            val terminator = TagText.findTerminator(body, position, end, encoding)
-            decodeTextValue(body, position, terminator, encoding, options)?.let(consume)
-            position = terminator + TagText.terminatorSize(encoding)
+            // A single zero byte behind wide text is half a terminator.
+            if (terminatorSize == 2 && position == end - 1 && body[position].toInt() == 0) break
+            val terminator = TagText.findTerminator(body, position, end, text.encoding)
+            val value = text.decode(position, terminator)
+            if (value == null) complete = false else consume(value)
+            position = terminator + terminatorSize
         }
-    }
-
-    /** Keeps an encoded empty string distinct from malformed text. */
-    private fun decodeTextValue(
-        body: ByteArray,
-        start: Int,
-        end: Int,
-        encoding: Int,
-        options: DecodeOptions,
-    ): String? {
-        val length = end - start
-        if (encoding == TagText.UTF8) return TagText.decodeUtf8OrNull(body, start, length, options)
-        if ((encoding == TagText.UTF16_BOM || encoding == TagText.UTF16_BE) && length % 2 != 0) return null
-        return TagText.decode(body, start, length, encoding, options)
+        return complete
     }
 
     private fun readUserText(
@@ -412,18 +418,14 @@ internal object Id3v2Reader {
         end: Int,
         major: Int,
         into: MutableList<RawTagEntry>,
-        options: DecodeOptions,
-    ) {
-        val encoding = body[start].toInt() and 0xFF
-        val descriptionEnd = TagText.findTerminator(body, start + 1, end, encoding)
-        val description = decodeTextValue(body, start + 1, descriptionEnd, encoding, options) ?: return
-        val valueStart = descriptionEnd + TagText.terminatorSize(encoding)
-        if (valueStart > end) return
-        if (valueStart == end) {
-            into.add(RawTagEntry(name, text = "", description = description))
-            return
-        }
-        forEachTextValue(body, valueStart, end, encoding, major, options) { value ->
+        text: Id3FrameText,
+    ): Boolean {
+        val descriptionEnd = TagText.findTerminator(body, start + 1, end, text.encoding)
+        val description = text.decode(start + 1, descriptionEnd) ?: return false
+        val valueStart = descriptionEnd + TagText.terminatorSize(text.encoding)
+        if (valueStart > end) return false
+        if (valueStart == end) return into.add(RawTagEntry(name, text = "", description = description))
+        return forEachTextValue(body, valueStart, end, major, text) { value ->
             into.add(RawTagEntry(name, text = value, description = description))
         }
     }
@@ -434,22 +436,16 @@ internal object Id3v2Reader {
         start: Int,
         end: Int,
         into: MutableList<RawTagEntry>,
+        text: Id3FrameText,
         options: DecodeOptions,
-    ) {
-        val encoding = body[start].toInt() and 0xFF
-        val descriptionEnd = TagText.findTerminator(body, start + 1, end, encoding)
-        val description = TagText.decode(
-            body,
-            start + 1,
-            descriptionEnd - start - 1,
-            encoding,
-            options,
-        )
-        val valueStart = descriptionEnd + TagText.terminatorSize(encoding)
-        if (valueStart > end) return
+    ): Boolean {
+        val descriptionEnd = TagText.findTerminator(body, start + 1, end, text.encoding)
+        val description = text.decode(start + 1, descriptionEnd) ?: return false
+        val valueStart = descriptionEnd + TagText.terminatorSize(text.encoding)
+        if (valueStart > end) return false
         // The URL itself is always Latin-1, whatever the description used.
         val value = TagText.decodeLatin1(body, valueStart, end - valueStart, options)
-        into.add(RawTagEntry(name, text = value, description = description))
+        return into.add(RawTagEntry(name, text = value, description = description))
     }
 
     /** Comments and unsynchronised lyrics share a layout. */
@@ -459,23 +455,17 @@ internal object Id3v2Reader {
         start: Int,
         end: Int,
         into: MutableList<RawTagEntry>,
+        text: Id3FrameText,
         options: DecodeOptions,
-    ) {
-        if (end - start < 4) return
-        val encoding = body[start].toInt() and 0xFF
+    ): Boolean {
+        if (end - start < 4) return false
         val language = TagText.decodeLatin1(body, start + 1, 3, options)
-        val descriptionEnd = TagText.findTerminator(body, start + 4, end, encoding)
-        val description = TagText.decode(
-            body,
-            start + 4,
-            descriptionEnd - start - 4,
-            encoding,
-            options,
-        )
-        val valueStart = descriptionEnd + TagText.terminatorSize(encoding)
-        if (valueStart > end) return
-        val value = TagText.decode(body, valueStart, end - valueStart, encoding, options)
-        into.add(RawTagEntry(name, text = value, language = language, description = description))
+        val descriptionEnd = TagText.findTerminator(body, start + 4, end, text.encoding)
+        val description = text.decode(start + 4, descriptionEnd) ?: return false
+        val valueStart = descriptionEnd + TagText.terminatorSize(text.encoding)
+        if (valueStart > end) return false
+        val value = text.decodeTerminated(valueStart, end) ?: return false
+        return into.add(RawTagEntry(name, text = value, language = language, description = description))
     }
 
     private fun readUniqueFileId(
@@ -485,15 +475,15 @@ internal object Id3v2Reader {
         end: Int,
         into: MutableList<RawTagEntry>,
         options: DecodeOptions,
-    ) {
+    ): Boolean {
         val ownerEnd = TagText.findTerminator(body, start, end, TagText.LATIN1)
         val owner = TagText.decodeLatin1(body, start, ownerEnd - start, options)
         val valueStart = ownerEnd + 1
-        if (valueStart > end) return
+        if (valueStart > end) return false
         // Identifiers are binary. The text view is useful for owners whose
         // convention uses text, and the complete bytes remain available.
         val raw = body.copyOfRange(valueStart, end)
-        into.add(
+        return into.add(
             RawTagEntry(
                 name,
                 text = TagText.decodeLatin1(raw, 0, raw.size, options),
@@ -509,14 +499,14 @@ internal object Id3v2Reader {
         start: Int,
         end: Int,
         into: MutableList<RawTagEntry>,
+        text: Id3FrameText,
         options: DecodeOptions,
-    ) {
-        val encoding = body[start].toInt() and 0xFF
+    ): Boolean {
         var position = start + 1
         val mimeType: String
         if (name == "PIC") {
             // Version 2.2 stores a three-character image format such as JPG.
-            if (position + 3 > end) return
+            if (position + 3 > end) return false
             val kind = TagText.decodeLatin1(body, position, 3, options)
             mimeType = when (kind.uppercase()) {
                 "JPG" -> "image/jpeg"
@@ -524,6 +514,7 @@ internal object Id3v2Reader {
                 "GIF" -> "image/gif"
                 "BMP" -> "image/bmp"
                 "WEB" -> "image/webp"
+                LINK -> LINK
                 else -> "image/$kind"
             }
             position += 3
@@ -533,7 +524,7 @@ internal object Id3v2Reader {
             // Writers that put "JPEG" or "PNG" here instead of a media type
             // are common enough to be worth understanding.
             mimeType = when {
-                stated.contains('/') -> stated
+                stated == LINK || stated.contains('/') -> stated
                 stated.equals("JPEG", true) || stated.equals("JPG", true) -> "image/jpeg"
                 stated.equals("PNG", true) -> "image/png"
                 stated.isEmpty() -> "image/jpeg"
@@ -541,20 +532,14 @@ internal object Id3v2Reader {
             }
             position = mimeEnd + 1
         }
-        if (position >= end) return
+        if (position >= end) return false
         val pictureType = body[position].toInt() and 0xFF
         position += 1
-        val descriptionEnd = TagText.findTerminator(body, position, end, encoding)
-        val description = TagText.decode(
-            body,
-            position,
-            descriptionEnd - position,
-            encoding,
-            options,
-        )
-        val dataStart = descriptionEnd + TagText.terminatorSize(encoding)
-        if (dataStart >= end) return
-        into.add(
+        val descriptionEnd = TagText.findTerminator(body, position, end, text.encoding)
+        val description = text.decode(position, descriptionEnd) ?: return false
+        val dataStart = descriptionEnd + TagText.terminatorSize(text.encoding)
+        if (dataStart >= end) return false
+        return into.add(
             RawTagEntry(
                 name,
                 text = mimeType,
@@ -564,6 +549,9 @@ internal object Id3v2Reader {
             ),
         )
     }
+
+    /** The media type of a picture frame that holds a URL instead of an image. */
+    const val LINK: String = "-->"
 
     /**
      * Reads a chapter frame, which carries its own frames inside it.
@@ -581,14 +569,15 @@ internal object Id3v2Reader {
         into: MutableList<RawTagEntry>,
         chapterDepth: Int,
         options: DecodeOptions,
-    ) {
-        if (chapterDepth >= MAX_CHAPTER_DEPTH) return
+    ): Boolean {
+        if (chapterDepth >= MAX_CHAPTER_DEPTH) return false
         val idEnd = TagText.findTerminator(body, start, end, TagText.LATIN1)
         val id = TagText.decodeLatin1(body, start, idEnd - start, options)
         var position = idEnd + 1
-        if (position < 0 || position > end - 16) return
+        if (position < 0 || position > end - 16) return false
         val startTime = readUInt32(body, position).toLong() and 0xFFFF_FFFFL
         val endTime = readUInt32(body, position + 4).toLong() and 0xFFFF_FFFFL
+        if (id.isEmpty() || endTime < startTime) return false
         position += 16
 
         val nested = EntryList((into as? EntryList)?.budget ?: EntryBudget(options.maxAllocationBytes))
@@ -599,7 +588,7 @@ internal object Id3v2Reader {
         // language holds the timing, so the raw view stays flat. The frame
         // body is kept as well, because the frames nested in it carry more
         // than a title, chapter artwork among them.
-        into.add(
+        return into.add(
             RawTagEntry(
                 name,
                 text = title,
@@ -701,7 +690,7 @@ internal object Id3v2Reader {
     fun chaptersOf(block: RawTagBlock, options: DecodeOptions = DecodeOptions.DEFAULT): List<TagChapter> {
         val chapters = ArrayList<TagChapter>()
         for (entry in block.entries) {
-            if (entry.key != "CHAP") continue
+            if (entry.key != "CHAP" || entry.id3FrameFlags != null) continue
             val timing = entry.language ?: continue
             val separator = timing.indexOf("..")
             if (separator <= 0) continue
@@ -726,13 +715,16 @@ internal object Id3v2Reader {
         return chapters.sortedBy { it.startMillis }
     }
 
+    /** True for a picture frame whose data is the address of an image. */
+    fun isPictureLink(entry: RawTagEntry): Boolean = (entry.key == "APIC" || entry.key == "PIC") && entry.text == LINK
+
     /** Turns the picture entries of a block into the modelled form. */
     fun picturesOf(block: RawTagBlock): List<TagPicture> {
         val pictures = ArrayList<TagPicture>()
         for (entry in block.entries) {
             if (entry.key != "APIC" && entry.key != "PIC") continue
-            // A compressed or encrypted picture frame is not an image.
-            if (entry.id3FrameFlags != null) continue
+            // A frame that was not read is not an image, and neither is a link.
+            if (entry.id3FrameFlags != null || isPictureLink(entry)) continue
             val data = entry.binary ?: continue
             pictures.add(
                 TagPicture(

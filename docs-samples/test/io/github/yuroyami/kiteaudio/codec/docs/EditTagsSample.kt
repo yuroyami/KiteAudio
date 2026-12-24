@@ -48,6 +48,18 @@ class EditTagsSampleTest {
     }
 
     @Test
+    fun customValues() {
+        for (bytes in listOf(Fixtures.flac, AudioKodec.encode(Fixtures.samples, Fixtures.format, EncodeTarget.alac(16), Fixtures.tags))) {
+            // --8<-- [start:custom]
+            val edited = AudioKodec.readTags(bytes).edit { setCustom("MYAPP_ID", "42") }
+            val updated = AudioKodec.writeTags(bytes, edited)
+            val id = AudioKodec.readTags(updated).custom("MYAPP_ID").firstOrNull()
+            // --8<-- [end:custom]
+            assertEquals("42", id)
+        }
+    }
+
+    @Test
     fun writeOptions() {
         val bytes = Fixtures.ffmpegEncode(Fixtures.samples, "options.mp3", "-c:a", "libmp3lame")
         val edited = AudioKodec.readTags(bytes).edit { set(TagField.TITLE, "For an old player") }

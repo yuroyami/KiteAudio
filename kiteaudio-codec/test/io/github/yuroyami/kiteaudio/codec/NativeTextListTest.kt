@@ -119,7 +119,7 @@ class NativeTextListTest {
     }
 
     @Test
-    fun singletonFallbackUsesExistingId3CarriersAndNormalisesDuplicateNativeChunks() {
+    fun singletonFallbackUsesExistingId3CarriersAndKeepsDuplicateNativeChunks() {
         val fields = mapOf(TagField.TITLE to listOf("first", "second", "third"))
         val tags = TagBundle(fields)
         val base = NativeTextListFixtures.append(NativeTextListFixtures.aiff(), fields.getValue(TagField.TITLE).map {
@@ -135,8 +135,9 @@ class NativeTextListTest {
             val written = AudioKodec.writeTags(source, AudioKodec.readTags(source))
             val read = AudioKodec.readTags(written)
             assertEquals(fields, read.fields)
-            assertEquals(1, read.raw.blocksOf(TagFormat.ID3V2_4).size)
-            assertEquals(listOf("first"), read.raw.blocksOf(TagFormat.AIFF_TEXT).flatMap { it.entries }.map { it.text })
+            // The three chunks hold every value, so nobody needs a new tag.
+            assertEquals(AudioKodec.readTags(source).raw.blocksOf(TagFormat.ID3V2_4).size, read.raw.blocksOf(TagFormat.ID3V2_4).size)
+            assertEquals(fields.getValue(TagField.TITLE), read.raw.blocksOf(TagFormat.AIFF_TEXT).flatMap { it.entries }.map { it.text })
             assertContentEquals(NativeTextListFixtures.payload(base), NativeTextListFixtures.payload(NativeTextListFixtures.containerOnly(written)))
             assertEquals(written.size, AudioKodec.writeTags(written, read).size)
         }

@@ -115,8 +115,8 @@ not need a decoder, so the metadata of unsupported audio can still be read and e
 | Tag format | Read | Write | Notes |
 |---|---|---|---|
 | **ID3v2.4** | ✅ | ✅ | Text frames, multi-value frames, `TXXX`, `COMM`, `USLT`, `APIC`, `UFID`, `CHAP`, all four text encodings, frame-level unsynchronization, extended header, appended blocks |
-| **ID3v2.3** | ✅ | ✅ | The same set, with the version's own flag bits, size form and frame differences. Artist, composer and lyricist lists use slashes. A multi-value field that v2.3 cannot hold is refused |
-| **ID3v2.2** | ✅ | upgraded | Three-character frames and three-byte sizes. Writing defaults to v2.4, and a caller can ask for v2.3. A frame without a safe equivalent, such as `CRM`, is left out |
+| **ID3v2.3** | ✅ | ✅ | The same set, with the version's own flag bits, size form and frame differences. Artist, composer and lyricist lists are written with slashes and read as one text. A multi-value field that v2.3 cannot hold is refused |
+| **ID3v2.2** | ✅ | upgraded | Three-character frames and three-byte sizes. Writing defaults to v2.4, and a caller can ask for v2.3. A frame without a safe equivalent, such as `CRM`, is refused by name until the caller removes it |
 | **ID3v1 and v1.1** | ✅ | update only | Never created. An existing block is kept in step with the real tag |
 | **APEv2** | ✅ | ✅ | Header and footer, multi-value text items, binary items, cover art. Found at either end of a file. The tag of a WavPack file, written after its blocks |
 | **APEv1** | ✅ | upgraded | Footer only. Writing produces a v2 block |
@@ -126,8 +126,8 @@ not need a decoder, so the metadata of unsupported audio can still be read and e
 | **ID3v2 in a RIFF or AIFF chunk** | ✅ | ✅ | An `id3 ` or `ID3 ` chunk, chosen explicitly or added by default when native text cannot hold the requested metadata |
 | **Lyrics3v2** | ✅ | ❌ | Read for its content and for its length, because a reader that misses it gets every other trailing offset wrong |
 | **Vorbis comments** | ✅ | ✅ | In FLAC, and in Ogg for every mapping |
-| **FLAC metadata blocks** | ✅ | ✅ | Comment and picture blocks are rewritten. Seek tables, cue sheets and application blocks are carried across untouched. Padding is regenerated, so the next edit does not need to move the audio |
-| **Ogg comment headers** | ✅ | ✅ | Vorbis, Opus, FLAC and Speex. Writing rebuilds the header pages and renumbers the pages after them, with the audio packets untouched. In a file that interleaves several logical streams, the other streams' pages are copied byte for byte |
+| **FLAC metadata blocks** | ✅ | ✅ | Comment and picture blocks are rewritten. Seek tables, cue sheets and application blocks are carried across untouched. Padding is regenerated in the size `TagWriteOptions.padding` asks for |
+| **Ogg comment headers** | ✅ | ✅ | Vorbis, Opus, FLAC and Speex. Writing rebuilds the header pages and renumbers the pages after them, with the audio packets untouched. A file without a marked end is accepted with tolerant options when its last page is whole. In a file that interleaves several logical streams, the other streams' pages are copied byte for byte |
 | **MP4 `ilst`** | ✅ | ✅ | Standard atoms, several values in one item, `trkn`, `disk`, `tmpo`, `cpil`, `gnre`, freeform `----` items, ReplayGain, and JPEG, PNG, GIF and BMP covers. Unknown items are carried across. Only `moov` is rebuilt. Changed chapters are written as Nero `chpl` |
 | **Matroska tags** | ✅ | ❌ | SimpleTags of the segment and of the audio track, mapped by the names of the tagging specification. Chapters of the first edition. Writing is refused before any output |
 
@@ -177,6 +177,9 @@ loses nothing, and an unusual entry is still reachable.
 | ReplayGain 2 and the Opus R128 convention, kept apart | ✅ |
 | Audio payload byte-identical after a tag write | ✅ checked with a full decode comparison |
 | Padding after the frames, so the next edit does not need to move the audio | ✅ |
+| Unchanged entries written back with their own bytes, name and flags | ✅ in every writable format, including entries that cannot be read |
+| A tag whose header is damaged | ✅ never overwritten or shadowed without a request. The edit is refused before output |
+| Custom text values under a name of your own | ✅ `TagEditor.setCustom`, in ID3, Vorbis, APE and MP4 tags |
 | Compressed and encrypted ID3v2 frames kept as stored across an edit in the same version | ✅ |
 | The narrowest text encoding that fits, for older players | ✅ |
 

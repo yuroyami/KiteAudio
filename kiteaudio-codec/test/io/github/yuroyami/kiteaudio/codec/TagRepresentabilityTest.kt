@@ -237,14 +237,13 @@ class TagRepresentabilityTest {
             val length = 10 + (0..3).fold(0) { result, i -> (result shl 7) or (bytes[6 + i].toInt() and 127) }
             bytes.copyOf(length)
         }
-        for (source in listOf(TagStressFixtures.flac(emptyList()), R128TagFixtures.opus())) {
-            val sink = ByteArrayAudioSink()
-            assertFailsWith<UnsupportedFeatureException> {
-                AudioKodec.writeTags((prefix + source).asAudioSource(),
-                    TagBundle(emptyMap(), replayGain = ReplayGain(trackGainDb = 128.0, isR128 = true)), sink)
-            }
-            assertEquals(0L, sink.position)
+        // Only Opus has the 16-bit gain with its limits.
+        val native = ByteArrayAudioSink()
+        assertFailsWith<UnsupportedFeatureException> {
+            AudioKodec.writeTags((prefix + R128TagFixtures.opus()).asAudioSource(),
+                TagBundle(emptyMap(), replayGain = ReplayGain(trackGainDb = 128.0, isR128 = true)), native)
         }
+        assertEquals(0L, native.position)
         for (format in listOf(TagFormat.ID3V2_3, TagFormat.ID3V2_4, TagFormat.APEV2)) {
             for (field in listOf(TagField.TRACK_NUMBER, TagField.DISC_NUMBER, TagField.COMMENT)) {
                 val sink = ByteArrayAudioSink()

@@ -28,8 +28,15 @@ class MusicBrainzTagTest {
                 assertEquals(recording, AudioKodec.readTags(file)[TagField.MUSICBRAINZ_RECORDING_ID], "v2.$version $id")
                 val rewritten = AudioKodec.writeTags(file, AudioKodec.readTags(file), TagWriteOptions(id3Version = 4, padding = 0))
                 val entries = AudioKodec.readTags(rewritten).raw.blocks.flatMap { it.entries }
-                assertEquals(1, entries.count { it.key == "UFID" && it.description == owner })
-                assertTrue(entries.none { it.key == "TXXX" && it.description == "MUSICBRAINZ_RECORDING_ID" })
+                // An untouched frame stays within its version. A conversion
+                // or a change gives the standard one.
+                val stays = version == 4 && id == text
+                assertEquals(if (stays) 0 else 1, entries.count { it.key == "UFID" && it.description == owner })
+                assertEquals(if (stays) 1 else 0, entries.count { it.key == "TXXX" && it.description == "MUSICBRAINZ_RECORDING_ID" })
+                val changed = AudioKodec.writeTags(file, AudioKodec.readTags(file).edit {
+                    set(TagField.MUSICBRAINZ_RECORDING_ID, "b1a9c0e9-d987-4042-ae91-78d6a3267d69")
+                }, TagWriteOptions(id3Version = 4))
+                assertEquals(listOf("UFID"), AudioKodec.readTags(changed).raw.blocks.flatMap { it.entries }.map { it.key })
                 assertContentEquals(audio, rewritten.takeLast(audio.size).toByteArray())
             }
         }

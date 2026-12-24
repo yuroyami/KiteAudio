@@ -134,7 +134,7 @@ internal object Mp4Metadata {
         )
         val body = readBody(reader, moov)
         val base = moov.bodyOffset
-        val children = Mp4Box.children(body, 0, body.size, base)
+        val children = Mp4Box.childrenToRewrite(body, 0, body.size, base)
 
         val items = if (includeTags) Mp4Ilst.build(tags) else null
         val chapters = chapterPlan(reader, tags, body, children, base, options)
@@ -295,8 +295,11 @@ internal object Mp4Metadata {
         private val chapters: ChapterPlan,
     ) {
         private val udta = children.firstOrNull { it.type == "udta" }
-        private val udtaChildren = udta?.let { Mp4Box.children(body, it.bodyOffset.toInt(), it.end.toInt(), base) }.orEmpty()
+        private val udtaChildren = udta?.let { Mp4Box.childrenToRewrite(body, it.bodyOffset.toInt(), it.end.toInt(), base) }.orEmpty()
         private val meta = udta?.let { ItunesMeta.find(body, it, base) }
+        private val metaChildren = meta?.let {
+            Mp4Box.childrenToRewrite(body, it.box.bodyOffset.toInt() + it.prefix, it.box.end.toInt(), base)
+        }.orEmpty()
 
         fun size(padding: Piece?): Long {
             val (moov, top) = build(padding)
@@ -314,7 +317,7 @@ internal object Mp4Metadata {
                 val parts = ArrayList<Piece>()
                 var placed = false
                 var holdsOther = false
-                for (child in meta.children) {
+                for (child in metaChildren) {
                     when (child.type) {
                         "ilst" -> if (!placed) {
                             placed = true

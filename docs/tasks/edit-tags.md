@@ -14,7 +14,11 @@ format.
 
 - `edit { }` starts from the tags the file has, so everything you do not change is kept,
   including entries AudioKodec has no `TagField` for.
-- `set` replaces every value a field had; `add` appends one; `remove` drops the field.
+- `set` replaces every value a field had; `add` appends one; `remove` drops the field, or
+  one value of it.
+- `setCustom` stores a value under a name of your own, in every tag format.
+- A tag that AudioKodec cannot read is never overwritten without being asked. See
+  [Editing](../tags.md#editing).
 - The documentation tests check that the audio bytes of FLAC, WAV, M4A, MP3 and Ogg Vorbis
   files are identical before and after the edit.
 

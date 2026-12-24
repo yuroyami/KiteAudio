@@ -29,7 +29,7 @@ class TagScalingTest {
                 val written = AudioKodec.writeTags(file, tags)
                 val elapsed = (System.nanoTime() - start) / 1_000_000.0
                 val actual = TagStressFixtures.flacComments(written).second
-                if (actual != listOf("TITLE=Changed") + comments) discrepancies.add("$kind:$count output=${actual.size}")
+                if (actual != comments + "TITLE=Changed") discrepancies.add("$kind:$count output=${actual.size}")
                 assertContentEquals(TagStressFixtures.flacAudio(file), TagStressFixtures.flacAudio(written))
                 println("tag-rewrite kind=$kind entries=$count bytes=${file.size} milliseconds=$elapsed")
             }

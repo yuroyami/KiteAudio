@@ -167,6 +167,42 @@
   encode target works on a file, with or without a known frame count, and gives the bytes it gives
   in memory. ALAC was refused before, and FLAC files had no MD5.
 - `Path.openAudioSource` opens a file on WASI while another file is open.
+- Tag edits write back every entry you did not change with its own bytes, name and flags, in ID3,
+  Vorbis, APE, MP4, RIFF and AIFF tags. Before, an edit renamed, converted or dropped entries that
+  AudioKodec does not model or cannot read. A new value goes where the file kept the old one.
+- A tag that is there and cannot be read, such as an ID3 block with a damaged header or a damaged
+  `id3 ` chunk, is no longer shadowed or dropped. The edit raises `UnsupportedFeatureException`
+  before any output until you call `removeRaw` or `clear()`.
+- Breaking: a slash in an artist, composer or lyricist of an ID3v2.2 or 2.3 tag no longer splits the
+  value, so `AC/DC` stays one artist. Several values are still written with slashes in version 2.3.
+- ID3v2.4 tags whose frame sizes are plain numbers, as old iTunes wrote them, are read completely.
+- ID3 text with one zero byte behind UTF-16, UTF-8 text in v2.3 and later strings without their own
+  byte order mark are read. A picture frame that links to an address is not a picture anymore.
+- Upgrading an ID3v2.2 tag keeps the sort names and refuses a frame it cannot convert by name
+  instead of dropping it. Changing between v2.3 and v2.4 converts `IPLS` and `TIPL`, and refuses
+  `RVAD` and `EQUA`.
+- The iTunes grouping frame `GRP1` gives `GROUPING`. Two ID3 comments with one language and
+  description both survive an edit.
+- Chapters and private frames no longer multiply when a WAV, AIFF or MP4 file with two tags is
+  edited.
+- `ReplayGain` that you did not change stays as stored, also with a decimal comma or in two forms.
+  Opus files get R128 names and all other formats get ReplayGain names, converted between the two
+  references. Gains and peaks are written without rounding errors or exponents.
+- FLAC picture blocks with small mistakes and comments without an equals sign survive an edit, and
+  `TagWriteOptions.padding` sets the size of the FLAC padding block.
+- An Ogg file without a marked end, as an interrupted recording leaves, can be tagged with tolerant
+  options when its last page is whole.
+- An APE tag with one unreadable item gives the others, keeps item kinds and flags, and is found at
+  any size. `album_artist` and `disc`, as FFmpeg writes them, are read.
+- MP4 files with zeros at the end of `moov`, `udta` or `meta` can be tagged and keep the title. BMP
+  and WebP covers without a type survive an edit.
+- WAV and AIFF files whose odd last chunk has no pad byte decode and can be tagged. `IPRT` with
+  `3/12` gives track and total, and a damaged INFO list loses no text.
+- Tag writes check everything before the first byte of output, also when the file starts with an ID3
+  tag. A file with many small chunks no longer costs a 64 KiB buffer for each.
+- New: `TagBundle.custom` and `TagEditor.setCustom` hold text under a name of your own in every tag
+  format. `TagEditor.remove(field, value)`, `removePicture`, `removeCustom` and `removeRaw` drop one
+  thing.
 
 ## 0.4.0 - 2026-12-05
 

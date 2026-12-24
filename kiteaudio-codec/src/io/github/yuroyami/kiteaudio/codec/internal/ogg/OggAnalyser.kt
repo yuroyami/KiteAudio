@@ -400,22 +400,20 @@ internal object OggAnalyser {
                             )
                         } else if (bytes[0].toInt() and 0x7F == 6) {
                             val body = bytes.copyOfRange(4, bytes.size)
-                            FlacPicture.parse(body, options)?.let { picture ->
-                                flacPictureBlocks.add(
-                                    RawTagBlock(
-                                        TagFormat.VORBIS_COMMENT,
-                                        packet.startOffset,
-                                        bytes.size.toLong(),
-                                        listOf(
-                                            RawTagEntry(
-                                                "METADATA_BLOCK_PICTURE",
-                                                text = picture.mimeType,
-                                                binary = body,
-                                            ),
+                            flacPictureBlocks.add(
+                                RawTagBlock(
+                                    TagFormat.VORBIS_COMMENT,
+                                    packet.startOffset,
+                                    bytes.size.toLong(),
+                                    listOf(
+                                        RawTagEntry(
+                                            "METADATA_BLOCK_PICTURE",
+                                            text = FlacPicture.parse(body, options)?.mimeType,
+                                            binary = body,
                                         ),
                                     ),
-                                )
-                            }
+                                ),
+                            )
                         }
                     }
                 }

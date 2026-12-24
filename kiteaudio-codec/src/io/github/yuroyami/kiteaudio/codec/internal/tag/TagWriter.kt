@@ -2,15 +2,19 @@ package io.github.yuroyami.kiteaudio.codec.internal.tag
 
 import io.github.yuroyami.kiteaudio.codec.AudioContainer
 import io.github.yuroyami.kiteaudio.codec.AudioSink
+import io.github.yuroyami.kiteaudio.codec.ByteArrayAudioSink
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.internal.container.RiffSizeTable
 import io.github.yuroyami.kiteaudio.codec.internal.container.WaveReader
+import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacTagWriter
+import io.github.yuroyami.kiteaudio.codec.internal.io.SinkWriter
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.internal.mp4.Mp4Metadata
 import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggTagWriter
+import io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock
 import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
 import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import io.github.yuroyami.kiteaudio.codec.tag.TagFormat
@@ -41,6 +45,7 @@ internal object TagWriter {
         options: TagWriteOptions,
     ) {
         validateRequestedFormats(container, options.formats)
+        requireReadable(tags)
         val preparedOgg = if (container == AudioContainer.OGG) OggTagWriter.prepare(reader, reader.options) else null
 
         // A leading ID3 block may sit in front of a real container. Container
@@ -73,7 +78,10 @@ internal object TagWriter {
         } else {
             null
         }
-        if (declaredEnd != null && reader.size >= 0 && declaredEnd > reader.size) {
+        // The size may count a pad byte that the file does not have. The chunk
+        // walk then checks that the last chunk ends with the file.
+        val lacksPad = declaredEnd != null && reader.size >= 0 && declaredEnd == reader.size + 1
+        if (declaredEnd != null && reader.size >= 0 && declaredEnd > reader.size && !lacksPad) {
             throw TruncatedStreamException(
                 "${container?.displayName ?: "the container"} declares $declaredEnd bytes, " +
                     "but the source holds only ${reader.size}",
@@ -81,7 +89,7 @@ internal object TagWriter {
             )
         }
         val externalTrailing = if (containerHasSeparateMetadata) {
-            externalTrailingSpans(reader, existing, declaredEnd)
+            externalTrailingSpans(reader, existing, if (lacksPad) reader.size else declaredEnd)
         } else {
             emptyList()
         }
@@ -185,7 +193,7 @@ internal object TagWriter {
         // containers have their own finite declared end even when the source
         // cannot report a total size.
         val writerSourceEnd = reader.size
-        val containerEnd = declaredEnd
+        val containerEnd = declaredEnd?.let { if (lacksPad) reader.size else it }
             ?: externalTrailing.firstOrNull()?.offset
             ?: writerSourceEnd
         // The MP4 rewrite is worked out in full first, so that a refusal
@@ -199,38 +207,54 @@ internal object TagWriter {
                 sourceEnd = containerEnd,
             )
         } else null
-        if (prefixId3 != null) sink.write(prefixId3)
-        when (container) {
-            AudioContainer.WAV ->
-                writeRiff(
-                    reader, sink, options, rf64 = false, sourceEnd = containerEnd,
-                    preparedId3 = id3, addId3Chunk = addId3Chunk, preparedInfo = preparedInfo, preparedBext = preparedBext,
-                )
-            AudioContainer.RF64 ->
-                writeRiff(
-                    reader, sink, options, rf64 = true, sourceEnd = containerEnd,
-                    preparedId3 = id3, addId3Chunk = addId3Chunk, preparedInfo = preparedInfo, preparedBext = preparedBext,
-                )
-            AudioContainer.AIFF ->
-                writeAiff(
-                    reader, artworkTags, sink, options, sourceEnd = containerEnd,
-                    preparedId3 = id3, addId3Chunk = addId3Chunk,
-                )
-            AudioContainer.FLAC -> io.github.yuroyami.kiteaudio.codec.internal.flac.FlacTagWriter.write(
+        // Loudness comments from another file are restated for this one, because
+        // Opus and the other formats use different names and references.
+        val keepsLoudness = loudnessComments(existing) == loudnessComments(tags.raw.blocks)
+        // The same goes for the other containers with their own metadata.
+        val preparedFlac = if (container == AudioContainer.FLAC) {
+            FlacTagWriter.prepare(
                 reader,
                 artworkTags,
-                sink,
                 reader.options,
                 includeTags = options.formats == null ||
                     TagFormat.VORBIS_COMMENT in options.formats,
                 audioEnd = containerEnd,
                 chaptersPreservedElsewhere = willWriteId3,
+                padding = options.padding,
+                keepsLoudness = keepsLoudness,
             )
-            AudioContainer.OGG -> OggTagWriter.write(
-                reader, artworkTags, sink, reader.options, sourceEnd = containerEnd,
+        } else null
+        val plannedOgg = if (container == AudioContainer.OGG) {
+            OggTagWriter.plan(
+                reader, artworkTags, reader.options, sourceEnd = containerEnd,
                 chaptersPreservedElsewhere = willWriteId3,
                 prepared = preparedOgg,
+                keepsLoudness = keepsLoudness,
             )
+        } else null
+        val preparedChunks = when (container) {
+            AudioContainer.WAV, AudioContainer.RF64 -> prepareRiff(
+                reader, options, rf64 = container == AudioContainer.RF64, sourceEnd = containerEnd,
+                preparedId3 = id3, addId3Chunk = addId3Chunk, info = preparedInfo, bext = preparedBext,
+            )
+            AudioContainer.AIFF -> prepareAiff(
+                reader, artworkTags, options, sourceEnd = containerEnd, preparedId3 = id3, addId3Chunk = addId3Chunk,
+            )
+            else -> null
+        }
+        if (lacksPad && preparedChunks?.lacksPad != true) {
+            throw TruncatedStreamException(
+                "${container?.displayName ?: "the container"} declares $declaredEnd bytes, " +
+                    "but the source holds only ${reader.size}",
+                reader.size,
+            )
+        }
+        val copier = Copier(reader, sink)
+        if (prefixId3 != null) sink.write(prefixId3)
+        when (container) {
+            AudioContainer.WAV, AudioContainer.RF64, AudioContainer.AIFF -> preparedChunks!!.writeTo(copier)
+            AudioContainer.FLAC -> preparedFlac!!.writeTo(sink)
+            AudioContainer.OGG -> plannedOgg!!.invoke(sink)
             AudioContainer.MP4 -> preparedMp4!!.writeTo(sink)
             null,
             AudioContainer.MPEG_AUDIO,
@@ -238,7 +262,7 @@ internal object TagWriter {
             AudioContainer.AC3,
             AudioContainer.DTS,
             AudioContainer.WAVPACK,
-            -> writeAroundAudio(reader, existing, artworkTags, sink, options, ape, id3)
+            -> writeAroundAudio(reader, existing, artworkTags, copier, options, ape, id3)
             else -> throw UnsupportedFeatureException(
                 "writing tags into ${container.displayName}",
                 "AudioKodec cannot write tags into a ${container.displayName} file yet. " +
@@ -250,13 +274,41 @@ internal object TagWriter {
                 reader,
                 externalTrailing,
                 artworkTags,
-                sink,
+                copier,
                 options,
-                suffixStart = containerEnd,
+                suffixStart = if (preparedChunks?.lacksPad == true && byteAt(reader, containerEnd) == 0) {
+                    // The pad byte is there, and only the size left it out.
+                    containerEnd + 1
+                } else {
+                    containerEnd
+                },
                 sourceEnd = if (writerSourceEnd >= 0) writerSourceEnd else Long.MAX_VALUE,
                 ape = ape,
             )
         }
+    }
+
+    /** Refuses to replace a tag that AudioKodec found and could not read. */
+    private fun requireReadable(tags: TagBundle) {
+        for (block in tags.raw.blocks) {
+            val entry = block.entries.firstOrNull { it.isUnreadableTag } ?: continue
+            throw UnsupportedFeatureException(
+                "rewriting an unreadable ${block.format.displayName} tag",
+                "the file has a ${block.format.displayName} tag at byte ${block.offset} that cannot be read, and an edit " +
+                    "would lose what it holds. To replace it, remove its raw entry, whose key is ${entry.key}.",
+            )
+        }
+    }
+
+    private fun loudnessComments(blocks: List<RawTagBlock>): List<Pair<String, String?>> = blocks
+        .filter { it.format == TagFormat.VORBIS_COMMENT }
+        .flatMap { block -> block.entries.filter { Loudness.named(it.key) != null }.map { it.key to it.text } }
+
+    private fun byteAt(reader: SourceReader, at: Long): Int {
+        if (reader.size in 0..at) return -1
+        reader.seek(at)
+        val byte = ByteArray(1)
+        return if (reader.readSome(byte, 0, 1) == 1) byte[0].toInt() and 0xFF else -1
     }
 
     /** An MPEG program stream holds MPEG audio frames too, inside packets that must come first. */
@@ -274,13 +326,14 @@ internal object TagWriter {
      */
     private fun writeAroundAudio(
         reader: SourceReader,
-        existing: List<io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock>,
+        existing: List<RawTagBlock>,
         tags: TagBundle,
-        sink: AudioSink,
+        copier: Copier,
         options: TagWriteOptions,
         ape: ByteArray?,
         id3: ByteArray?,
     ) {
+        val sink = copier.sink
         val size = reader.size
         val spans = tagSpans(reader, existing)
 
@@ -304,7 +357,7 @@ internal object TagWriter {
         if (audioEnd < audioStart) audioEnd = audioStart
 
         if (id3 != null) sink.write(id3)
-        copy(reader, sink, audioStart, audioEnd)
+        copier.copy(audioStart, audioEnd)
 
         if (ape != null) sink.write(ape)
 
@@ -312,7 +365,7 @@ internal object TagWriter {
         // an unrelated title edit must not erase a Lyrics3 block.
         for (span in spans) {
             if (span.block.format == TagFormat.LYRICS3) {
-                copy(reader, sink, span.offset, span.end)
+                copier.copy(span.offset, span.end)
             }
         }
 
@@ -326,14 +379,14 @@ internal object TagWriter {
     }
 
     private class TagSpan(
-        val block: io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock,
+        val block: RawTagBlock,
         val offset: Long,
         val end: Long,
     )
 
     private fun tagSpans(
         reader: SourceReader,
-        blocks: List<io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock>,
+        blocks: List<RawTagBlock>,
     ): List<TagSpan> = blocks.map { block ->
         if (block.offset < reader.baseOffset) {
             throw CorruptStreamException(
@@ -359,7 +412,7 @@ internal object TagWriter {
      */
     private fun externalTrailingSpans(
         reader: SourceReader,
-        blocks: List<io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock>,
+        blocks: List<RawTagBlock>,
         declaredEnd: Long?,
     ): List<TagSpan> {
         if (reader.size < 0) return emptyList()
@@ -445,12 +498,13 @@ internal object TagWriter {
         reader: SourceReader,
         spans: List<TagSpan>,
         tags: TagBundle,
-        sink: AudioSink,
+        copier: Copier,
         options: TagWriteOptions,
         suffixStart: Long,
         sourceEnd: Long,
         ape: ByteArray?,
     ) {
+        val sink = copier.sink
         var cursor = suffixStart
         var wroteApe = false
         for (span in spans) {
@@ -461,7 +515,7 @@ internal object TagWriter {
                     reader.absoluteOffset(span.offset),
                 )
             }
-            copy(reader, sink, cursor, span.offset)
+            copier.copy(cursor, span.offset)
             when (span.block.format) {
                 TagFormat.APEV1, TagFormat.APEV2 -> {
                     if (ape != null && !wroteApe) {
@@ -469,7 +523,7 @@ internal object TagWriter {
                         wroteApe = true
                     }
                 }
-                TagFormat.LYRICS3 -> copy(reader, sink, span.offset, span.end)
+                TagFormat.LYRICS3 -> copier.copy(span.offset, span.end)
                 TagFormat.ID3V1 -> {
                     if (options.keepId3v1) sink.write(id3v1For(tags))
                 }
@@ -477,25 +531,76 @@ internal object TagWriter {
                 // block written above or by an explicitly requested native
                 // RIFF/AIFF chunk.
                 TagFormat.ID3V2_2, TagFormat.ID3V2_3, TagFormat.ID3V2_4 -> Unit
-                else -> copy(reader, sink, span.offset, span.end)
+                else -> copier.copy(span.offset, span.end)
             }
             cursor = span.end
         }
-        copy(reader, sink, cursor, sourceEnd)
+        copier.copy(cursor, sourceEnd)
     }
 
-    /** Rewrites a RIFF file, replacing its metadata chunks. */
-    private fun writeRiff(
+    /** The parts of a chunked file that an edit leaves alone. Neighboring chunks become one range. */
+    private class KeptRanges(private val what: String) {
+        private val ranges = ArrayList<LongRange>()
+        private var start = 0L
+        private var end = 0L
+        var size = 0L
+            private set
+
+        fun add(from: Long, to: Long) {
+            size = checkedAdd(size, to - from, what)
+            if (from != end) {
+                if (end > start) ranges.add(start until end)
+                start = from
+            }
+            end = to
+        }
+
+        /** The ranges in file order, where neighbors are one range. */
+        fun all(): List<LongRange> = if (end > start) ranges + listOf(start until end) else ranges
+    }
+
+    /** A chunked file that is planned in full, so that writing it can only fail on input or output. */
+    private class PreparedChunks(
+        private val head: List<ByteArray>,
+        private val kept: KeptRanges,
+        /** True when the last chunk is odd and the form ends without its pad byte. */
+        val lacksPad: Boolean,
+        /** True when that chunk stays, and the byte has to be added. */
+        private val addsPad: Boolean,
+        private val tail: List<ByteArray>,
+    ) {
+        fun writeTo(copier: Copier) {
+            for (part in head) copier.sink.write(part)
+            for (range in kept.all()) copier.copy(range.first, range.last + 1)
+            if (addsPad) copier.sink.write(ByteArray(1))
+            for (part in tail) copier.sink.write(part)
+        }
+    }
+
+    /** One chunk with its header and its pad byte. */
+    private fun chunk(id: String, body: ByteArray, bigEndian: Boolean): ByteArray {
+        val size = 8L + body.size + body.size % 2
+        if (size > Int.MAX_VALUE) throw AudioKodecException("a '$id' chunk is too large for a Kotlin array")
+        val out = ByteArray(size.toInt())
+        for (index in 0 until 4) {
+            out[index] = id[index].code.toByte()
+            out[4 + index] = (body.size ushr 8 * if (bigEndian) 3 - index else index).toByte()
+        }
+        body.copyInto(out, 8)
+        return out
+    }
+
+    /** Plans a RIFF file with its metadata chunks replaced. */
+    private fun prepareRiff(
         reader: SourceReader,
-        sink: AudioSink,
         options: TagWriteOptions,
         rf64: Boolean,
         sourceEnd: Long,
         preparedId3: ByteArray?,
         addId3Chunk: Boolean,
-        preparedInfo: ByteArray?,
-        preparedBext: ByteArray?,
-    ) {
+        info: ByteArray?,
+        bext: ByteArray?,
+    ): PreparedChunks {
         val size = sourceEnd
         reader.seek(0)
         val riffId = reader.readFourCc()
@@ -505,14 +610,15 @@ internal object TagWriter {
             throw CorruptStreamException("expected an RF64 or BW64 header, found '$riffId'", 0)
         }
 
-        val info = preparedInfo
         val explicitlyWantsId3 = options.formats?.let {
             TagFormat.ID3V2_4 in it || TagFormat.ID3V2_3 in it
         } == true
 
         // The header is written once the body is measured, so the sizes are
         // right even on a sink that cannot be patched.
-        val kept = ArrayList<LongRange>()
+        val kept = KeptRanges("RIFF rewrite")
+        var lacksPad = false
+        var addsPad = false
         var ds64: Ds64Rewrite? = null
         var hadId3Chunk = false
         reader.seek(12)
@@ -560,7 +666,8 @@ internal object TagWriter {
                 throw CorruptStreamException("RIFF chunk '$id' size overflows its offset", chunkStart)
             }
             var next = bodyStart + chunkSize
-            if (chunkSize % 2 == 1L) {
+            lacksPad = chunkSize % 2 == 1L && next == size
+            if (chunkSize % 2 == 1L && !lacksPad) {
                 if (next == Long.MAX_VALUE) {
                     throw CorruptStreamException("RIFF chunk '$id' padding overflows", chunkStart)
                 }
@@ -599,7 +706,8 @@ internal object TagWriter {
                 else -> false
             }
             if (!drop) {
-                kept.add(chunkStart until next)
+                kept.add(chunkStart, next)
+                addsPad = lacksPad
             } else {
                 tableEntry?.keep = false
             }
@@ -628,18 +736,11 @@ internal object TagWriter {
                 "RF64 rewrite",
             )
         }
-        for (range in kept) {
-            body = checkedAdd(body, range.last + 1 - range.first, "RIFF rewrite")
-        }
-        if (info != null) body = checkedAdd(body, info.size.toLong(), "RIFF rewrite")
-        if (preparedBext != null) body = checkedAdd(body, preparedBext.size.toLong(), "RIFF rewrite")
-        if (id3 != null) {
-            body = checkedAdd(
-                body,
-                8L + id3.size + (id3.size % 2),
-                "RIFF rewrite",
-            )
-        }
+        body = checkedAdd(body, kept.size, "RIFF rewrite")
+        if (addsPad) body = checkedAdd(body, 1, "RIFF rewrite")
+        val tail = listOfNotNull(info, id3?.let { chunk("id3 ", it, bigEndian = false) })
+        for (part in tail) body = checkedAdd(body, part.size.toLong(), "RIFF rewrite")
+        if (bext != null) body = checkedAdd(body, bext.size.toLong(), "RIFF rewrite")
         if (!rf64 && body > UINT32_MAX) {
             throw UnsupportedFeatureException(
                 "a RIFF tag edit that grows past 4 GiB",
@@ -647,7 +748,8 @@ internal object TagWriter {
             )
         }
 
-        val writer = io.github.yuroyami.kiteaudio.codec.internal.io.SinkWriter(sink)
+        val header = ByteArrayAudioSink(64)
+        val writer = SinkWriter(header)
         writer.writeFourCc(riffId)
         writer.writeU32Le(if (rf64) UINT32_MAX else body)
         writer.writeFourCc(formType)
@@ -663,17 +765,7 @@ internal object TagWriter {
                 writer.writeI64Le(entry.size)
             }
         }
-        preparedBext?.let { sink.write(it) }
-        for (range in kept) {
-            copy(reader, sink, range.first, range.last + 1)
-        }
-        info?.let { sink.write(it) }
-        id3?.let {
-            writer.writeFourCc("id3 ")
-            writer.writeU32Le(it.size.toLong())
-            sink.write(it)
-            if (it.size % 2 == 1) writer.writeU8(0)
-        }
+        return PreparedChunks(listOfNotNull(header.toByteArray(), bext), kept, lacksPad, addsPad, tail)
     }
 
     private class Ds64Entry(
@@ -741,10 +833,8 @@ internal object TagWriter {
     /**
      * Builds a `LIST INFO` chunk, or returns null when there is nothing to say.
      *
-     * Modelled fields come from the edited view. Entries AudioKodec has no
-     * field for are carried over from the INFO list the file already had, the
-     * way the other writers carry their unknown entries, so an unrelated edit
-     * does not delete them.
+     * An entry nobody changed keeps its stored bytes, whether AudioKodec has a
+     * field for it or not. A new value ends with a null, as the format asks.
      */
     internal fun buildRiffInfo(
         tags: TagBundle,
@@ -753,25 +843,28 @@ internal object TagWriter {
     ): ByteArray? {
         if (!valuesPreservedInId3) NativeTextCapabilities.requireComplete(tags, TagFormat.RIFF_INFO, codePage)
         val entries = ArrayList<Pair<String, ByteArray>>()
-        for ((field, values) in tags.fields) {
-            val key = TagMapping.riffInfoKeyFor(field) ?: continue
-            for (value in values) {
-                if (value.isNotEmpty() && NativeTextCapabilities.fits(field, value, TagFormat.RIFF_INFO, codePage)) {
-                    entries.add(key to NativeTextEncoding.encode(value, codePage))
-                }
-            }
-        }
-        for (block in tags.raw.blocksOf(TagFormat.RIFF_INFO)) {
-            for (entry in block.entries) {
-                if (TagMapping.fieldFor(TagFormat.RIFF_INFO, entry) != null) continue
-                val key = entry.key
+        val plan = FlatTagPlan(tags, tags.raw.blocksOf(TagFormat.RIFF_INFO), TagMapping::riffInfoKeyFor, joinsTotals = false)
+        for (piece in plan.pieces(isPicture = { false }, keepsPicture = { true })) when (piece) {
+            is FlatTagPlan.Piece.Stored -> {
+                val key = piece.entry.key
+                val item = piece.entry.storedItem
                 if (key.length != 4 || key.any { it.code !in 0x20..0x7E }) continue
-                if (entries.any { it.first == key }) continue
-                val value = entry.text?.takeIf { it.isNotEmpty() } ?: continue
+                if (item != null && item.codePage == codePage) {
+                    entries.add(key to item.bytes)
+                    continue
+                }
+                val value = piece.entry.text?.takeIf { it.isNotEmpty() } ?: continue
+                val field = TagMapping.fieldFor(TagFormat.RIFF_INFO, piece.entry)
                 if ('\u0000' in value || value != value.trim() || !NativeTextEncoding.fits(value, codePage)) {
+                    if (field != null && valuesPreservedInId3) continue
                     throw UnsupportedFeatureException("RIFF INFO entry $key cannot retain its text in code page ${codePage ?: 65001}")
                 }
-                entries.add(key to NativeTextEncoding.encode(value, codePage))
+                entries.add(key to terminated(NativeTextEncoding.encode(value, codePage)))
+            }
+            is FlatTagPlan.Piece.Value -> for (value in piece.values) {
+                if (NativeTextCapabilities.fits(piece.field, value, TagFormat.RIFF_INFO, codePage)) {
+                    entries.add(piece.name to terminated(NativeTextEncoding.encode(value, codePage)))
+                }
             }
         }
         if (entries.isEmpty()) return null
@@ -780,7 +873,7 @@ internal object TagWriter {
         for ((_, value) in entries) {
             body = checkedAdd(
                 body,
-                9L + value.size + (value.size + 1) % 2,
+                8L + value.size + value.size % 2,
                 "RIFF INFO chunk",
             )
         }
@@ -803,17 +896,15 @@ internal object TagWriter {
         ascii("INFO")
         for ((key, value) in entries) {
             ascii(key)
-            // Every value is null terminated, and the chunk is padded to an
-            // even length.
-            val stated = value.size + 1
-            u32(stated)
+            u32(value.size)
             value.copyInto(out, position)
-            position += value.size
-            out[position++] = 0
-            if (stated % 2 == 1) out[position++] = 0
+            // An odd value is followed by a pad byte, which is zero already.
+            position += value.size + value.size % 2
         }
         return out.copyOf(position)
     }
+
+    private fun terminated(value: ByteArray): ByteArray = value.copyOf(value.size + 1)
 
     /**
      * Builds repeated annotations and singular native title, author and copyright chunks.
@@ -822,39 +913,33 @@ internal object TagWriter {
     internal fun buildAiffTextChunks(tags: TagBundle, valuesPreservedInId3: Boolean = false): List<ByteArray> {
         if (!valuesPreservedInId3) NativeTextCapabilities.requireComplete(tags, TagFormat.AIFF_TEXT)
         val text = ArrayList<ByteArray>()
-        for ((field, values) in tags.fields) {
-            val id = TagMapping.aiffChunkFor(field) ?: continue
-            for (value in values) {
-                if (value.isEmpty() || !NativeTextCapabilities.fits(field, value, TagFormat.AIFF_TEXT)) continue
-                val encoded = TagText.encodeLatin1(value)
-                val chunkSize = 8L + encoded.size + encoded.size % 2
-                if (chunkSize > Int.MAX_VALUE) {
-                    throw AudioKodecException("an AIFF text chunk is too large for a Kotlin array")
-                }
-                val chunk = ByteArray(chunkSize.toInt())
-                for (i in 0 until 4) chunk[i] = id[i].code.toByte()
-                chunk[4] = (encoded.size ushr 24).toByte()
-                chunk[5] = (encoded.size ushr 16).toByte()
-                chunk[6] = (encoded.size ushr 8).toByte()
-                chunk[7] = encoded.size.toByte()
-                encoded.copyInto(chunk, 8)
-                text.add(chunk)
-                if (id != "ANNO") break
+        val plan = FlatTagPlan(tags, tags.raw.blocksOf(TagFormat.AIFF_TEXT), TagMapping::aiffChunkFor, joinsTotals = false)
+        for (piece in plan.pieces(isPicture = { false }, keepsPicture = { true })) when (piece) {
+            is FlatTagPlan.Piece.Stored -> {
+                val value = piece.entry.text.orEmpty()
+                val body = piece.entry.storedItem?.bytes
+                    ?: TagText.encodeLatin1(value).takeIf { value.isNotEmpty() && NativeTextEncoding.isAscii(value) }
+                    ?: continue
+                text.add(chunk(piece.entry.key, body, bigEndian = true))
+            }
+            is FlatTagPlan.Piece.Value -> for (value in piece.values) {
+                if (!NativeTextCapabilities.fits(piece.field, value, TagFormat.AIFF_TEXT)) continue
+                text.add(chunk(piece.name, TagText.encodeLatin1(value), bigEndian = true))
+                if (piece.name != "ANNO") break
             }
         }
         return text
     }
 
-    /** Rewrites an AIFF file, replacing its text chunks. */
-    private fun writeAiff(
+    /** Plans an AIFF file with its text chunks replaced. */
+    private fun prepareAiff(
         reader: SourceReader,
         tags: TagBundle,
-        sink: AudioSink,
         options: TagWriteOptions,
         sourceEnd: Long,
         preparedId3: ByteArray?,
         addId3Chunk: Boolean,
-    ) {
+    ): PreparedChunks {
         val size = sourceEnd
         reader.seek(0)
         reader.readFourCc()
@@ -870,7 +955,9 @@ internal object TagWriter {
             TagFormat.ID3V2_4 in it || TagFormat.ID3V2_3 in it
         } == true
 
-        val kept = ArrayList<LongRange>()
+        val kept = KeptRanges("AIFF rewrite")
+        var lacksPad = false
+        var addsPad = false
         var hadId3Chunk = false
         reader.seek(12)
         while (true) {
@@ -903,7 +990,8 @@ internal object TagWriter {
                 )
             }
             var next = bodyStart + chunkSize
-            if (chunkSize % 2 == 1L) {
+            lacksPad = chunkSize % 2 == 1L && next == size
+            if (chunkSize % 2 == 1L && !lacksPad) {
                 if (next == Long.MAX_VALUE) {
                     throw CorruptStreamException(
                         "AIFF chunk '$id' padding overflows",
@@ -925,7 +1013,10 @@ internal object TagWriter {
             val isId3 = id == "ID3 " || id == "id3 "
             if (isId3) hadId3Chunk = true
             val drop = id == "NAME" || id == "AUTH" || id == "(c) " || id == "ANNO" || isId3
-            if (!drop) kept.add(chunkStart until next)
+            if (!drop) {
+                kept.add(chunkStart, next)
+                addsPad = lacksPad
+            }
 
             reader.seek(next)
             if (size in 1..next) break
@@ -937,17 +1028,10 @@ internal object TagWriter {
         }
 
         var body = 4L
-        for (range in kept) {
-            body = checkedAdd(body, range.last + 1 - range.first, "AIFF rewrite")
-        }
-        for (chunk in text) body = checkedAdd(body, chunk.size.toLong(), "AIFF rewrite")
-        if (id3 != null) {
-            body = checkedAdd(
-                body,
-                8L + id3.size + (id3.size % 2),
-                "AIFF rewrite",
-            )
-        }
+        body = checkedAdd(body, kept.size, "AIFF rewrite")
+        if (addsPad) body = checkedAdd(body, 1, "AIFF rewrite")
+        val tail = text + listOfNotNull(id3?.let { chunk("ID3 ", it, bigEndian = true) })
+        for (part in tail) body = checkedAdd(body, part.size.toLong(), "AIFF rewrite")
         if (body > UINT32_MAX) {
             throw UnsupportedFeatureException(
                 "an AIFF tag edit that grows past 4 GiB",
@@ -955,20 +1039,12 @@ internal object TagWriter {
             )
         }
 
-        val writer = io.github.yuroyami.kiteaudio.codec.internal.io.SinkWriter(sink)
+        val header = ByteArrayAudioSink(64)
+        val writer = SinkWriter(header)
         writer.writeFourCc("FORM")
         writer.writeU32Be(body)
         writer.writeFourCc(formType)
-        for (range in kept) {
-            copy(reader, sink, range.first, range.last + 1)
-        }
-        for (chunk in text) sink.write(chunk)
-        id3?.let {
-            writer.writeFourCc("ID3 ")
-            writer.writeU32Be(it.size.toLong())
-            sink.write(it)
-            if (it.size % 2 == 1) writer.writeU8(0)
-        }
+        return PreparedChunks(listOf(header.toByteArray()), kept, lacksPad, addsPad, tail)
     }
 
     private fun id3v1For(tags: TagBundle): ByteArray = Id3v1.write(
@@ -1029,26 +1105,30 @@ internal object TagWriter {
         }
     }
 
-    /** Copies `[from, to)` from the source to the sink, unchanged. */
-    private fun copy(reader: SourceReader, sink: AudioSink, from: Long, to: Long) {
-        if (to <= from) return
-        val buffer = ByteArray(COPY_CHUNK)
-        reader.seek(from)
-        var left = to - from
-        while (left > 0) {
-            val want = if (left < COPY_CHUNK) left.toInt() else COPY_CHUNK
-            val got = reader.readSome(buffer, 0, want)
-            if (got <= 0) {
-                if (to != Long.MAX_VALUE) {
-                    throw TruncatedStreamException(
-                        "the source ended with $left bytes still to copy",
-                        reader.position,
-                    )
+    /** Copies ranges of the source to the sink, unchanged, with one buffer for all of them. */
+    private class Copier(private val reader: SourceReader, val sink: AudioSink) {
+        private var buffer = ByteArray(0)
+
+        fun copy(from: Long, to: Long) {
+            if (to <= from) return
+            reader.seek(from)
+            var left = to - from
+            val chunk = minOf(left, COPY_CHUNK.toLong()).toInt()
+            if (buffer.size < chunk) buffer = ByteArray(chunk)
+            while (left > 0) {
+                val got = reader.readSome(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+                if (got <= 0) {
+                    if (to != Long.MAX_VALUE) {
+                        throw TruncatedStreamException(
+                            "the source ended with $left bytes still to copy",
+                            reader.position,
+                        )
+                    }
+                    break
                 }
-                break
+                sink.write(buffer, 0, got)
+                left -= got
             }
-            sink.write(buffer, 0, got)
-            left -= got
         }
     }
 

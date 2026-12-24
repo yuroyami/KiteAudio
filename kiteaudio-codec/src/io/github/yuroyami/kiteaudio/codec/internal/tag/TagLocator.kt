@@ -80,8 +80,10 @@ internal object TagLocator {
             reader.seek(offset)
             if (reader.readSome(header, 0, header.size) < header.size) break
             val id3Size = Id3v2Reader.blockSizeAt(header, 0)
-            if (id3Size <= 0) break
-            if (reader.size >= 0 && id3Size.toLong() > reader.size - offset) break
+            if (id3Size <= 0 || reader.size >= 0 && id3Size.toLong() > reader.size - offset) {
+                if (startsWith(header, "ID3")) into.add(unreadable(TagFormat.ID3V2_4, reader.absoluteOffset(offset), header))
+                break
+            }
             reader.options.checkAllocation(id3Size.toLong(), "reading a leading ID3v2 block")
             val block = ByteArray(id3Size)
             reader.seek(offset)
@@ -91,8 +93,8 @@ internal object TagLocator {
                 0,
                 reader.absoluteOffset(offset),
                 reader.options,
-            ) ?: break
-            into.add(parsed)
+            )
+            into.add(parsed ?: unreadableId3(block, reader.absoluteOffset(offset)))
             if (offset > Long.MAX_VALUE - id3Size) {
                 throw CorruptStreamException("the leading tag chain overflows 64-bit offsets", offset)
             }
@@ -120,6 +122,39 @@ internal object TagLocator {
         return offset
     }
 
+    private fun startsWith(bytes: ByteArray, magic: String): Boolean =
+        bytes.size >= magic.length && magic.indices.all { (bytes[it].toInt() and 0xFF) == magic[it].code }
+
+    /**
+     * Records a tag that is there and cannot be read. Without it a writer
+     * would put a second tag beside this one, and the old text would come
+     * back to life in every reader that is less strict.
+     */
+    private fun unreadable(format: TagFormat, offset: Long, bytes: ByteArray): RawTagBlock = RawTagBlock(
+        format, offset, bytes.size.toLong(),
+        listOf(RawTagEntry("<unreadable tag>", binary = bytes).markUnreadableTag()),
+    )
+
+    private fun unreadableId3(bytes: ByteArray, offset: Long): RawTagBlock = unreadable(
+        when (bytes[3].toInt()) {
+            2 -> TagFormat.ID3V2_2
+            3 -> TagFormat.ID3V2_3
+            else -> TagFormat.ID3V2_4
+        },
+        offset,
+        bytes,
+    )
+
+    /** Reads the ID3 tag a chunk holds. A chunk of zeros is an empty one. */
+    private fun readId3Chunk(reader: SourceReader, body: ByteArray, offset: Long, into: MutableList<RawTagBlock>) {
+        val block = Id3v2Reader.read(body, 0, offset, reader.options)
+        if (block != null) {
+            into.add(block)
+        } else if (body.any { it.toInt() != 0 }) {
+            into.add(if (body.size > 3) unreadableId3(body, offset) else unreadable(TagFormat.ID3V2_4, offset, body))
+        }
+    }
+
     /**
      * Reads the blocks that sit behind the audio, peeling them off the end.
      *
@@ -133,7 +168,7 @@ internal object TagLocator {
         while (end > 0) {
             val before = end
 
-            if (end >= Id3v1.SIZE) {
+            if (end >= Id3v1.SIZE && !isApeHeaderTail(reader, end)) {
                 readRange(reader, end - Id3v1.SIZE, Id3v1.SIZE)?.let { bytes ->
                     Id3v1.read(bytes, 0)?.let { block ->
                         into.add(shift(block, reader.absoluteOffset(end - Id3v1.SIZE)))
@@ -148,13 +183,16 @@ internal object TagLocator {
             if (end >= ApeTag.FOOTER_SIZE) {
                 val footer = readRange(reader, end - ApeTag.FOOTER_SIZE, ApeTag.FOOTER_SIZE)
                 val total = footer?.let { trailingApeSize(it) } ?: -1L
-                if (total in 1..end && total <= Int.MAX_VALUE) {
+                if (footer != null && startsWith(footer, "APETAGEX") && total !in 1..end) {
+                    into.add(unreadable(TagFormat.APEV2, reader.absoluteOffset(end - footer.size), footer))
+                    end -= footer.size
+                } else if (total in 1..end && total <= Int.MAX_VALUE) {
                     reader.options.checkAllocation(total, "reading a trailing APE tag")
                     readRange(reader, end - total, total.toInt())?.let { bytes ->
-                        ApeTag.findEndingAt(bytes, bytes.size, reader.options)?.let { block ->
-                            into.add(shift(block, reader.absoluteOffset(end - total)))
-                            end -= total
-                        }
+                        val at = reader.absoluteOffset(end - total)
+                        val block = ApeTag.findEndingAt(bytes, bytes.size, reader.options)
+                        into.add(if (block != null) shift(block, at) else unreadable(TagFormat.APEV2, at, bytes))
+                        end -= total
                     }
                 }
             }
@@ -204,15 +242,9 @@ internal object TagLocator {
                                 "reading an appended ID3v2 tag",
                             )
                             readRange(reader, start, total)?.let { bytes ->
-                                Id3v2Reader.read(
-                                    bytes,
-                                    0,
-                                    reader.absoluteOffset(start),
-                                    reader.options,
-                                )?.let { block ->
-                                    into.add(block)
-                                    end -= total
-                                }
+                                val at = reader.absoluteOffset(start)
+                                into.add(Id3v2Reader.read(bytes, 0, at, reader.options) ?: unreadableId3(bytes, at))
+                                end -= total
                             }
                         }
                     }
@@ -220,6 +252,18 @@ internal object TagLocator {
             }
             if (end == before) break
         }
+    }
+
+    /**
+     * True when the 128 bytes before [end] only look like an ID3v1 block
+     * because an APE tag of 131 bytes starts three bytes earlier: the word
+     * `APETAGEX` that opens it holds `TAG`.
+     */
+    private fun isApeHeaderTail(reader: SourceReader, end: Long): Boolean {
+        val start = end - Id3v1.SIZE - 3
+        return start >= 0 &&
+            readRange(reader, start, 8)?.let { startsWith(it, "APETAGEX") } == true &&
+            readRange(reader, end - ApeTag.FOOTER_SIZE, 8)?.let { startsWith(it, "APETAGEX") } == true
     }
 
     /** Declared total of an appended ID3v2.4 block from its ten-byte footer. */
@@ -387,7 +431,7 @@ internal object TagLocator {
                     "bext" -> if (readMetadata) readBext(reader, bodyStart, chunkSize, chunkStart, into)
                     "id3 ", "ID3 " -> if (readMetadata) {
                         val body = readSizedBytes(reader, chunkSize, "reading a RIFF ID3 chunk")
-                        Id3v2Reader.read(body, 0, bodyStart, reader.options)?.let { into.add(it) }
+                        readId3Chunk(reader, body, bodyStart, into)
                     }
                 }
             } catch (error: TruncatedStreamException) {
@@ -463,36 +507,22 @@ internal object TagLocator {
         if (from < 0 || length < 0 || length > Long.MAX_VALUE - from) return alreadyRetained
         val entries = ArrayList<RawTagEntry>()
         var retainedEntries = alreadyRetained
-        var position = from
-        val end = from + length
-        while (position <= end && end - position >= 8) {
-            reader.seek(position)
-            val key = try {
-                reader.readFourCc()
-            } catch (_: TruncatedStreamException) {
-                break
-            }
-            val entrySize = try {
-                reader.readU32Le()
-            } catch (_: TruncatedStreamException) {
-                break
-            }
-            val available = end - position - 8
-            if (entrySize > available) break
-            val body = try {
-                readSizedBytes(reader, entrySize, "reading a RIFF INFO value")
-            } catch (_: TruncatedStreamException) {
-                break
-            }
+        reader.seek(from)
+        val list = try {
+            readSizedBytes(reader, length, "reading a RIFF INFO list")
+        } catch (_: TruncatedStreamException) {
+            return alreadyRetained
+        }
+        for (item in RiffInfoList.entriesOf(list)) {
+            reader.options.checkAllocation((retainedEntries + 1L) * 64L, "remembering RIFF INFO entries")
+            reader.options.checkAllocation((item.to - item.from).toLong(), "reading a RIFF INFO value")
+            val body = list.copyOfRange(item.from, item.to)
             val text = NativeTextEncoding.decode(body, codePage, reader.options).trim()
-            if (text.isNotEmpty()) {
-                reader.options.checkAllocation((retainedEntries + 1L) * 64L, "remembering RIFF INFO entries")
-                entries.add(RawTagEntry(key, text = text))
-                retainedEntries++
-            }
-            val padded = entrySize + (entrySize and 1L)
-            if (padded > Long.MAX_VALUE - position - 8) break
-            position += 8 + padded
+            entries.add(
+                RawTagEntry(item.key, text = text)
+                    .withStoredItem(StoredItem(item.key.encodeToByteArray(), 0, body, codePage = codePage)),
+            )
+            retainedEntries++
         }
         if (entries.isNotEmpty() && length <= Long.MAX_VALUE - 12) {
             into.add(RawTagBlock(TagFormat.RIFF_INFO, blockStart, length + 12, entries))
@@ -628,16 +658,17 @@ internal object TagLocator {
                     "NAME", "AUTH", "(c) ", "ANNO" -> {
                         val body = readSizedBytes(reader, chunkSize, "reading an AIFF text chunk")
                         val text = NativeTextEncoding.decode(body, null, reader.options).trim()
-                        if (text.isNotEmpty()) {
-                            reader.options.checkAllocation((entries.size.toLong() + 1L) * 64L, "remembering AIFF text entries")
-                            entries.add(RawTagEntry(id, text = text))
-                            if (firstChunk < 0) firstChunk = chunkStart
-                            lastEnd = bodyStart + chunkSize
-                        }
+                        reader.options.checkAllocation((entries.size.toLong() + 1L) * 64L, "remembering AIFF text entries")
+                        entries.add(
+                            RawTagEntry(id, text = text)
+                                .withStoredItem(StoredItem(id.encodeToByteArray(), 0, body)),
+                        )
+                        if (firstChunk < 0) firstChunk = chunkStart
+                        lastEnd = bodyStart + chunkSize
                     }
                     "ID3 ", "id3 " -> {
                         val body = readSizedBytes(reader, chunkSize, "reading an AIFF ID3 chunk")
-                        Id3v2Reader.read(body, 0, bodyStart, reader.options)?.let { into.add(it) }
+                        readId3Chunk(reader, body, bodyStart, into)
                     }
                 }
             } catch (_: TruncatedStreamException) {
@@ -681,7 +712,7 @@ internal object TagLocator {
         if (size <= 0 || (reader.size >= 0 && size.toLong() > reader.size - at)) return
         reader.options.checkAllocation(size.toLong(), "reading a DSF ID3v2 block")
         val block = readRange(reader, at, size) ?: return
-        Id3v2Reader.read(block, 0, at, reader.options)?.let { into.add(it) }
+        readId3Chunk(reader, block, at, into)
     }
 
     /**
@@ -705,7 +736,7 @@ internal object TagLocator {
                 if (size < 0 || size > formEnd - body) return
                 if (id == "ID3 ") {
                     val bytes = readSizedBytes(reader, size, "reading a DSDIFF ID3 chunk")
-                    Id3v2Reader.read(bytes, 0, body, reader.options)?.let { into.add(it) }
+                    readId3Chunk(reader, bytes, body, into)
                 }
                 at = body + size + (size and 1)
             }

@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteaudio.codec.internal.tag
 import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.AudioSink
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
+import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacMetadata
 import io.github.yuroyami.kiteaudio.codec.tag.PictureType
 import io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock
 import io.github.yuroyami.kiteaudio.codec.tag.RawTagEntry
@@ -33,8 +34,34 @@ internal object TagAssembler {
     ): TagBundle {
         if (blocks.isEmpty() && containerChapters.isEmpty()) return TagBundle.EMPTY
 
-        val fields = LinkedHashMap<TagField, FieldValues>()
-        val claimedBy = HashMap<TagField, Int>()
+        // Highest precedence first, so the first block to state a field is the
+        // one that keeps it. A stable sort keeps file order among equals,
+        // which matters when a file somehow has two blocks of one format.
+        val ordered = blocks.sortedByDescending { it.format.precedence }
+        // Two tags of one file usually hold the same chapters, so one list
+        // counts: the first that is not empty, by precedence.
+        var chapters = emptyList<TagChapter>()
+        for (block in ordered) {
+            if (chapters.isEmpty() && block.format.precedence <= CONTAINER_CHAPTER_PRECEDENCE) chapters = containerChapters
+            if (chapters.isEmpty() && Id3Dates.isId3(block.format)) chapters = Id3v2Reader.chaptersOf(block, options)
+        }
+        if (chapters.isEmpty()) chapters = containerChapters
+
+        val merged = mergeFields(blocks, options)
+        return TagBundle(
+            fields = merged.fields,
+            pictures = mergedPictures(ordered, options),
+            chapters = chapters.distinct().sortedBy { it.startMillis },
+            replayGain = if (merged.gain.isEmpty) null else merged.gain,
+            raw = RawTags(blocks),
+        )
+    }
+
+    /** The distinct artwork of [blocks], each image with the richest description one of them has. */
+    fun mergedPictures(
+        blocks: List<RawTagBlock>,
+        options: DecodeOptions = DecodeOptions(maxAllocationBytes = Long.MAX_VALUE),
+    ): List<TagPicture> {
         val pictures = ArrayList<Pair<TagPicture, PictureMetadata>>()
         fun addPictures(values: List<TagPicture>, metadata: PictureMetadata) {
             for (picture in values) {
@@ -42,18 +69,37 @@ internal object TagAssembler {
                 pictures.add(picture to metadata)
             }
         }
-        val chapters = ArrayList<TagChapter>(containerChapters)
+        for (block in blocks.sortedByDescending { it.format.precedence }) when (block.format) {
+            TagFormat.ID3V2_2, TagFormat.ID3V2_3, TagFormat.ID3V2_4 ->
+                addPictures(Id3v2Reader.picturesOf(block), PictureMetadata.RICH)
+            TagFormat.VORBIS_COMMENT -> {
+                addPictures(vorbisPicturesOf(block, options, legacy = false), PictureMetadata.RICH)
+                addPictures(vorbisPicturesOf(block, options, legacy = true), PictureMetadata.LEGACY_COVER)
+            }
+            TagFormat.APEV1, TagFormat.APEV2 -> addPictures(apePicturesOf(block, options), PictureMetadata.APE)
+            TagFormat.MP4_ILST -> addPictures(mp4PicturesOf(block), PictureMetadata.MP4_COVER)
+            else -> Unit
+        }
+        val artwork = TagPictureMerge(options)
+        for ((picture, metadata) in pictures.sortedByDescending { it.second.richness }) artwork.add(picture, metadata)
+        return artwork.pictures
+    }
+
+    /** Where the chapters an MP4 or Matroska file keeps in its structure rank among its tags. */
+    private const val CONTAINER_CHAPTER_PRECEDENCE = 90
+
+    /** The merged text of several blocks, without their pictures and chapters. */
+    class Merged(val fields: Map<TagField, List<String>>, val gain: ReplayGain)
+
+    fun mergeFields(blocks: List<RawTagBlock>, options: DecodeOptions): Merged {
+        val fields = LinkedHashMap<TagField, FieldValues>()
+        val claimedBy = HashMap<TagField, Int>()
         val gain = ReplayGainReader()
-
-        // Highest precedence first, so the first block to state a field is the
-        // one that keeps it. A stable sort keeps file order among equals,
-        // which matters when a file somehow has two blocks of one format.
-        val ordered = blocks.sortedByDescending { it.format.precedence }
-
-        for (block in ordered) {
+        for (block in blocks.sortedByDescending { it.format.precedence }) {
             val precedence = block.format.precedence
             val combinedDate = Id3Dates.combined(block)
             for (entry in block.entries) {
+                if (entry.isUnmodelled) continue
                 gain.consider(block.format, entry)
 
                 val pair = TagMapping.numberAndTotalFor(block.format, entry.key)
@@ -90,51 +136,8 @@ internal object TagAssembler {
                 if (field != TagField.COMMENT && field != TagField.LYRICS) value = value.trim()
                 addValue(fields, claimedBy, field, value, precedence, options)
             }
-
-            when (block.format) {
-                TagFormat.ID3V2_2, TagFormat.ID3V2_3, TagFormat.ID3V2_4 -> {
-                    addPictures(Id3v2Reader.picturesOf(block), PictureMetadata.RICH)
-                    chapters.addAll(Id3v2Reader.chaptersOf(block, options))
-                }
-                TagFormat.VORBIS_COMMENT -> {
-                    addPictures(vorbisPicturesOf(block, options, legacy = false), PictureMetadata.RICH)
-                    addPictures(vorbisPicturesOf(block, options, legacy = true), PictureMetadata.LEGACY_COVER)
-                }
-                TagFormat.APEV1, TagFormat.APEV2 -> addPictures(apePicturesOf(block, options), PictureMetadata.APE)
-                TagFormat.MP4_ILST -> addPictures(mp4PicturesOf(block), PictureMetadata.MP4_COVER)
-                else -> Unit
-            }
         }
-
-        val replayGain = gain.build()
-        val artwork = TagPictureMerge(options)
-        for ((picture, metadata) in pictures.sortedByDescending { it.second.richness }) {
-            artwork.add(picture, metadata)
-        }
-        return TagBundle(
-            fields = fields.mapValues { it.value.values },
-            pictures = artwork.pictures,
-            chapters = chapters.sortedBy { it.startMillis },
-            replayGain = if (replayGain.isEmpty) null else replayGain,
-            raw = RawTags(blocks),
-        )
-    }
-
-    /** Reconstructs only primary dates when a writer compares fields with raw components. */
-    internal fun primaryDates(blocks: List<RawTagBlock>): List<String> {
-        val fields = LinkedHashMap<TagField, FieldValues>()
-        val claimedBy = HashMap<TagField, Int>()
-        val options = DecodeOptions.DEFAULT
-        for (block in blocks.sortedByDescending { it.format.precedence }) {
-            val combined = Id3Dates.combined(block)
-            for (entry in block.entries) {
-                if (TagMapping.fieldFor(block.format, entry) != TagField.DATE) continue
-                val text = entry.text ?: continue
-                val value = if (Id3Dates.isYear(entry.key) && combined != null) combined else text.trim()
-                addValue(fields, claimedBy, TagField.DATE, value, block.format.precedence, options)
-            }
-        }
-        return fields[TagField.DATE]?.values.orEmpty()
+        return Merged(fields.mapValues { it.value.values }, gain.build())
     }
 
     /**
@@ -187,7 +190,7 @@ internal object TagAssembler {
      * comment holds a base64 copy of a FLAC picture block. FLAC files carry
      * the same structure directly, without the base64 step.
      */
-    private fun vorbisPicturesOf(
+    fun vorbisPicturesOf(
         block: RawTagBlock,
         options: DecodeOptions,
         legacy: Boolean,
@@ -228,7 +231,7 @@ internal object TagAssembler {
     }
 
     /** APE stores a picture as a description, a null, and then the image. */
-    private fun apePicturesOf(
+    fun apePicturesOf(
         block: RawTagBlock,
         options: DecodeOptions,
     ): List<TagPicture> {
@@ -270,7 +273,7 @@ internal object TagAssembler {
     }
 
     /** MP4 keeps cover art in a `covr` atom, whose type byte names the format. */
-    private fun mp4PicturesOf(block: RawTagBlock): List<TagPicture> {
+    fun mp4PicturesOf(block: RawTagBlock): List<TagPicture> {
         val pictures = ArrayList<TagPicture>()
         for (entry in block.entries) {
             if (entry.key != "covr" || entry.isOpaqueMp4Item) continue
@@ -311,6 +314,9 @@ internal object TagAssembler {
         }
         if (bytes.size >= 12 && bytes[0].toInt() == 'R'.code && bytes[8].toInt() == 'W'.code) {
             return "image/webp"
+        }
+        if (bytes.size >= 14 && bytes[0].toInt() == 'B'.code && bytes[1].toInt() == 'M'.code) {
+            return "image/bmp"
         }
         return "application/octet-stream"
     }
@@ -397,12 +403,19 @@ internal class ReplayGainReader {
 
     /** Reads `-7.35 dB`, `+2.1`, or anything of that shape. */
     private fun parseDecibels(text: String): Double? {
-        val cleaned = text.trim().removeSuffix("dB").removeSuffix("DB").removeSuffix("db").trim()
-        return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
+        val trimmed = text.trim()
+        return decimal(if (trimmed.endsWith("dB", ignoreCase = true)) trimmed.dropLast(2) else trimmed)
     }
 
-    private fun parsePeak(text: String): Double? =
-        text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+    private fun parsePeak(text: String): Double? = decimal(text)?.takeIf { it >= 0.0 }
+
+    /** A scanner that ran under a European locale wrote a comma for the decimal point. */
+    private fun decimal(text: String): Double? {
+        val cleaned = text.trim()
+        val comma = cleaned.indexOf(',')
+        val plain = if (comma >= 0 && '.' !in cleaned && comma == cleaned.lastIndexOf(',')) cleaned.replace(',', '.') else cleaned
+        return plain.toDoubleOrNull()?.takeIf { it.isFinite() }
+    }
 
     private fun parseQ78(text: String): Double? {
         // RFC 7845 permits signs and leading zeros, but no whitespace,
@@ -578,17 +591,16 @@ internal object FlacPicture {
         val mimeLength = readInt()
         if (mimeLength < 0 || mimeLength > bytes.size - position) return null
         val mime = TagText.decodeUtf8OrNull(bytes, position, mimeLength, options) ?: return null
-        if (mime.isEmpty() || mime.any { it.code !in 0x20..0x7E }) return null
+        // The data of a linked picture is a URL, not an image.
+        if (mime == Id3v2Reader.LINK || mime.any { it.code !in 0x20..0x7E }) return null
         position += mimeLength
         if (position > bytes.size - 4) return null
         val descriptionLength = readInt()
         if (descriptionLength < 0 || descriptionLength > bytes.size - position) return null
-        val description = TagText.decodeUtf8OrNull(
-            bytes,
-            position,
-            descriptionLength,
-            options,
-        ) ?: return null
+        // It should be UTF-8, and writers that used Latin-1 are common enough
+        // that other readers accept both.
+        val description = TagText.decodeUtf8OrNull(bytes, position, descriptionLength, options)
+            ?: TagText.decodeLatin1(bytes, position, descriptionLength, options)
         position += descriptionLength
         if (position > bytes.size - 20) return null
         val width = readInt()
@@ -597,19 +609,40 @@ internal object FlacPicture {
         val colours = readInt()
         val dataLength = readInt()
         if (width < 0 || height < 0 || depth < 0 || colours < 0) return null
-        if (dataLength < 0 || dataLength != bytes.size - position) return null
+        // Spare bytes behind the image are not part of it.
+        if (dataLength < 0 || dataLength > bytes.size - position) return null
         options.checkAllocation(dataLength.toLong(), "a FLAC picture image")
+        val image = bytes.copyOfRange(position, position + dataLength)
+        val mimeType = mime.ifEmpty { TagAssembler.sniffImageType(image) }
+        if (mime.isEmpty() && mimeType == "application/octet-stream") return null
 
         return TagPicture(
             type = PictureType.fromCode(type),
-            mimeType = mime,
+            mimeType = mimeType,
             description = description,
-            bytes = bytes.copyOfRange(position, position + dataLength),
+            bytes = image,
             width = width,
             height = height,
             colourDepth = depth,
             colourCount = colours,
         )
+    }
+
+    /**
+     * The picture blocks of a FLAC stream for [tags]. A picture nobody changed
+     * keeps its stored block, which can hold spare bytes or a description in
+     * another encoding, and a block that could not be read is carried along.
+     */
+    fun blocksFor(tags: TagBundle, wanted: WantedPictures): List<ByteArray> {
+        val blocks = ArrayList<ByteArray>()
+        for (block in tags.raw.blocksOf(TagFormat.VORBIS_COMMENT)) for (entry in block.entries) {
+            val body = entry.binary ?: continue
+            if (entry.isOpaqueVorbisComment || entry.key != "METADATA_BLOCK_PICTURE") continue
+            val picture = parse(body, DecodeOptions(maxAllocationBytes = Long.MAX_VALUE))
+            if (picture == null || wanted.keeps(picture)) blocks.add(body)
+        }
+        for (picture in wanted.left()) blocks.add(build(picture, FlacMetadata.MAX_BODY_BYTES))
+        return blocks
     }
 
     /** Checks the container's limit and retains the supplied image bytes without copying them. */

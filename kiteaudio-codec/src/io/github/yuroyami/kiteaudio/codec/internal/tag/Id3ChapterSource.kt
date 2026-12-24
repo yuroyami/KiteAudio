@@ -31,7 +31,9 @@ internal class Id3ChapterSource(
         fun opaque(major: Int): Boolean = flags and (if (major == 4) 0x8FBC else 0x1FDF) != 0
     }
 
-    fun frameBytes(frame: Frame): ByteArray = body.copyOfRange(frame.start, frame.end)
+    /** The frame as stored, with its size in the form this ID3 version defines. */
+    fun frameBytes(frame: Frame): ByteArray =
+        Id3v2Writer.storedFrame(body.copyOfRange(frame.start, frame.start + 4), body, frame.payloadStart, frame.end, major, frame.flags)
 
     class Payload(val bytes: ByteArray, val group: Int?)
 
@@ -64,6 +66,7 @@ internal class Id3ChapterSource(
         if (idEnd < 0 || idEnd > body.size - 17) throw CorruptStreamException("invalid stored ID3 chapter header")
         val frames = ArrayList<Frame>()
         var at = idEnd + 17
+        val used = Id3v2Reader.usedEnd(body, at, body.size)
         while (at < body.size) {
             if (body[at].toInt() == 0) {
                 if ((at until body.size).any { body[it].toInt() != 0 }) {
@@ -78,11 +81,9 @@ internal class Id3ChapterSource(
                 }) throw CorruptStreamException("invalid chapter subframe identifier")
             val id = body.decodeToString(at, at + 4)
             var size = 0L
-            for (index in 4..7) {
-                val byte = body[at + index].toInt() and 255
-                if (major == 4 && byte > 127) throw CorruptStreamException("non-synchsafe chapter '$id' size")
-                size = (size shl (if (major == 4) 7 else 8)) or byte.toLong()
-            }
+            if (major == 4) {
+                size = Id3v2Reader.frameSize24(body, at, body.size, used).toLong() and 0xFFFF_FFFFL
+            } else for (index in 4..7) size = (size shl 8) or (body[at + index].toInt() and 255).toLong()
             if (size > body.size - at - 10L) throw CorruptStreamException("chapter '$id' subframe extends past its parent")
             options.checkAllocation((frames.size.toLong() + 1L) * 64L, "retaining chapter subframe headers")
             val flags = ((body[at + 8].toInt() and 255) shl 8) or (body[at + 9].toInt() and 255)

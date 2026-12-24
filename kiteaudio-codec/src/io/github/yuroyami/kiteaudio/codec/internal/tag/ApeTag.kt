@@ -132,6 +132,13 @@ internal object ApeTag {
         )
     }
 
+    /**
+     * Reads the items of a tag.
+     *
+     * An item that cannot be read is kept as an unreadable entry, because its
+     * size still says where the next one starts. The result is null when the
+     * sizes themselves do not add up.
+     */
     private fun parse(
         bytes: ByteArray,
         from: Int,
@@ -160,64 +167,64 @@ internal object ApeTag {
             if (position > to - 8) return null
             val valueSize = readUInt32Le(bytes, position)
             val itemFlags = readUInt32Le(bytes, position + 4)
-            if (version >= 2000 && itemFlags and ALLOWED_ITEM_FLAGS.inv() != 0) return null
-            var keyEnd = position + 8
+            val keyStart = position + 8
+            var keyEnd = keyStart
             while (keyEnd < to && bytes[keyEnd].toInt() != 0) keyEnd++
             if (keyEnd >= to) return null
-            val keyLength = keyEnd - position - 8
-            val key = TagText.decodeLatin1(
-                bytes,
-                position + 8,
-                keyLength,
-                options,
-            )
-            if (!validKey(key)) return null
             val valueStart = keyEnd + 1
             if (valueSize < 0 || valueSize > to - valueStart) return null
+            options.checkAllocation(valueSize.toLong(), "an APE tag value")
+            val key = TagText.decodeLatin1(bytes, keyStart, keyEnd - keyStart, options)
+            val value = bytes.copyOfRange(valueStart, valueStart + valueSize)
 
             val kind = if (version >= 2000) (itemFlags ushr 1) and 0x3 else KIND_TEXT
-            when (kind) {
-                KIND_BINARY -> {
-                    options.checkAllocation(valueSize.toLong(), "an APE binary tag value")
-                    rememberEntry()
-                    entries.add(
-                        RawTagEntry(
-                            key,
-                            binary = bytes.copyOfRange(valueStart, valueStart + valueSize),
-                        ),
-                    )
-                }
-                KIND_TEXT, KIND_LOCATOR -> {
-                    // A text item may hold several values separated by nulls,
-                    // which is how APE stores two artists.
-                    var start = valueStart
-                    val valueEnd = valueStart + valueSize
-                    while (start <= valueEnd) {
-                        var stop = start
-                        while (stop < valueEnd && bytes[stop].toInt() != 0) stop++
-                        val text = if (version >= 2000) {
-                            TagText.decodeUtf8OrNull(
-                                bytes,
-                                start,
-                                stop - start,
-                                options,
-                            ) ?: return null
-                        } else {
-                            TagText.decodeLatin1(bytes, start, stop - start, options)
-                        }
-                        rememberEntry()
-                        entries.add(RawTagEntry(key, text = text))
-                        if (stop == valueEnd) break
-                        start = stop + 1
-                    }
-                }
-                else -> return null
+            val understood = validKey(key) && kind <= KIND_LOCATOR &&
+                (version < 2000 || itemFlags and ALLOWED_ITEM_FLAGS.inv() == 0)
+            // A text item may hold several values separated by nulls, which
+            // is how APE stores two artists.
+            val texts = if (understood && kind != KIND_BINARY) textsOf(value, version, options) else null
+            val read = when {
+                !understood || kind != KIND_BINARY && texts == null ->
+                    listOf(RawTagEntry(key.ifEmpty { "<invalid item>" }, binary = value).markUnreadableItem())
+                texts == null -> listOf(RawTagEntry(key, binary = value))
+                else -> texts.map { RawTagEntry(key, text = it) }
+            }
+            // Version 1 declares no encoding and no kinds, so its items are
+            // written anew as version 2 ones.
+            val item = if (version >= 2000) {
+                StoredItem(bytes.copyOfRange(keyStart, keyEnd), itemFlags, value, read.size)
+            } else {
+                null
+            }
+            for (entry in read) {
+                rememberEntry()
+                entries.add(if (item != null) entry.withStoredItem(item) else entry)
             }
             position = valueStart + valueSize
         }
         if (position != to) return null
         val format = if (version >= 2000) TagFormat.APEV2 else TagFormat.APEV1
         return RawTagBlock(format, blockStart.toLong(), blockSize.toLong(), entries)
+    }
+
+    /** The values of a text item, or null when one is not in the encoding the version uses. */
+    private fun textsOf(value: ByteArray, version: Int, options: DecodeOptions): List<String>? {
+        val texts = ArrayList<String>()
+        var start = 0
+        while (true) {
+            var stop = start
+            while (stop < value.size && value[stop].toInt() != 0) stop++
+            options.checkAllocation((texts.size + 1L) * 64L, "remembering APE tag entries")
+            texts.add(
+                if (version >= 2000) {
+                    TagText.decodeUtf8OrNull(value, start, stop - start, options) ?: return null
+                } else {
+                    TagText.decodeLatin1(value, start, stop - start, options)
+                },
+            )
+            if (stop == value.size) return texts
+            start = stop + 1
+        }
     }
 
     private fun matchingHeader(
@@ -252,25 +259,34 @@ internal object ApeTag {
             flags and FLAG_HAS_HEADER != 0
     }
 
+    /** One item to write. A stored item keeps its key and flag bytes. */
+    private class Item(val key: ByteArray, val flags: Int, val value: ByteArray)
+
     /**
      * Builds a block, with a header as well as a footer.
      *
      * Version 2 is always written. Version 1 has no header, no binary values
      * and no declared encoding, and there is no reason to produce one now.
      */
-    fun write(items: List<Pair<String, ByteArray>>, binaryKeys: Set<String> = emptySet()): ByteArray {
+    fun write(items: List<Pair<String, ByteArray>>, binaryKeys: Set<String> = emptySet()): ByteArray =
+        assemble(items.map { (key, value) -> newItem(key, value, if (key in binaryKeys) KIND_BINARY else KIND_TEXT) })
+
+    private fun newItem(key: String, value: ByteArray, kind: Int): Item {
+        require(validKey(key)) {
+            "an APE item key must be 2..255 printable ASCII characters, was '$key'"
+        }
+        return Item(TagText.encodeLatin1(key), kind shl 1, value)
+    }
+
+    private fun assemble(items: List<Item>): ByteArray {
         var bodySize = 0L
-        for ((key, value) in items) {
-            require(validKey(key)) {
-                "an APE item key must be 2..255 printable ASCII characters, was '$key'"
-            }
-            bodySize += 9L + key.length + value.size
+        for (item in items) {
+            bodySize += 9L + item.key.size + item.value.size
             if (bodySize > Int.MAX_VALUE - FOOTER_SIZE * 2L) {
                 throw AudioKodecException("an APE tag is too large for a Kotlin array")
             }
         }
-        val total = FOOTER_SIZE * 2 + bodySize.toInt()
-        val out = ByteArray(total)
+        val out = ByteArray(FOOTER_SIZE * 2 + bodySize.toInt())
 
         // The header, whose flags mark it as one.
         writePreamble(
@@ -282,17 +298,15 @@ internal object ApeTag {
         )
 
         var position = FOOTER_SIZE
-        for ((key, value) in items) {
-            writeUInt32Le(out, position, value.size)
-            val kind = if (key in binaryKeys) KIND_BINARY else KIND_TEXT
-            writeUInt32Le(out, position + 4, kind shl 1)
+        for (item in items) {
+            writeUInt32Le(out, position, item.value.size)
+            writeUInt32Le(out, position + 4, item.flags)
             position += 8
-            val keyBytes = TagText.encodeLatin1(key)
-            keyBytes.copyInto(out, position)
-            position += keyBytes.size
+            item.key.copyInto(out, position)
+            position += item.key.size
             out[position++] = 0
-            value.copyInto(out, position)
-            position += value.size
+            item.value.copyInto(out, position)
+            position += item.value.size
         }
 
         // The footer, whose stated size counts itself and the body.
@@ -306,7 +320,13 @@ internal object ApeTag {
         return out
     }
 
-    /** Builds an APEv2 block, retaining entries outside AudioKodec's model. */
+    /**
+     * Builds an APEv2 block.
+     *
+     * An item nobody changed is written as it was stored, with its kind, its
+     * flags and its bytes. That includes the ones AudioKodec has no field for
+     * and the ones it could not read.
+     */
     fun build(
         tags: TagBundle,
         picturesPreservedElsewhere: Boolean = false,
@@ -315,58 +335,38 @@ internal object ApeTag {
         if (!chaptersPreservedElsewhere && tags.chapters.isNotEmpty()) {
             throw UnsupportedFeatureException("chapters and chapter-local artwork in APE without ID3")
         }
-        val text = LinkedHashMap<String, MutableList<String>>()
-        val binary = LinkedHashMap<String, ByteArray>()
-
-        fun addText(key: String, value: String) {
-            if (value.isNotEmpty()) text.getOrPut(key) { ArrayList() }.add(value)
-        }
-
         for ((field, values) in tags.fields) {
-            if (values.isEmpty()) continue
             if (values.any { '\u0000' in it }) {
                 throw UnsupportedFeatureException("null characters in APE ${field.name}")
             }
-            when (field) {
-                TagField.TRACK_TOTAL, TagField.DISC_TOTAL -> {
-                    // A missing number or several totals needs its own field;
-                    // pairing lists would invent relationships the caller never stated.
-                    val numberField = if (field == TagField.TRACK_TOTAL) TagField.TRACK_NUMBER else TagField.DISC_NUMBER
-                    if (tags.all(numberField).isEmpty() || values.distinct().size > 1) {
-                        for (value in values) addText(TagMapping.vorbisKeyFor(field)!!, value)
-                    }
-                }
-                TagField.TRACK_NUMBER, TagField.DISC_NUMBER -> {
-                    if (values.any { '/' in it }) {
-                        throw UnsupportedFeatureException("a slash inside APE ${field.name}")
-                    }
-                    val totalField = if (field == TagField.TRACK_NUMBER) TagField.TRACK_TOTAL else TagField.DISC_TOTAL
-                    val total = tags.all(totalField).distinct().singleOrNull()
-                    val key = if (field == TagField.TRACK_NUMBER) "Track" else "Disc"
-                    for (value in values) addText(key, joinWithTotal(value, total))
-                }
-                else -> {
-                    val key = TagMapping.apeKeyFor(field)
-                        ?: TagMapping.vorbisKeyFor(field)
-                        ?: field.name
-                    for (value in values) addText(key, value)
-                }
+            if ((field == TagField.TRACK_NUMBER || field == TagField.DISC_NUMBER) && values.any { '/' in it }) {
+                throw UnsupportedFeatureException("a slash inside APE ${field.name}")
             }
         }
+        val blocks = tags.raw.blocks.filter { it.format == TagFormat.APEV1 || it.format == TagFormat.APEV2 }
+        val plan = FlatTagPlan(tags, blocks, nameFor = ::nameFor, joinsTotals = true)
+        val wanted = WantedPictures(tags)
+        val pieces = plan.pieces(
+            isPicture = { it.key.startsWith("Cover Art", ignoreCase = true) },
+            keepsPicture = { entry ->
+                val stored = TagAssembler.apePicturesOf(
+                    RawTagBlock(TagFormat.APEV2, 0, 0, listOf(entry)),
+                    DecodeOptions(maxAllocationBytes = Long.MAX_VALUE),
+                )
+                // The link to a picture and an item that holds none stay.
+                stored.all { picture -> wanted.keeps(picture) { ApePictureKeys.key(it) == ApePictureKeys.key(picture.type) } }
+            },
+        )
+        val out = ItemList(pieces)
+        for ((what, value) in plan.loudnessToWrite()) out.addText(what.replayGainName, listOf(LoudnessText.of(what, value)))
 
-        // APE has no Opus loudness convention either.
-        tags.replayGain?.inReplayGainReference()?.let { gain ->
-            gain.trackGainDb?.let { addText("REPLAYGAIN_TRACK_GAIN", Id3v2Writer.formatDecibels(it)) }
-            gain.trackPeak?.let { addText("REPLAYGAIN_TRACK_PEAK", it.toString()) }
-            gain.albumGainDb?.let { addText("REPLAYGAIN_ALBUM_GAIN", Id3v2Writer.formatDecibels(it)) }
-            gain.albumPeak?.let { addText("REPLAYGAIN_ALBUM_PEAK", it.toString()) }
-        }
+        for ((name, values) in tags.customEdits.toList()) out.addText(name, values)
 
         val unique = TagPictureMerge()
-        for (picture in tags.pictures) unique.add(picture)
+        for (picture in wanted.left()) unique.add(picture)
         for (picture in unique.pictures) {
             val key = ApePictureKeys.key(picture.type)
-            if (key in binary) {
+            if (key in out) {
                 if (picturesPreservedElsewhere) continue
                 throw UnsupportedFeatureException(
                     "multiple APE pictures under $key",
@@ -384,36 +384,96 @@ internal object ApeTag {
             val value = ByteArray(size.toInt())
             description.copyInto(value, 0)
             picture.bytes.copyInto(value, description.size + 1)
-            binary[key] = value
+            out.addBinary(key, value)
         }
+        return assemble(out.items())
+    }
 
-        for (block in tags.raw.blocks) {
-            if (block.format != TagFormat.APEV1 && block.format != TagFormat.APEV2) continue
-            for (entry in block.entries) {
-                if (TagMapping.fieldFor(block.format, entry) != null) continue
-                if (TagMapping.numberAndTotalFor(block.format, entry.key) != null) continue
-                val upper = entry.key.uppercase()
-                if (upper.startsWith("COVER ART") || isModelledLoudnessName(entry.key)) {
-                    continue
-                }
-                if (entry.binary != null) {
-                    if (entry.key !in binary) binary[entry.key] = entry.binary
-                } else {
-                    // Raw values retain empty pieces and repetitions. Empty
-                    // merged fields still follow addText's omission rule.
-                    entry.text?.let { text.getOrPut(entry.key) { ArrayList() }.add(it) }
+    private fun nameFor(field: TagField): String = when (field) {
+        TagField.TRACK_NUMBER -> "Track"
+        TagField.DISC_NUMBER -> "Disc"
+        TagField.TRACK_TOTAL, TagField.DISC_TOTAL -> TagMapping.vorbisKeyFor(field)!!
+        else -> TagMapping.apeKeyFor(field) ?: TagMapping.vorbisKeyFor(field) ?: field.name
+    }
+
+    /** True for an item that holds a link and not the value itself. */
+    fun isLocator(entry: RawTagEntry): Boolean =
+        entry.storedItem?.let { (it.flags ushr 1) and 0x3 == KIND_LOCATOR } == true
+
+    /** Collects the items of a new tag. Values under one key share an item, because a key may occur once. */
+    private class ItemList(pieces: List<FlatTagPlan.Piece>) {
+        private class Slot(val key: String, val block: RawTagBlock?, var item: Item?, val values: MutableList<String>)
+
+        private val slots = ArrayList<Slot>()
+        private val byKey = HashMap<String, Slot>()
+
+        init {
+            val present = HashMap<StoredItem, Int>()
+            for (piece in pieces) if (piece is FlatTagPlan.Piece.Stored) {
+                piece.entry.storedItem?.let { present[it] = (present[it] ?: 0) + 1 }
+            }
+            val texts = HashMap<StoredItem, MutableList<String>>()
+            for (piece in pieces) if (piece is FlatTagPlan.Piece.Stored) {
+                val text = piece.entry.text ?: continue
+                piece.entry.storedItem?.let { texts.getOrPut(it) { ArrayList() }.add(text) }
+            }
+            val done = HashSet<StoredItem>()
+            for (piece in pieces) when (piece) {
+                is FlatTagPlan.Piece.Value -> addText(piece.name, piece.values)
+                is FlatTagPlan.Piece.Stored -> {
+                    val stored = piece.entry.storedItem
+                    if (stored != null && present[stored] == stored.entryCount) {
+                        if (!done.add(stored)) continue
+                        addStored(
+                            piece.block, piece.entry.key, Item(stored.key, stored.flags, stored.bytes), texts[stored].orEmpty(),
+                        )
+                    } else {
+                        val binary = piece.entry.binary
+                        if (binary != null) {
+                            if (piece.entry.key !in this) addBinary(piece.entry.key, binary)
+                        } else {
+                            addText(piece.entry.key, listOf(piece.entry.text.orEmpty()))
+                        }
+                    }
                 }
             }
         }
 
-        val items = ArrayList<Pair<String, ByteArray>>()
-        for ((key, values) in text) items.add(key to joinUtf8(values))
-        for ((key, value) in binary) items.add(key to value)
-        return write(items, binary.keys)
-    }
+        operator fun contains(key: String): Boolean = key.uppercase() in byKey
 
-    private fun joinWithTotal(number: String, total: String?): String =
-        if (total.isNullOrBlank()) number else "$number/$total"
+        private fun addStored(block: RawTagBlock, key: String, item: Item, texts: List<String>) {
+            val known = byKey[key.uppercase()]
+            if (known != null && known.block !== block && known.values.isNotEmpty() && texts.isNotEmpty()) {
+                // Two tags of the file spread one key.
+                addText(key, texts.filter { it !in known.values })
+                return
+            }
+            val slot = Slot(key, block, item, texts.toMutableList())
+            slots.add(slot)
+            if (known == null) byKey[key.uppercase()] = slot
+        }
+
+        fun addText(key: String, values: List<String>) {
+            if (values.isEmpty()) return
+            val known = byKey[key.uppercase()]
+            if (known != null && known.values.isNotEmpty()) {
+                known.values.addAll(values)
+                known.item = null
+                return
+            }
+            val slot = Slot(key, null, null, values.toMutableList())
+            slots.add(slot)
+            if (known == null) byKey[key.uppercase()] = slot
+        }
+
+        fun addBinary(key: String, value: ByteArray) {
+            val slot = Slot(key, null, newItem(key, value, KIND_BINARY), ArrayList())
+            slots.add(slot)
+            byKey[key.uppercase()] = slot
+        }
+
+        fun items(): List<Item> = slots.map { it.item ?: newItem(it.key, joinUtf8(it.values), KIND_TEXT) }
+    }
 
     private fun joinUtf8(values: List<String>): ByteArray {
         val encoded = values.map { it.encodeToByteArray() }

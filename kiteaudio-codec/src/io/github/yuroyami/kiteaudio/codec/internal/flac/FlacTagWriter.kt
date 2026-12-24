@@ -7,7 +7,9 @@ import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.internal.tag.FlacPicture
 import io.github.yuroyami.kiteaudio.codec.internal.tag.VorbisComment
+import io.github.yuroyami.kiteaudio.codec.internal.tag.WantedPictures
 import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
+import io.github.yuroyami.kiteaudio.codec.tag.TagWriteOptions
 
 /**
  * Rewrites the metadata blocks of a FLAC file.
@@ -19,12 +21,11 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
  * The blocks are rebuilt rather than edited in place. Stream information is
  * kept exactly as it was, the comment and picture blocks are replaced with what
  * the caller asked for, seek tables and cue sheets are carried across
- * untouched, and padding is regenerated so the next edit has room again.
+ * untouched, and padding is regenerated so the next edit has room again. A
+ * picture the caller did not change keeps its stored block, and so does one
+ * that could not be read.
  */
 internal object FlacTagWriter {
-
-    /** Bytes of padding left behind for the next edit. */
-    private const val PADDING_BYTES = 4096
 
     /** Bytes copied at a time when moving the audio across. */
     private const val COPY_CHUNK = 1 shl 16
@@ -37,7 +38,45 @@ internal object FlacTagWriter {
         includeTags: Boolean = true,
         audioEnd: Long = reader.size,
         chaptersPreservedElsewhere: Boolean = false,
+        padding: Int = TagWriteOptions.DEFAULT.padding,
     ) {
+        prepare(reader, tags, options, includeTags, audioEnd, chaptersPreservedElsewhere, padding, true).writeTo(sink)
+    }
+
+    /** The new metadata, worked out in full so that a refusal comes before any output. */
+    class Prepared internal constructor(
+        private val reader: SourceReader,
+        private val blocks: List<Pair<Int, ByteArray>>,
+        private val audioOffset: Long,
+        private val audioEnd: Long,
+    ) {
+        fun writeTo(sink: AudioSink) {
+            sink.write(byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte()))
+            for ((index, entry) in blocks.withIndex()) {
+                val (type, body) = entry
+                val isLast = index == blocks.size - 1
+                val header = ByteArray(4)
+                header[0] = ((if (isLast) 0x80 else 0) or type).toByte()
+                header[1] = (body.size ushr 16).toByte()
+                header[2] = (body.size ushr 8).toByte()
+                header[3] = body.size.toByte()
+                sink.write(header)
+                sink.write(body)
+            }
+            copyAudio(reader, sink, audioOffset, audioEnd)
+        }
+    }
+
+    fun prepare(
+        reader: SourceReader,
+        tags: TagBundle,
+        options: DecodeOptions,
+        includeTags: Boolean,
+        audioEnd: Long,
+        chaptersPreservedElsewhere: Boolean,
+        padding: Int,
+        keepsLoudness: Boolean,
+    ): Prepared {
         val parsed = FlacMetadata.parse(reader, options)
 
         // Build the new chain first, so the last-block flag can be set on
@@ -65,35 +104,30 @@ internal object FlacTagWriter {
             val vendor = parsed.tagBlocks.asSequence()
                 .flatMap { it.entries.asSequence() }
                 .firstOrNull { it.isVorbisVendorHeader }
+            val wanted = WantedPictures(tags)
             val comment = VorbisComment.build(
                 tags, vendor?.text ?: VorbisComment.DEFAULT_VENDOR, includePictures = false,
                 chaptersPreservedElsewhere = chaptersPreservedElsewhere,
                 preservedVendor = vendor?.binary,
+                rewrites = true,
+                keepsLoudness = keepsLoudness,
+                wanted = wanted,
             )
             bodies.add(FlacMetadata.TYPE_VORBIS_COMMENT to checkedBody("Vorbis comment", comment))
-            for (picture in tags.pictures) {
-                bodies.add(
-                    FlacMetadata.TYPE_PICTURE to
-                        FlacPicture.build(picture, FlacMetadata.MAX_BODY_BYTES),
-                )
+            for (body in FlacPicture.blocksFor(tags, wanted)) {
+                bodies.add(FlacMetadata.TYPE_PICTURE to checkedBody("picture", body))
             }
         }
-        bodies.add(FlacMetadata.TYPE_PADDING to ByteArray(PADDING_BYTES))
-
-        sink.write(byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte()))
-        for ((index, entry) in bodies.withIndex()) {
-            val (type, body) = entry
-            val isLast = index == bodies.size - 1
-            val header = ByteArray(4)
-            header[0] = ((if (isLast) 0x80 else 0) or type).toByte()
-            header[1] = (body.size ushr 16).toByte()
-            header[2] = (body.size ushr 8).toByte()
-            header[3] = body.size.toByte()
-            sink.write(header)
-            sink.write(body)
+        if (padding > 0) {
+            bodies.add(FlacMetadata.TYPE_PADDING to ByteArray(minOf(padding, FlacMetadata.MAX_BODY_BYTES)))
         }
-
-        copyAudio(reader, sink, parsed.audioOffset, audioEnd)
+        if (audioEnd >= 0 && audioEnd < parsed.audioOffset) {
+            throw TruncatedStreamException(
+                "the FLAC audio begins after the end of its container",
+                parsed.audioOffset,
+            )
+        }
+        return Prepared(reader, bodies, parsed.audioOffset, audioEnd)
     }
 
     private fun readBody(reader: SourceReader, block: FlacMetadata.BlockLocation): ByteArray {
@@ -117,12 +151,6 @@ internal object FlacTagWriter {
         from: Long,
         to: Long,
     ) {
-        if (to >= 0 && to < from) {
-            throw TruncatedStreamException(
-                "the FLAC audio begins after the end of its container",
-                from,
-            )
-        }
         val buffer = ByteArray(COPY_CHUNK)
         reader.seek(from)
         var left = if (to < 0) Long.MAX_VALUE else to - from

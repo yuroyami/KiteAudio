@@ -48,7 +48,7 @@ class Id3EmptyValueTest {
             for (key in listOf("TOPE", "TOLY")) {
                 val tags = rawTags(values, key)
                 val written = AudioKodec.writeTags(audio, tags, TagWriteOptions(id3Version = 3, padding = 0))
-                assertEquals(values, rawValues(AudioKodec.readTags(written), key))
+                assertEquals(listOf(values.joinToString("/")), rawValues(AudioKodec.readTags(written), key))
                 assertContentEquals(audio, written.takeLast(audio.size).toByteArray())
             }
             if (values.size > 1) {
@@ -96,12 +96,12 @@ class Id3EmptyValueTest {
                 val original = Id3EmptyValueFixtures.singleFrame(key, byteArrayOf(encoding.toByte()) + prefix + malformed) + audio
                 for (version in 3..4) {
                     val versioned = original.copyOf().also { it[3] = version.toByte() }
-                    assertEquals(emptyList(), rawValues(AudioKodec.readTags(versioned), key))
+                    assertEquals(listOf(null), rawValues(AudioKodec.readTags(versioned), key))
                 }
             }
         }
         val invalidDescription = Id3EmptyValueFixtures.singleFrame("TXXX", byteArrayOf(3, 0xC0.toByte(), 0x80.toByte(), 0) + "value".encodeToByteArray()) + audio
-        assertEquals(emptyList(), rawValues(AudioKodec.readTags(invalidDescription), "TXXX"))
+        assertEquals(listOf(null), rawValues(AudioKodec.readTags(invalidDescription), "TXXX"))
     }
 
     private fun assertValues(tags: TagBundle, values: List<String>) {

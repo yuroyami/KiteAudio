@@ -215,7 +215,7 @@ class MutagenTagOracleTest {
                 file.writeBytes(AudioKodec.writeTags(file.readBytes(), read.edit { set(TagField.TITLE, "Edit $edit") }, TagWriteOptions(padding = 0)))
                 val bytes = file.readBytes()
                 val after = AudioKodec.readTags(bytes)
-                assertEquals(listOf("", " [1]"), after.pictures.map { it.description })
+                assertEquals(listOf("", ""), after.pictures.map { it.description })
                 val nativeBytes = bytes.copyOfRange(after.raw.blocks.first().size.toInt(), bytes.size)
                 val stripped = File(directory, "stripped-pictures.$kind").also { it.writeBytes(nativeBytes) }
                 run(listOf(python, "-c", CHECK_NATIVE_PICTURES, file.path, stripped.path, kind))
@@ -309,7 +309,8 @@ class MutagenTagOracleTest {
             val tags = TagBundle(mapOf(TagField.ARTIST to artists, TagField.COMPOSER to artists, TagField.LYRICIST to artists))
             file.writeBytes(AudioKodec.writeTags(originalAudio, tags, TagWriteOptions(id3Version = version)))
             run(listOf(python, "-c", CHECK_NAMED_LISTS, file.path, version.toString()))
-            assertEquals(tags.fields, AudioKodec.readTags(file.readBytes()).fields)
+            val expected = if (version == 4) tags.fields else tags.fields.mapValues { listOf(it.value.joinToString("/")) }
+            assertEquals(expected, AudioKodec.readTags(file.readBytes()).fields)
             assertContentEquals(originalAudio, file.readBytes().takeLast(originalAudio.size).toByteArray())
         }
         val file = plainMp3("user-lists")
@@ -581,7 +582,7 @@ class MutagenTagOracleTest {
                 val written = AudioKodec.writeTags(file.readBytes(), AudioKodec.readTags(file.readBytes()).edit { set(TagField.TITLE, title) })
                 file.writeBytes(written)
                 run(listOf(python, "-c", CHECK_PRIVATE_FLAC, file.path, vendor, title))
-                assertEquals((listOf("TITLE=$title") + comments).joinToString("\n", postfix = "\n"), run(listOf(metaflac!!, "--export-tags-to=-", file.path)))
+                assertEquals((comments + "TITLE=$title").joinToString("\n", postfix = "\n"), run(listOf(metaflac!!, "--export-tags-to=-", file.path)))
                 assertContentEquals(originalAudio, TagStressFixtures.flacAudio(written))
             }
             file.writeBytes(TagStressFixtures.flac(emptyList()))
@@ -670,9 +671,7 @@ assert tag['TIT2'].text == ['Old' if major == 2 else 'Changed 日本語']
 for key, value in [('TLEN', '12345'), ('TDLY', '250'), ('TFLT', 'MPG/3'), ('TOFN', 'original.wav')]:
     assert tag[key].text == [value], (key, tag[key])
 artists = tag['TOPE'].text
-# Mutagen exposes the native slash-delimited string in v2.2/v2.3.
-if major < 4: artists = [part for value in artists for part in value.split('/')]
-assert artists == ['Alice', 'Bob', 'Alice'], artists
+assert artists == ['Alice/Bob/Alice'], artists
 assert tag['PCNT'].count == 256
 assert tag['RBUF'].size == 8192
 object_frame = tag.getall('GEOB')[0]
@@ -754,7 +753,7 @@ if sys.argv[2] == 'write':
     for i, key in enumerate(keys): tag[key.lower()] = ('role-' + str(i) + '.jpg').encode() + b'\0' + bytes([255, 216, 0, i])
     tag.save(sys.argv[1])
 else:
-    assert sorted(k for k in tag if k.startswith('Cover Art')) == sorted(keys)
+    assert sorted(k.lower() for k in tag if k.lower().startswith('cover art')) == sorted(k.lower() for k in keys)
     for i, key in enumerate(keys): assert bytes(tag[key]) == ('role-' + str(i) + '.jpg').encode() + b'\0' + bytes([255, 216, 0, i])
 """
         const val CHECK_NATIVE_PICTURES = """
@@ -764,9 +763,9 @@ from mutagen.flac import FLAC, Picture
 from mutagen.oggopus import OggOpus
 id3 = ID3(sys.argv[1]).getall('APIC')
 native = FLAC(sys.argv[2]).pictures if sys.argv[3] == 'flac' else [Picture(base64.b64decode(x)) for x in OggOpus(sys.argv[2])['metadata_block_picture']]
-expected = [(3, '', 'ffd80001'), (3, ' [1]', 'ffd80002')]
-for pictures in [id3, native]:
-    assert sorted((int(p.type), p.desc, p.data.hex()) for p in pictures) == expected
+# Mutagen tells two frames with one description apart by a space of its own.
+for pictures, second in [(id3, ' '), (native, '')]:
+    assert sorted((int(p.type), p.desc, p.data.hex()) for p in pictures) == [(3, '', 'ffd80001'), (3, second, 'ffd80002')], pictures
 """
         const val CHECK_OPUS_AUDIO = """
 import sys, struct
@@ -880,7 +879,7 @@ import sys
 from mutagen.flac import FLAC
 tag = FLAC(sys.argv[1]).tags
 expected = [('PRIVATE', 'one'), ('Private', 'one'), ('PRIVATE', 'two'), ('OTHER', 'x=y 日本語'), ('PRIVATE', 'one'), ('VENDOR', 'user'), ('PRIVATE', ''), ('replaygain_private', 'state'), ('R128_PRIVATE', '')]
-if sys.argv[3]: expected.insert(0, ('TITLE', sys.argv[3]))
+if sys.argv[3]: expected.append(('TITLE', sys.argv[3]))
 assert list(tag) == expected, (list(tag), expected)
 assert tag.vendor == sys.argv[2], (tag.vendor, sys.argv[2])
 """

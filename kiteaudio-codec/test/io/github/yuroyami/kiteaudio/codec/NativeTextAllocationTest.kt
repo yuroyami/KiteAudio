@@ -36,10 +36,13 @@ class NativeTextAllocationTest {
     }
 
     @Test
-    fun emptyNativeValuesDoNotConsumeRetainedEntrySpace() {
+    fun emptyNativeValuesAreKeptInTheRawViewAndCounted() {
         for (source in listOf(NativeTextListFixtures.wave(), NativeTextListFixtures.aiff())) {
             val bytes = append(source, listOf(40), empty = true)
-            assertEquals(0, AudioKodec.readTags(bytes, DecodeOptions(maxAllocationBytes = 1_024)).raw.blocks.size)
+            val tags = AudioKodec.readTags(bytes)
+            assertEquals(40, tags.raw.blocks.sumOf { it.entries.size })
+            assertEquals(emptyMap(), tags.fields)
+            assertFailsWith<AllocationGuardException> { AudioKodec.readTags(bytes, DecodeOptions(maxAllocationBytes = 1_024)) }
         }
     }
 

@@ -65,20 +65,26 @@ class TagTest {
         val encrypted = tag(4, 0x04, byteArrayOf(7, 0, 'N'.code.toByte(), 'o'.code.toByte()))
         assertNull(AudioKodec.readTags(encrypted)[TagField.TITLE])
 
-        // UTF-8 (encoding 3) was introduced in ID3v2.4 and is reserved in 2.3.
-        val invalidV23 = tag(3, 0, byteArrayOf(3, 'N'.code.toByte(), 'o'.code.toByte()))
+        // UTF-8 (encoding 3) was introduced in ID3v2.4. Writers used it in 2.3
+        // all the same, and text that is valid UTF-8 has one reading.
+        val utf8V23 = tag(3, 0, byteArrayOf(3, 'N'.code.toByte(), 'o'.code.toByte()))
+        assertEquals("No", AudioKodec.readTags(utf8V23)[TagField.TITLE])
+        val invalidV23 = tag(3, 0, byteArrayOf(4, 'N'.code.toByte(), 'o'.code.toByte()))
         assertNull(AudioKodec.readTags(invalidV23)[TagField.TITLE])
     }
 
     @Test
-    fun anId3FooterMustMirrorItsHeader() {
+    fun anId3FooterThatDoesNotMirrorItsHeaderIsNotNeeded() {
         val tag = ByteArray(20)
         "ID3".forEachIndexed { index, char -> tag[index] = char.code.toByte() }
         tag[3] = 4
         tag[5] = 0x10
         // The body size is zero, so the remaining ten bytes are the claimed
-        // footer. Leaving them zero makes the mirrored signature invalid.
-        assertTrue(AudioKodec.readTags(tag).raw.blocks.isEmpty())
+        // footer. Leaving them zero makes the mirrored signature invalid, and
+        // the header alone says where the tag ends.
+        val block = AudioKodec.readTags(tag).raw.blocks.single()
+        assertEquals(TagFormat.ID3V2_4, block.format)
+        assertTrue(block.entries.isEmpty())
     }
 
     @Test
@@ -237,12 +243,20 @@ class TagTest {
     }
 
     @Test
-    fun apeReservedBitsBytesKeysAndMalformedUtf8AreRejected() {
+    fun apeReservedHeaderBitsAndImpossibleCountsAreRejected() {
         val original = ApeTag.write(listOf("Title" to "valid".encodeToByteArray()))
 
+        // An item that cannot be read stays in the raw view as bytes.
         val itemFlags = original.copyOf()
         itemFlags[ApeTag.FOOTER_SIZE + 4] = 0x08
-        assertNull(ApeTag.findEndingAt(itemFlags, itemFlags.size, DecodeOptions.DEFAULT))
+        val malformedText = ApeTag.write(
+            listOf("Title" to byteArrayOf(0xC0.toByte(), 0x80.toByte())),
+        )
+        for (unreadable in listOf(itemFlags, malformedText)) {
+            val tags = AudioKodec.readTags(TagBytes.mp3Audio + unreadable)
+            assertNull(tags[TagField.TITLE])
+            assertNull(tags.raw.blocks.single().entries.single().text)
+        }
 
         val headerReserved = original.copyOf()
         headerReserved[24] = 1
@@ -251,11 +265,6 @@ class TagTest {
         val footerReserved = original.copyOf()
         footerReserved[footerReserved.size - 8] = 1
         assertNull(ApeTag.findEndingAt(footerReserved, footerReserved.size, DecodeOptions.DEFAULT))
-
-        val malformedText = ApeTag.write(
-            listOf("Title" to byteArrayOf(0xC0.toByte(), 0x80.toByte())),
-        )
-        assertNull(ApeTag.findEndingAt(malformedText, malformedText.size, DecodeOptions.DEFAULT))
 
         val impossibleCount = original.copyOf()
         for (index in 0 until 4) {
@@ -347,10 +356,10 @@ class TagTest {
     }
 
     @Test
-    fun aVersion23FileWritesOneFramePerValue() {
+    fun aVersion23FileJoinsTheArtistsInOneFrame() {
         val tags = TagBundle(mapOf(TagField.ARTIST to listOf("First", "Second")))
         val read = AudioKodec.readTags(taggedStream(tags, 3))
-        assertEquals(listOf("First", "Second"), read.all(TagField.ARTIST))
+        assertEquals(listOf("First/Second"), read.all(TagField.ARTIST))
     }
 
     @Test

@@ -14,7 +14,10 @@ internal object NativeTextCapabilities {
 
     fun losses(tags: TagBundle, format: TagFormat, riffCodePage: Int? = null): List<String> {
         val missing = ArrayList<String>()
+        // A value the file has already stays as it is stored there.
+        val stored = StoredTags(tags.raw.blocksOf(format))
         for ((field, values) in tags.fields) {
+            if (stored.holdsGroup(field, tags) && keepsStoredText(tags, format, riffCodePage)) continue
             val nonEmpty = values.filter { it.isNotEmpty() }
             if (nonEmpty.isEmpty()) continue
             val key = if (format == TagFormat.RIFF_INFO) {
@@ -23,17 +26,33 @@ internal object NativeTextCapabilities {
                 TagMapping.aiffChunkFor(field)
             }
             when {
+                field == TagField.TRACK_TOTAL && joinsTotal(tags, format) -> Unit
                 key == null -> missing.add(field.name)
                 nonEmpty.any { !fits(field, it, format, riffCodePage) } -> missing.add("${field.name} ($key text)")
                 format == TagFormat.AIFF_TEXT && key != "ANNO" && nonEmpty.distinct().size > 1 ->
                     missing.add("${field.name} ($key, multiple values)")
             }
         }
+        for ((name, _) in tags.customEdits.toList()) missing.add("the custom value $name")
         if (tags.pictures.isNotEmpty()) missing.add("pictures")
         if (tags.chapters.isNotEmpty()) missing.add("chapters")
         if (tags.replayGain != null) missing.add("ReplayGain")
         return missing
     }
+
+    /** Text read with another code page has to be encoded again. */
+    private fun keepsStoredText(tags: TagBundle, format: TagFormat, riffCodePage: Int?): Boolean =
+        format != TagFormat.RIFF_INFO ||
+            tags.raw.blocksOf(format).all { block -> block.entries.all { it.storedItem?.codePage == riffCodePage } }
+
+    /** RIFF INFO has no key for a total, but a file can state it as `3/12`. */
+    private fun joinsTotal(tags: TagBundle, format: TagFormat): Boolean =
+        format == TagFormat.RIFF_INFO &&
+            tags.all(TagField.TRACK_NUMBER).let { numbers -> numbers.isNotEmpty() && numbers.none { '/' in it } } &&
+            tags.all(TagField.TRACK_TOTAL).distinct().size == 1 &&
+            tags.raw.blocksOf(format).any { block ->
+                block.entries.any { TagMapping.numberAndTotalFor(format, it.key) != null && it.text?.contains('/') == true }
+            }
 
     fun requireComplete(tags: TagBundle, format: TagFormat, riffCodePage: Int? = null) {
         val missing = losses(tags, format, riffCodePage)

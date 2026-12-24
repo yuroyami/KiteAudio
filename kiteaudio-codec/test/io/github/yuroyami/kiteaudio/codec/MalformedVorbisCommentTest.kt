@@ -96,7 +96,9 @@ class MalformedVorbisCommentTest {
             val gain = AudioKodec.readTags(AudioKodec.writeTags(bytes, tags.edit {
                 setReplayGain(ReplayGain(trackGainDb = 1.0, isR128 = true))
             }))
-            assertEquals(1.0, assertNotNull(gain.replayGain).trackGainDb)
+            // Only Opus states loudness against the R128 reference.
+            val read = assertNotNull(gain.replayGain)
+            assertEquals(1.0, if (read.isR128) read.trackGainDb else read.trackGainDb!! - 5.0)
             for (entry in gain.raw.blocks.flatMap { it.entries }.filter { it.key == "R128_TRACK_GAIN" }) assertNull(entry.binary)
             val withoutGain = AudioKodec.readTags(AudioKodec.writeTags(bytes, tags.edit { setReplayGain(null) }))
             assertEquals(0, withoutGain.raw.blocks.flatMap { it.entries }.count { it.key == "R128_TRACK_GAIN" })

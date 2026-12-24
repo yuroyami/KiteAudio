@@ -112,7 +112,7 @@ class OggTest {
             val packets = OggReader(SourceReader(bytes.asAudioSource(), DecodeOptions.DEFAULT), DecodeOptions.DEFAULT).packets(40, 0)
             assertNotNull(packets.next())
             val comment = assertNotNull(packets.next())
-            assertEquals("AudioKodec tests" to (listOf("TITLE=Edit $edit") + comments), TagStressFixtures.comments(comment.bytes.copyOfRange(8, comment.length)))
+            assertEquals("AudioKodec tests" to (comments + "TITLE=Edit $edit"), TagStressFixtures.comments(comment.bytes.copyOfRange(8, comment.length)))
             val writtenAudio = assertNotNull(packets.next())
             assertContentEquals(audio, writtenAudio.bytes.copyOfRange(0, writtenAudio.length))
             assertEquals(48_312L, writtenAudio.granule)
@@ -284,7 +284,7 @@ class OggTest {
     }
 
     @Test
-    fun tagWritingRefusesAStreamWithoutAnEosPage() {
+    fun tagWritingAcceptsAStreamWithoutAnEosPageOnlyWhenTolerant() {
         val bytes = OggBuilder()
             .page(serial = 40, sequence = 0, granule = 0, flags = 2, packets = listOf(vorbisId()))
             .page(
@@ -304,16 +304,12 @@ class OggTest {
             AudioKodec.probe(bytes, DecodeOptions(tolerant = true)).durationFrames,
         )
         val edited = AudioKodec.readTags(bytes, DecodeOptions(tolerant = true))
-            .edit { set(TagField.TITLE, "Must not be written") }
+            .edit { set(TagField.TITLE, "Recovered") }
         assertFailsWith<TruncatedStreamException> { AudioKodec.writeTags(bytes, edited) }
-        assertFailsWith<TruncatedStreamException> {
-            AudioKodec.writeTags(
-                bytes.asAudioSource(),
-                edited,
-                ByteArrayAudioSink(),
-                decodeOptions = DecodeOptions(tolerant = true),
-            )
-        }
+        val tolerant = DecodeOptions(tolerant = true)
+        val written = AudioKodec.writeTags(bytes, edited, decodeOptions = tolerant)
+        assertEquals("Recovered", AudioKodec.readTags(written, tolerant)[TagField.TITLE])
+        assertEquals(5_000L, AudioKodec.probe(written, tolerant).durationFrames)
     }
 
     @Test

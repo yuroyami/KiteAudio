@@ -709,7 +709,10 @@ internal class MpegStream(
                 reader.seek(end - want)
                 if (reader.readSome(tail, 0, want) < want) return end
 
-                if (want >= 128 && matches(tail, want - 128, "TAG")) {
+                // The header of an APE tag of 131 bytes puts the same three
+                // letters where an ID3v1 block starts.
+                val isApe = want >= 131 && matches(tail, want - 131, "APETAGEX") && matches(tail, want - 32, "APETAGEX")
+                if (want >= 128 && !isApe && matches(tail, want - 128, "TAG")) {
                     end -= 128
                     continue
                 }

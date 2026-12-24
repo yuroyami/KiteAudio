@@ -54,13 +54,13 @@ class Id3MultiValueTest {
         assertEquals(0L, sink.position)
         assertContentEquals(audio, written.takeLast(audio.size).toByteArray())
 
-        // A v2.3 original-artist slash list can keep repeated raw values.
+        // Version 2.3 puts slashes between the names, and a reader sees one text.
         val values = listOf("One", "Two", "One")
         val artists = TagBundle(mapOf(TagField.TITLE to listOf("Title")), raw = RawTags(listOf(
             RawTagBlock(TagFormat.ID3V2_4, 0, 0, values.map { RawTagEntry("TOPE", text = it) }),
         )))
         val version23 = AudioKodec.writeTags(audio, artists, TagWriteOptions(id3Version = 3, padding = 0))
-        assertEquals(values, AudioKodec.readTags(version23).raw.blocks.flatMap { it.entries }.filter { it.key == "TOPE" }.map { it.text })
+        assertEquals(listOf("One/Two/One"), AudioKodec.readTags(version23).raw.blocks.flatMap { it.entries }.filter { it.key == "TOPE" }.map { it.text })
         assertContentEquals(audio, version23.takeLast(audio.size).toByteArray())
     }
 
@@ -106,14 +106,24 @@ class Id3MultiValueTest {
         val fields = mapOf(TagField.ARTIST to listOf("Alpha", "Björk 日本語"), TagField.COMPOSER to listOf("First", "Second"), TagField.LYRICIST to listOf("One", "Two"))
         val written = AudioKodec.writeTags(audio, TagBundle(fields), TagWriteOptions(id3Version = 3, padding = 0))
         assertEquals(listOf("TPE1", "TCOM", "TEXT"), frameIds(written))
-        assertEquals(fields, AudioKodec.readTags(written).fields)
+        // A slash can belong to a name, so reading does not split at it.
+        assertEquals(fields.mapValues { listOf(it.value.joinToString("/")) }, AudioKodec.readTags(written).fields)
         assertContentEquals(audio, written.takeLast(audio.size).toByteArray())
+    }
+
+    @Test
+    fun aSlashInTheOnlyValueIsWrittenInVersion23() {
+        val fields = mapOf(TagField.ARTIST to listOf("AC/DC"))
+        for (version in 3..4) {
+            val written = AudioKodec.writeTags(audio, TagBundle(fields), TagWriteOptions(id3Version = version, padding = 0))
+            assertEquals(fields, AudioKodec.readTags(written).fields)
+        }
     }
 
     @Test
     fun version23RefusesAmbiguousOrUnsupportedListsBeforeWriting() {
         for ((field, values) in listOf(
-            TagField.ARTIST to listOf("AC/DC"),
+            TagField.ARTIST to listOf("AC/DC", "Accept"),
             TagField.COMPOSER to listOf("First/Second", "Third"),
             TagField.TITLE to listOf("One", "Two"),
             TagField.CATALOG_NUMBER to listOf("One", "Two"),
@@ -154,7 +164,7 @@ class Id3MultiValueTest {
     }
 
     @Test
-    fun originalArtistAndLyricistListsKeepTheirRawValuesAndSingleFrames() {
+    fun originalArtistAndLyricistListsKeepTheirTextAndSingleFrames() {
         val parts = listOf("One", "Two")
         var body = byteArrayOf()
         for (key in listOf("TOPE", "TOLY")) {
@@ -164,7 +174,7 @@ class Id3MultiValueTest {
         val original = "ID3".encodeToByteArray() + byteArrayOf(3, 0, 0) + syncsafe(body.size) + body + audio
         val tags = AudioKodec.readTags(original)
         for (key in listOf("TOPE", "TOLY")) {
-            assertEquals(parts, tags.raw.blocks.flatMap { it.entries }.filter { it.key == key }.map { it.text })
+            assertEquals(listOf(parts.joinToString("/")), tags.raw.blocks.flatMap { it.entries }.filter { it.key == key }.map { it.text })
         }
         val written = AudioKodec.writeTags(original, tags, TagWriteOptions(id3Version = 3, padding = 0))
         assertEquals(listOf("TOPE", "TOLY"), frameIds(written))

@@ -88,7 +88,9 @@ internal object AiffReader {
                 }
                 val bodyEnd = bodyStart + chunkSize
                 var next = bodyEnd
-                if (chunkSize % 2 == 1L) {
+                // Some writers leave out the pad byte of an odd last chunk, or do
+                // not count it.
+                if (chunkSize % 2 == 1L && bodyEnd != declaredFormEnd) {
                     if (next == Long.MAX_VALUE) {
                         throw CorruptStreamException(
                             "chunk '$chunkId' padding overflows 64 bits",

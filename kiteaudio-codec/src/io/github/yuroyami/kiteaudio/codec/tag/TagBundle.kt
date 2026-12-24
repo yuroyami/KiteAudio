@@ -1,9 +1,13 @@
 package io.github.yuroyami.kiteaudio.codec.tag
 
 import io.github.yuroyami.kiteaudio.codec.internal.tag.Id3ChapterSource
+import io.github.yuroyami.kiteaudio.codec.internal.tag.ApePictureKeys
+import io.github.yuroyami.kiteaudio.codec.internal.tag.CustomValues
 import io.github.yuroyami.kiteaudio.codec.internal.tag.Id3Dates
+import io.github.yuroyami.kiteaudio.codec.internal.tag.Id3StoredFrame
+import io.github.yuroyami.kiteaudio.codec.internal.tag.Loudness
+import io.github.yuroyami.kiteaudio.codec.internal.tag.StoredItem
 import io.github.yuroyami.kiteaudio.codec.internal.tag.TagMapping
-import io.github.yuroyami.kiteaudio.codec.internal.tag.isModelledLoudnessName
 
 /**
  * A tag format, meaning the way a block of metadata is laid out.
@@ -292,9 +296,10 @@ public class RawTagEntry(
     /** The value as text, or null when it is binary. */
     public val text: String? = null,
     /**
-     * The value as bytes, for entries that are not text. An unreadable Vorbis
-     * comment retains its complete stored `KEY=value` bytes here; an
-     * unreadable vendor header retains just its vendor bytes.
+     * The value as bytes, for entries that are not text. A Vorbis comment
+     * that is not UTF-8, has no equals sign or has an invalid name retains its
+     * complete stored bytes here; an unreadable vendor header retains just its
+     * vendor bytes.
      *
      * The array is shared, not copied, so treat it as read-only.
      */
@@ -311,7 +316,9 @@ public class RawTagEntry(
     public val description: String? = null,
     /**
      * The two flag bytes of an ID3v2 frame kept exactly as stored because it
-     * is compressed or encrypted, or null for every other entry.
+     * is compressed, encrypted or cannot be read, or null for every other
+     * entry. A frame can be unreadable because its text is malformed, because
+     * it is too short, or because its flags are not defined.
      *
      * [binary] then holds the frame's stored payload, including the extra
      * bytes its flags announce, and nothing of it is interpreted. Writing the
@@ -335,12 +342,68 @@ public class RawTagEntry(
         return this
     }
 
-    /** Unreadable UTF-8 is retained without pretending it is modelled text. */
+    /**
+     * A comment that is not UTF-8, or that is not a name and a value. [binary]
+     * holds all of it, and [text] what could be read.
+     */
     internal var isOpaqueVorbisComment: Boolean = false
         private set
 
     internal fun markOpaqueVorbisComment(): RawTagEntry {
         isOpaqueVorbisComment = true
+        return this
+    }
+
+    /** True for an entry whose key names a field it does not hold, so the merged view skips it. */
+    internal val isUnmodelled: Boolean
+        get() = isOpaqueVorbisComment || isUnreadableId3Frame || isUnreadableItem || isUnreadableTag ||
+            isOpaqueMp4Item
+
+    /** The item this entry was read from, so an untouched one is written back as stored. */
+    internal var storedItem: StoredItem? = null
+        private set
+
+    internal fun withStoredItem(item: StoredItem): RawTagEntry {
+        storedItem = item
+        return this
+    }
+
+    /** An APE item whose key, kind or text could not be read. [binary] holds its value. */
+    internal var isUnreadableItem: Boolean = false
+        private set
+
+    internal fun markUnreadableItem(): RawTagEntry {
+        isUnreadableItem = true
+        return this
+    }
+
+    /** The ID3 frame this entry was read from, so an untouched one is written back as stored. */
+    internal var id3Frame: Id3StoredFrame? = null
+        private set
+
+    internal fun withId3Frame(frame: Id3StoredFrame): RawTagEntry {
+        id3Frame = frame
+        return this
+    }
+
+    /** An ID3 frame that is neither compressed nor encrypted and still could not be read. */
+    internal var isUnreadableId3Frame: Boolean = false
+        private set
+
+    internal fun markUnreadableId3Frame(): RawTagEntry {
+        isUnreadableId3Frame = true
+        return this
+    }
+
+    /**
+     * Stands for a whole tag that is there and cannot be read. [binary] holds
+     * the tag. A writer refuses to replace it while this entry is present.
+     */
+    internal var isUnreadableTag: Boolean = false
+        private set
+
+    internal fun markUnreadableTag(): RawTagEntry {
+        isUnreadableTag = true
         return this
     }
 
@@ -368,6 +431,7 @@ public class RawTagEntry(
     override fun equals(other: Any?): Boolean = this === other || other is RawTagEntry &&
         key == other.key && text == other.text && language == other.language &&
         description == other.description && id3FrameFlags == other.id3FrameFlags &&
+        isUnreadableId3Frame == other.isUnreadableId3Frame && isUnreadableItem == other.isUnreadableItem &&
         isVorbisVendorHeader == other.isVorbisVendorHeader &&
         isOpaqueVorbisComment == other.isOpaqueVorbisComment &&
         mp4DataType == other.mp4DataType && isOpaqueMp4Item == other.isOpaqueMp4Item &&
@@ -417,7 +481,14 @@ public class RawTagBlock(
         "RawTagBlock(${format.displayName} at $offset, $size bytes, ${entries.size} entries)"
 }
 
-/** Every tag block a file holds, in the order they appear. */
+/**
+ * Every tag block a file holds, in the order they appear.
+ *
+ * A writer takes from here the entries of the format it writes and no others.
+ * When the tags of one file go into a file of another format, an entry that
+ * has no [TagField] stays behind. [TagBundle.custom] and [TagEditor.setCustom]
+ * carry such a value across.
+ */
 public class RawTags(
     blocks: List<RawTagBlock>,
 ) {
@@ -476,9 +547,37 @@ public class TagBundle(
     /** Chapters, in the order they start. */
     public val chapters: List<TagChapter> = chapters.toList()
 
-    /** True when no modelled field, picture, chapter or loudness value was found. */
+    /** Custom values set by an editor, which no raw block holds yet. */
+    internal var customEdits: CustomValues = CustomValues.EMPTY
+        private set
+
+    internal fun withCustomEdits(values: CustomValues): TagBundle {
+        customEdits = values
+        return this
+    }
+
+    /**
+     * Text the file stores under a name of its own, for which there is no
+     * [TagField].
+     *
+     * These are ID3 `TXXX` frames by their description, Vorbis comments,
+     * APE text items, Matroska tags and freeform MP4 items. When two blocks
+     * hold the same name, the one with the highest [TagFormat.precedence]
+     * wins. Names keep their stored spelling; [custom] with a name ignores case.
+     */
+    public val custom: Map<String, List<String>>
+        get() = CustomValues.of(raw).plus(customEdits).toMap()
+
+    /** Every custom value stored under [name], in any case, or an empty list. See [custom]. */
+    public fun custom(name: String): List<String> = CustomValues.of(raw).plus(customEdits)[name]
+
+    /**
+     * True when no modelled field, picture, chapter or loudness value was
+     * found and no custom value was set. Custom values that were read do not
+     * count, because they only go back into the format they came from.
+     */
     public val isEmpty: Boolean
-        get() = fields.isEmpty() && pictures.isEmpty() && chapters.isEmpty() &&
+        get() = fields.isEmpty() && pictures.isEmpty() && chapters.isEmpty() && customEdits.isEmpty() &&
             (replayGain == null || replayGain.isEmpty)
 
     /** The first value of [field], or null when the file does not state it. */
@@ -518,7 +617,7 @@ public class TagBundle(
 
     override fun equals(other: Any?): Boolean = this === other || other is TagBundle &&
         fields == other.fields && pictures == other.pictures && chapters == other.chapters &&
-        replayGain == other.replayGain && raw == other.raw
+        replayGain == other.replayGain && raw == other.raw && customEdits == other.customEdits
 
     override fun hashCode(): Int {
         var hash = fields.hashCode()
@@ -554,17 +653,18 @@ public class TagEditor internal constructor(private val original: TagBundle) {
     private val chapters: MutableList<TagChapter> = original.chapters.toMutableList()
     private var replayGain: ReplayGain? = original.replayGain
     private var raw: RawTags = original.raw
+    private var customEdits: CustomValues = original.customEdits
 
     /** Replaces every value of [field] with [value]. */
     public fun set(field: TagField, value: String) {
-        discardOpaqueCommentsFor(field)
+        discardUnreadableOf(field)
         if (field == TagField.DATE) raw = Id3Dates.withoutPrimaryEntries(raw)
         fields[field] = mutableListOf(value)
     }
 
     /** Replaces every value of [field] with [values]. */
     public fun set(field: TagField, values: List<String>) {
-        discardOpaqueCommentsFor(field)
+        discardUnreadableOf(field)
         if (field == TagField.DATE) raw = Id3Dates.withoutPrimaryEntries(raw)
         if (values.isEmpty()) fields.remove(field) else fields[field] = values.toMutableList()
     }
@@ -576,25 +676,83 @@ public class TagEditor internal constructor(private val original: TagBundle) {
 
     /** Adds another value to [field], keeping the ones already there. */
     public fun add(field: TagField, value: String) {
-        discardOpaqueCommentsFor(field)
+        discardUnreadableOf(field)
         if (field == TagField.DATE) raw = Id3Dates.withoutPrimaryEntries(raw)
         fields.getOrPut(field) { mutableListOf() }.add(value)
     }
 
     /** Removes [field] entirely. */
     public fun remove(field: TagField) {
-        discardOpaqueCommentsFor(field)
+        discardUnreadableOf(field)
         if (field == TagField.DATE) raw = Id3Dates.withoutPrimaryEntries(raw)
         fields.remove(field)
     }
 
-    /** Removes every field, picture, chapter, loudness value and raw tag block. */
+    /** Removes [value] from [field] and keeps its other values. */
+    public fun remove(field: TagField, value: String) {
+        val values = fields[field] ?: return
+        if (value !in values) return
+        if (field == TagField.DATE) raw = Id3Dates.withoutPrimaryEntries(raw)
+        values.removeAll { it == value }
+    }
+
+    /**
+     * Replaces the custom values stored under [name].
+     *
+     * The value goes where the written format keeps such text: an ID3 `TXXX`
+     * frame, a Vorbis comment, an APE item or a freeform MP4 item. WAV and
+     * AIFF files get an ID3 chunk for it. An empty list removes the name.
+     *
+     * [name] must be usable in every one of these formats: 2 to 255 printable
+     * ASCII characters without an equals sign. It must not be a name that
+     * stands for a [TagField], a loudness value or a picture, because it would
+     * be read back as that.
+     */
+    public fun setCustom(name: String, values: List<String>) {
+        CustomValues.requireName(name)
+        for (value in values) require(value.isNotEmpty() && '\u0000' !in value) {
+            "a custom value must not be empty or hold a null character"
+        }
+        if (values.isNotEmpty() && customEdits[name].isEmpty() && CustomValues.of(raw)[name] == values) return
+        discardCustom(name)
+        if (values.isNotEmpty()) customEdits = customEdits.plus(name, values)
+    }
+
+    /** Replaces the custom values stored under [name] with [value]. */
+    public fun setCustom(name: String, value: String) {
+        setCustom(name, listOf(value))
+    }
+
+    /** Removes every custom value stored under [name], in any case. See [TagBundle.custom]. */
+    public fun removeCustom(name: String) {
+        discardCustom(name)
+    }
+
+    private fun discardCustom(name: String) {
+        customEdits = customEdits.without(name)
+        discardRaw { format, entry -> CustomValues.nameOf(format, entry)?.equals(name, ignoreCase = true) == true }
+    }
+
+    /**
+     * Drops the stored entries that [matches] accepts.
+     *
+     * This is how to let go of something AudioKodec does not model, or that
+     * it could not read and refuses to lose. The fields, pictures, chapters
+     * and loudness of the bundle stay as they are and are written again, so
+     * use the other functions to remove those.
+     */
+    public fun removeRaw(matches: (RawTagEntry) -> Boolean) {
+        discardRaw { _, entry -> matches(entry) }
+    }
+
+    /** Removes every field, picture, chapter, custom value, loudness value and raw tag block. */
     public fun clear() {
         fields.clear()
         pictures.clear()
         chapters.clear()
         replayGain = null
         raw = RawTags.EMPTY
+        customEdits = CustomValues.EMPTY
     }
 
     /** Adds a picture. */
@@ -604,10 +762,13 @@ public class TagEditor internal constructor(private val original: TagBundle) {
 
     /** Removes every picture, or every picture of [type] when one is given. */
     public fun removePictures(type: PictureType? = null) {
-        if (type == null) discardOpaqueComments {
-            it.key.uppercase() in listOf("METADATA_BLOCK_PICTURE", "COVERART", "COVERARTMIME")
-        }
+        discardRaw { format, entry -> holdsPicture(format, entry, type) }
         if (type == null) pictures.clear() else pictures.removeAll { it.type == type }
+    }
+
+    /** Removes the picture that equals [picture] and keeps the others, including those of its type. */
+    public fun removePicture(picture: TagPicture) {
+        pictures.remove(picture)
     }
 
     /** Replaces the chapters. */
@@ -618,26 +779,52 @@ public class TagEditor internal constructor(private val original: TagBundle) {
 
     /** Sets the loudness information, or clears it with null. */
     public fun setReplayGain(value: ReplayGain?) {
-        discardOpaqueComments { isModelledLoudnessName(it.key) }
+        // The same values again are no reason to rewrite what the file holds.
+        if (value == null || value != original.replayGain) discardRaw { format, entry ->
+            Loudness.named(loudnessNameOf(format, entry)) != null
+        }
         replayGain = value
     }
 
-    private fun discardOpaqueCommentsFor(field: TagField) = discardOpaqueComments { entry ->
-        TagMapping.fieldFor(TagFormat.VORBIS_COMMENT, entry) == field ||
-            TagMapping.numberAndTotalFor(TagFormat.VORBIS_COMMENT, entry.key)?.let {
-                field == it.first || field == it.second
-            } == true
+    private fun loudnessNameOf(format: TagFormat, entry: RawTagEntry): String? = when {
+        Id3Dates.isId3(format) -> if (entry.key == "TXXX" || entry.key == "TXX") entry.description else null
+        format == TagFormat.MP4_ILST -> TagMapping.mp4FreeformName(entry.key)
+        else -> entry.key
     }
 
-    private fun discardOpaqueComments(matches: (RawTagEntry) -> Boolean) {
-        if (raw.blocks.none { block -> block.format == TagFormat.VORBIS_COMMENT &&
-                block.entries.any { it.isOpaqueVorbisComment && matches(it) }
-            }) return
+    /**
+     * True for a stored picture. The readable ones follow the pictures of the
+     * bundle, so this matters for the ones that are not in it: a picture that
+     * could not be read and a link to one.
+     */
+    private fun holdsPicture(format: TagFormat, entry: RawTagEntry, type: PictureType?): Boolean = when (format) {
+        TagFormat.ID3V2_2, TagFormat.ID3V2_3, TagFormat.ID3V2_4 ->
+            (entry.key == "APIC" || entry.key == "PIC") && if (entry.id3FrameFlags != null) {
+                type == null && entry.isUnreadableId3Frame
+            } else {
+                type == null || entry.language == type.ordinal.toString()
+            }
+        TagFormat.VORBIS_COMMENT ->
+            type == null && entry.key.uppercase() in listOf("METADATA_BLOCK_PICTURE", "COVERART", "COVERARTMIME")
+        TagFormat.APEV1, TagFormat.APEV2 ->
+            entry.key.startsWith("Cover Art", ignoreCase = true) && (type == null || ApePictureKeys.type(entry.key) == type)
+        TagFormat.MP4_ILST -> entry.key == "covr" && (type == null || type == PictureType.FRONT_COVER)
+        else -> false
+    }
+
+    /** An unreadable entry named after a field gives way when the caller states that field. */
+    private fun discardUnreadableOf(field: TagField) = discardRaw { format, entry ->
+        (entry.isOpaqueVorbisComment || entry.isUnreadableId3Frame || entry.isUnreadableItem ||
+            entry.isOpaqueMp4Item) &&
+            (TagMapping.namedField(format, entry) == field ||
+                TagMapping.numberAndTotalFor(format, entry.key)?.let { field == it.first || field == it.second } == true)
+    }
+
+    private fun discardRaw(matches: (TagFormat, RawTagEntry) -> Boolean) {
+        if (raw.blocks.none { block -> block.entries.any { matches(block.format, it) } }) return
         raw = RawTags(raw.blocks.map { block ->
-            if (block.format != TagFormat.VORBIS_COMMENT ||
-                block.entries.none { it.isOpaqueVorbisComment && matches(it) }
-            ) block else RawTagBlock(block.format, block.offset, block.size,
-                block.entries.filterNot { it.isOpaqueVorbisComment && matches(it) })
+            if (block.entries.none { matches(block.format, it) }) block
+            else RawTagBlock(block.format, block.offset, block.size, block.entries.filterNot { matches(block.format, it) })
         })
     }
 
@@ -647,5 +834,5 @@ public class TagEditor internal constructor(private val original: TagBundle) {
         chapters = chapters.toList(),
         replayGain = replayGain,
         raw = raw,
-    )
+    ).withCustomEdits(customEdits)
 }

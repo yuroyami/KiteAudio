@@ -79,8 +79,7 @@ internal object Id3ChapterConversion {
         val cursor = Cursor(bytes, source)
         when {
             id in commonText -> {
-                val decoded = cursor.values(1, source.major)
-                val values = if (TagMapping.id3UsesSlashList(id, source.major)) decoded.flatMap { it.split('/') } else decoded
+                val values = cursor.values(1, source.major)
                 return listOf(Id3v2Writer.textFrame(id, Id3v2Writer.textValues(id, values, major, preserveDuplicates = true), major))
             }
             id == "TXXX" -> {

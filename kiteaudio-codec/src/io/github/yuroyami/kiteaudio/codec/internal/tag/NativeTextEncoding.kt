@@ -43,6 +43,8 @@ internal object NativeTextEncoding {
         }
     }
 
+    fun isAscii(value: String): Boolean = value.all { it.code <= 0x7F }
+
     fun fits(value: String, codePage: Int?): Boolean {
         requireSupported(codePage)
         if (!validUnicode(value)) throw UnsupportedFeatureException("invalid Unicode in native tag text")

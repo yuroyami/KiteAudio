@@ -88,6 +88,23 @@ This produces a new file rather than editing one in place. Write it to a
 temporary file and move that over the original, which is what makes the
 operation safe against a crash halfway through.
 
+What you do not change stays as it is stored. AudioKodec compares the edited
+bundle with what the file holds, and writes every untouched entry back with
+its own bytes, name and flags. This also covers entries it cannot read, such
+as a comment that is not valid UTF-8 or a frame with undefined flags. They
+are in `tags.raw`. A changed value goes where the file kept the old one, so
+`LABEL` in a FLAC file stays `LABEL`, and a new value gets the usual name.
+
+- `remove(field, value)` drops one value and keeps the others of its field.
+- `removePicture(picture)` drops one picture. `removePictures()` drops all,
+  including the ones AudioKodec could not read and links to images.
+- `removeRaw { it.key == "PRIV" }` drops stored entries that have no field.
+
+A tag that is there and cannot be read at all, such as an ID3 block with a
+damaged header, is not replaced behind your back. Ordinary edits raise
+`UnsupportedFeatureException` before any output. Remove its raw entry, or
+call `clear()`, to write a new tag in its place.
+
 A WavPack file gets an APEv2 tag after its blocks, the tag WavPack uses. An
 ID3v2 block in front of the blocks is kept up to date when the file has one,
 and created only when `TagWriteOptions.formats` asks for it.
@@ -95,6 +112,8 @@ and created only when `TagWriteOptions.formats` asks for it.
 An unrelated ID3 edit preserves each comment or lyric's exact text, language
 and description. Original frames with identical text retain their distinct
 language and description pairs. Changing whitespace is an explicit text change.
+Two stored frames with one language and description break the ID3 rules. Both
+texts are kept, and the second frame gets a numbered description.
 Replacement text with no exact original match receives the language `xxx` and
 an empty description, or a numbered description when that identity is occupied.
 Removing the field removes its modeled frames.
@@ -112,6 +131,36 @@ frame does not change that frame's meaning.
 ```kotlin
 --8<-- "EditTagsSample.kt:options"
 ```
+
+`padding` is the space left behind an ID3 tag, or in a `PADDING` block of a
+FLAC file, which holds at most 16,777,215 bytes. Other formats have none.
+
+An Ogg file without the page that marks the end of its stream, which is what
+an interrupted recording leaves, can be edited with
+`decodeOptions = DecodeOptions(tolerant = true)` when it ends with a whole page.
+Strict options, or a file that is cut inside a page, raise
+`TruncatedStreamException` before any output.
+
+In an MP4 file, `DESCRIPTION` covers the short `desc` item and the long `ldes`
+item. Both stay as they are while the field is unchanged. New values start
+with the item that comes first in the file, so setting one value replaces both.
+The category item `catg` has no field and is kept.
+
+## Custom values
+
+`tags.custom` holds text that is stored under a name of its own, for which
+there is no `TagField`. One call writes such a value in every format:
+
+```kotlin
+--8<-- "EditTagsSample.kt:custom"
+```
+
+It becomes an ID3 `TXXX` frame, a Vorbis comment, an APE item or a freeform
+MP4 item. WAV and AIFF files get an ID3 chunk for it. A name is 2 to 255
+printable ASCII characters without an equals sign, and must not stand for a
+`TagField`, a loudness value or a picture. Names are compared without case.
+A custom value read from one file does not go into a file of another format
+by itself; set it there with `setCustom`.
 
 ## Primary and explicit release dates
 
@@ -238,13 +287,15 @@ Native text does not replace unrepresentable characters with question marks.
 
 WAV and RF64 write each non-empty modeled RIFF INFO value in a separate
 subchunk, preserving the field's value order. AIFF and AIFF-C write each
-comment in a separate `ANNO` chunk. An empty first value does not hide later
+comment in a separate `ANNO` chunk. A track or disc entry with its total, such
+as `IPRT` with `3/12`, gives both fields and stays one entry. An empty first value does not hide later
 non-empty values.
 
 AIFF permits only one native title (`NAME`), author (`AUTH`) and copyright
 (`(c) `) chunk. Several distinct values need an ID3 carrier. The default
 rewrite adds an ID3 chunk when none exists, keeping the complete list there.
 The native chunk holds the first non-empty compatible value for readers using native text.
+A file that already has several such chunks keeps them while the field is unchanged.
 Fresh encoding uses the same native chunk rules and already includes ID3.
 
 An explicit `setOf(TagFormat.AIFF_TEXT)` selection refuses a singleton list
@@ -296,36 +347,40 @@ Invalid UTF-8 in one comment or the vendor header does not prevent audio
 decoding in either mode. Readable comments remain available. An unreadable
 comment has `text = null` in the raw view and its complete stored `KEY=value`
 bytes in `binary`; a readable ASCII key is retained, otherwise the key is
-`<invalid comment>`. An unreadable vendor stores just its vendor bytes there.
+`<invalid comment>`. A comment without an equals sign or with a name the
+format does not allow shows its text and also stays as it is. An unreadable vendor stores just its vendor bytes there.
 Ordinary edits preserve those bytes. Explicit `TagEditor.set`, `add` or
 `remove` calls for a modeled field replace or remove its unreadable entries.
 `clear()` removes raw comments, while the source vendor header survives a
 rewrite. Structural lengths and allocation limits still apply.
 
-Modeled fields, pictures and the six recognized ReplayGain/R128 names are
-rebuilt from the edited bundle. Removing those values does not reintroduce
-their old raw entries. Unmodeled names sharing the loudness prefixes remain
+A changed field, picture or loudness value replaces its stored comments.
+Removing those values does not reintroduce their old raw entries. Unmodeled names sharing the loudness prefixes remain
 raw comments.
 
 ## ID3 values and MusicBrainz identifiers
 
 ID3v2.4 stores each text field or user-text description in one frame, with
-null-separated values. ID3v2.3 defines slash lists for artists, composers,
-lyricists, original artists and original lyricists. Genres use the reference
-grammar described below. Other v2.3 text fields and user-text frames require
-one distinct value. Writing an unsupported list
-or a literal slash in a slash-list value raises `UnsupportedFeatureException`.
+null-separated values. ID3v2.3 separates several artists, composers,
+lyricists, original artists and original lyricists by slashes. A slash can
+also belong to a name, as in `AC/DC`, and the file does not say which it is.
+Reading v2.2 and v2.3 therefore returns the text as one value. Genres use the
+reference grammar described below. Other v2.3 text fields and user-text frames
+require one distinct value. Writing an unsupported list, or several values of
+which one holds a slash, raises `UnsupportedFeatureException`.
 Use `TagWriteOptions(id3Version = 4)` to preserve those values separately.
 
 Read mapped user-text lists with `tags.all(field)`. The raw view has one entry
 per decoded value, with the same frame key and description. Unmodeled raw
 lists retain their order, repeated values and valid empty strings through an
 unrelated edit. A single final terminator ends the preceding value; an empty
-last value has its own terminator. Malformed UTF-8 and UTF-16 text segments
-with an odd byte count are skipped. The merged fields omit empty values.
+last value has its own terminator. The merged fields omit empty values.
+A frame whose text is malformed gives no value and is kept as it is. Three
+common mistakes are read: UTF-8 in a v2.3 tag, one zero byte in place of two
+behind UTF-16 text, and frame sizes in v2.4 written as plain numbers.
 All four v2.4 text encodings are supported, including both UTF-16 BOM byte orders.
-V2.3 slash-list frames retain raw repetitions and empty slash-separated pieces.
-Other raw lists need v2.4,
+Only the first text of a frame needs a byte order mark; it counts for the others.
+Raw lists of frames without a slash form need v2.4,
 even when every item has the same text; an unsupported downgrade is refused
 before writing.
 
@@ -365,7 +420,7 @@ MusicBrainz identifiers use Picard's ID3 identities:
 | `MUSICBRAINZ_TRACK_ID` | `TXXX:MusicBrainz Release Track Id` |
 
 The reader also accepts the old `TXXX:MUSICBRAINZ_RECORDING_ID` description.
-Rewriting it produces the standard `UFID`. A recording identifier must be
+Changing it produces the standard `UFID`. A recording identifier must be
 1 to 64 ASCII bytes without whitespace or controls, and ID3 can hold only
 one distinct value under that owner. Unrelated owners' binary identifiers
 are preserved. Malformed MusicBrainz identifiers remain in the raw view;
@@ -374,10 +429,13 @@ setting the named field replaces that owner's old entry.
 ID3v2.2 tags are upgraded to v2.4 by default, or v2.3 when requested. Standard
 three-character identifiers are mapped to their four-character equivalents,
 including `TLE` to `TLEN`, user URLs, binary frames and linked-frame identifiers.
-Legacy artist, composer and lyricist slash lists retain their separate members.
 The old encrypted meta-frame `CRM` and unknown three-character extensions have
-no safe equivalent and are omitted during upgrade; other fields and the audio
-remain editable. Existing four-character unknown frames retain their payloads.
+no safe equivalent. The upgrade is refused by name until `removeRaw` drops them.
+Existing four-character unknown frames retain their payloads.
+
+Between v2.3 and v2.4 the people list `IPLS` becomes `TIPL` and back. `TSIZ`,
+the size of the file, is dropped in v2.4, which does not define it. `RVAD` and
+`EQUA` have no exact counterpart there, so that conversion is refused by name.
 
 Compressed or encrypted frames keep their payloads and flags across edits
 within the same ID3 version. Frames marked for removal when the tag changes
@@ -386,7 +444,12 @@ converted to another version or combined with a rewritten frame of the same
 identifier, including `PRIV`, `APIC`, `COMM`, `UFID` and `TXXX`. The writer
 raises `UnsupportedFeatureException` before emitting output, so an unreadable
 identity cannot be silently replaced. Discarding such metadata requires
-explicitly removing its raw entry or clearing the tags before rebuilding them.
+removing its raw entry with `removeRaw`, or clearing the tags before
+rebuilding them. A frame that is merely unreadable stays beside readable ones
+of its kind, and setting its field replaces it.
+
+A WAV or AIFF file can have one ID3 tag in front and one inside. An edit writes
+both, and an entry that both hold is written once in each.
 
 ## Editing ID3 chapters
 
@@ -453,6 +516,11 @@ distinct. Rich picture structures take priority over legacy `COVERART`, MP4
 from ID3. The raw blocks retain every stored entry. Chapter pictures stay
 with their chapter and use a separate identity scope.
 
+APE items and ID3 frames that link to an image are not pictures. They stay in
+the raw view until `removePictures()`. A picture whose stored block has a
+mistake, such as an empty media type, is read when its image can be found, and
+an MP4 cover keeps its stored type while it is unchanged.
+
 ID3 requires unique picture descriptions. New and edited pictures collapse exact duplicates
 and appends deterministic ` [1]`, ` [2]` suffixes when distinct pictures share
 a description, reserving existing descriptions first. For v2.3, a suffixed caption is shortened to fit its 64-character limit
@@ -484,12 +552,18 @@ is not a mistake you can make by accident.
 --8<-- "GuideSamples.kt:replay-gain"
 ```
 
-ID3, APE and Vorbis writers rebuild only these six names from `replayGain`:
+These six names hold `replayGain`:
 `REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK`, `REPLAYGAIN_ALBUM_GAIN`,
 `REPLAYGAIN_ALBUM_PEAK`, `R128_TRACK_GAIN` and `R128_ALBUM_GAIN`.
-Matching ignores case. ID3 uses the user-text description; APE and Vorbis use
-the item name. Removing `replayGain` removes these names without restoring
-their old raw values.
+Matching ignores case, and a decimal comma is read. ID3 uses the user-text
+description; the other formats use the item name.
+
+While `replayGain` is unchanged, all six stay as they are stored, including two
+forms of one gain and a text that is not a number. A new value replaces them
+all, and `setReplayGain(null)` removes them all. An Opus file gets the R128
+gains, which is what Opus defines, and no peaks, for which it has no name.
+Every other format gets the ReplayGain names. AudioKodec converts between the
+two references, five decibels apart.
 
 Other names, such as `REPLAYGAIN_REFERENCE_LOUDNESS` and
 `REPLAYGAIN_TRACK_RANGE`, remain raw metadata through unrelated edits.

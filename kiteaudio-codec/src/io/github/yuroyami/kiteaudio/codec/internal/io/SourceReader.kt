@@ -235,10 +235,19 @@ internal class SourceReader(
      * the name only ever ends up in an error message.
      */
     fun readFourCc(): String {
-        val bytes = ByteArray(4)
-        readFully(bytes)
-        return fourCcOf(bytes, 0)
+        readFully(fourCcBytes)
+        val code = fourCcBytes.fold(0) { all, byte -> (all shl 8) or (byte.toInt() and 0xFF) }
+        // A file can repeat one name for a long run of small chunks.
+        if (code != fourCcCode || fourCcText.isEmpty()) {
+            fourCcText = fourCcOf(fourCcBytes, 0)
+            fourCcCode = code
+        }
+        return fourCcText
     }
+
+    private val fourCcBytes = ByteArray(4)
+    private var fourCcCode = 0
+    private var fourCcText = ""
 
     /** Throws unless the next four bytes are [expected]. */
     fun expectFourCc(expected: String, what: String) {

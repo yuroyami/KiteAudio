@@ -42,7 +42,7 @@ class TagRepresentabilityOracleTest {
     }
 
     @Test
-    fun nativeWebsiteAliasesAndCanonicalOutputAgreeWithMutagen() {
+    fun nativeWebsiteAliasesKeepTheirNamesForMutagen() {
         val python = python()
         val urls = listOf("https://example.org/first", "https://example.org/second")
         for (kind in listOf("flac", "opus", "ape")) {
@@ -197,8 +197,9 @@ if mode == 'write':
     if kind == 'ape': tag.save(path)
     else: tag.save()
 else:
-    key = 'Weblink' if kind == 'ape' else 'WEBSITE'
-    assert list(tag[key]) == values, (key, tag[key])
+    # The file keeps the name it used.
+    assert alias in [k if kind == 'ape' else k.upper() for k in tag], list(tag)
+    assert list(tag[alias]) == values, (alias, tag[alias])
     assert len([k for k in tag if k.lower() in ('weblink', 'website', 'url')]) == 1
 """.trimIndent()
         private val MPEG_AUDIO = """

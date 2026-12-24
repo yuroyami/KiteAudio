@@ -8,6 +8,7 @@ import io.github.yuroyami.kiteaudio.codec.tag.RawTagEntry
 import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
 import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import io.github.yuroyami.kiteaudio.codec.tag.TagFormat
+import io.github.yuroyami.kiteaudio.codec.tag.TagPicture
 import kotlin.math.roundToInt
 
 /**
@@ -29,6 +30,10 @@ internal object VorbisComment {
      *
      * [offset] and [size] describe where the block sits in the file, and only
      * affect what the returned block reports about itself.
+     *
+     * Null means that the structure is broken. With [recover] a list that is
+     * damaged part way keeps the comments in front of the damage, and the
+     * bytes from there on become one unreadable entry, so nothing is lost.
      */
     fun parse(
         bytes: ByteArray,
@@ -37,6 +42,7 @@ internal object VorbisComment {
         offset: Long,
         size: Long,
         options: DecodeOptions,
+        recover: Boolean = false,
     ): RawTagBlock? {
         if (from < 0 || to < from || to > bytes.size) return null
         if (to - from < 8) return null
@@ -62,7 +68,7 @@ internal object VorbisComment {
 
         if (position > to - 4) return null
         val count = readLength()
-        if (count < 0 || count > (to - position) / 4) return null
+        if (!recover && (count < 0 || count > (to - position) / 4)) return null
 
         val entries = ArrayList<RawTagEntry>()
         var retainedEntries = 0L
@@ -77,25 +83,36 @@ internal object VorbisComment {
         // whose key is also VENDOR. Retain even an empty header string.
         rememberEntry()
         entries.add(RawTagEntry("VENDOR", text = vendor, binary = vendorBytes).markVorbisVendorHeader())
+        fun rememberOpaque(start: Int, end: Int, text: String?) {
+            rememberEntry()
+            options.checkAllocation((end - start).toLong(), "retaining an unreadable Vorbis comment")
+            val named = text != null && text.indexOf('=') > 0
+            entries.add(RawTagEntry(
+                if (named) text.substringBefore('=') else opaqueKey(bytes, start, end - start, options),
+                text = if (named) text.substringAfter('=') else text,
+                binary = bytes.copyOfRange(start, end),
+            ).markOpaqueVorbisComment())
+        }
         var read = 0
-        while (read < count) {
-            if (position > to - 4) return null
-            val length = readLength()
-            if (length < 0 || length > to - position) return null
+        while (read != count) {
+            if (recover && position == to) break
+            val lengthAt = position
+            val length = if (position > to - 4) -1 else readLength()
+            if (length < 0 || length > to - position) {
+                if (!recover) return null
+                // A last comment that lost its end still has its beginning.
+                rememberOpaque(if (length < 0) lengthAt else position, to, null)
+                break
+            }
             val start = position
             val text = TagText.decodeUtf8OrNull(bytes, start, length, options)
             position += length
             read++
-            if (text == null) {
-                rememberEntry()
-                options.checkAllocation(length.toLong(), "retaining an unreadable Vorbis comment")
-                entries.add(RawTagEntry(opaqueKey(bytes, start, length, options),
-                    binary = bytes.copyOfRange(start, position)).markOpaqueVorbisComment())
+            val separator = text?.indexOf('=') ?: -1
+            if (text == null || separator <= 0 || !validFieldName(text, separator)) {
+                rememberOpaque(start, position, text)
                 continue
             }
-            val separator = text.indexOf('=')
-            if (separator <= 0) continue
-            if (!validFieldName(text, separator)) continue
             val key = text.substring(0, separator)
             val value = text.substring(separator + 1)
             rememberEntry()
@@ -159,7 +176,8 @@ internal object VorbisComment {
         return position
     }
 
-    private fun formatR128Gain(name: String, gainDb: Double): String {
+    /** The Opus form of a gain that is stated against the ReplayGain reference. */
+    private fun r128Gain(name: String, gainDb: Double): String {
         if (!gainDb.isFinite() || gainDb < R128_MIN_Q78 / 256.0 || gainDb > R128_MAX_Q78 / 256.0) {
             throw UnsupportedFeatureException(
                 "representing $name in signed 16-bit Q7.8",
@@ -176,6 +194,14 @@ internal object VorbisComment {
      * picture structure in base64. That is how Ogg carries cover art, and a
      * FLAC file that writes its pictures as proper blocks passes false for
      * [includePictures] instead.
+     *
+     * [opus] chooses the loudness names. RFC 7845 gives Opus its own, against
+     * another reference, and asks writers not to use the ReplayGain ones. It
+     * has none for a peak, so a new peak is left out of an Opus file.
+     *
+     * [rewrites] is false for a new file. The comments a bundle brings along
+     * then come from another file, so its loudness and pictures are written
+     * the way this file states them.
      */
     fun build(
         tags: TagBundle,
@@ -183,74 +209,59 @@ internal object VorbisComment {
         includePictures: Boolean = true,
         chaptersPreservedElsewhere: Boolean = false,
         preservedVendor: ByteArray? = null,
+        opus: Boolean = false,
+        rewrites: Boolean = false,
+        keepsLoudness: Boolean = rewrites,
+        wanted: WantedPictures = WantedPictures(tags),
     ): ByteArray {
         requireRepresentable(tags, chaptersPreservedElsewhere)
         val items = ArrayList<ByteArray>()
         fun addItem(value: String) { items.add(value.encodeToByteArray()) }
 
-        for ((field, values) in tags.fields) {
-            val key = TagMapping.vorbisKeyFor(field) ?: throw UnsupportedFeatureException(
-                "${field.name} in Vorbis comments",
-            )
-            for (value in values) {
-                if (value.isEmpty()) continue
-                addItem("$key=$value")
+        val blocks = tags.raw.blocksOf(TagFormat.VORBIS_COMMENT)
+        val plan = FlatTagPlan(tags, blocks, nameFor = {
+            TagMapping.vorbisKeyFor(it) ?: throw UnsupportedFeatureException("${it.name} in Vorbis comments")
+        }, joinsTotals = false, keepsLoudness = keepsLoudness)
+        fun keeps(entry: RawTagEntry): Boolean {
+            val pictures = picturesOf(entry)
+            return pictures.isEmpty() || rewrites && pictures.all { wanted.keeps(it) }
+        }
+        val pieces = plan.pieces(isPicture = ::isPicture, keepsPicture = { entry ->
+            // A FLAC file has blocks for its pictures, and its writer sees to
+            // those. The media type of an old cover belongs to that cover.
+            (includePictures || entry.binary == null) &&
+                if (entry.key.equals("COVERARTMIME", ignoreCase = true)) {
+                    blocks.any { block -> block.entries.any { it.key.equals("COVERART", ignoreCase = true) && keeps(it) } }
+                } else {
+                    keeps(entry)
+                }
+        })
+        for (piece in pieces) when (piece) {
+            is FlatTagPlan.Piece.Stored -> {
+                val entry = piece.entry
+                val binary = entry.binary
+                when {
+                    entry.isOpaqueVorbisComment -> binary?.let { items.add(it) }
+                    binary != null -> addItem("${entry.key}=${Base64.encode(binary)}")
+                    entry.text != null && validFieldName(entry.key, entry.key.length) -> addItem("${entry.key}=${entry.text}")
+                }
             }
+            is FlatTagPlan.Piece.Value -> for (value in piece.values) addItem("${piece.name}=$value")
         }
 
-        tags.replayGain?.let { gain ->
-            if (gain.isR128) {
-                gain.trackGainDb?.let {
-                    addItem("R128_TRACK_GAIN=${formatR128Gain("R128_TRACK_GAIN", it)}")
-                }
-                gain.albumGainDb?.let {
-                    addItem("R128_ALBUM_GAIN=${formatR128Gain("R128_ALBUM_GAIN", it)}")
-                }
-                // The Opus convention has no peak fields. A peak is a sample
-                // value rather than a level against a reference, so the
-                // ReplayGain field states it correctly alongside R128 gains.
-                gain.trackPeak?.let { addItem("REPLAYGAIN_TRACK_PEAK=$it") }
-                gain.albumPeak?.let { addItem("REPLAYGAIN_ALBUM_PEAK=$it") }
-            } else {
-                gain.trackGainDb?.let {
-                    addItem("REPLAYGAIN_TRACK_GAIN=${Id3v2Writer.formatDecibels(it)}")
-                }
-                gain.trackPeak?.let { addItem("REPLAYGAIN_TRACK_PEAK=$it") }
-                gain.albumGainDb?.let {
-                    addItem("REPLAYGAIN_ALBUM_GAIN=${Id3v2Writer.formatDecibels(it)}")
-                }
-                gain.albumPeak?.let { addItem("REPLAYGAIN_ALBUM_PEAK=$it") }
-            }
+        for ((name, values) in tags.customEdits.toList()) for (value in values) addItem("$name=$value")
+        for ((what, value) in plan.loudnessToWrite()) {
+            if (!opus) addItem("${what.replayGainName}=${LoudnessText.of(what, value)}")
+            else if (what.r128Name != null) addItem("${what.r128Name}=${r128Gain(what.r128Name, plan.wantedR128(what)!!)}")
         }
 
         if (includePictures) {
-            for (picture in tags.pictures) {
+            for (picture in wanted.left()) {
                 addItem("METADATA_BLOCK_PICTURE=" + Base64.encode(FlacPicture.build(picture)))
             }
         }
 
-        // Keep comments outside AudioKodec's field model. They are often where
-        // encoder-specific identifiers and application state live.
-        for (block in tags.raw.blocksOf(io.github.yuroyami.kiteaudio.codec.tag.TagFormat.VORBIS_COMMENT)) {
-            for (entry in block.entries) {
-                if (entry.isVorbisVendorHeader) continue
-                if (entry.isOpaqueVorbisComment) {
-                    entry.binary?.let { items.add(it) }
-                    continue
-                }
-                val key = entry.key.uppercase()
-                if (TagMapping.fieldFor(block.format, entry) != null) continue
-                if (!validFieldName(entry.key, entry.key.length)) continue
-                if (key == "METADATA_BLOCK_PICTURE" || key == "COVERART" || key == "COVERARTMIME") continue
-                if (isModelledLoudnessName(entry.key)) continue
-                val value = entry.text ?: continue
-                // Repeated comments are stored data, so no membership
-                // check belongs here. Appending retains order in linear work.
-                addItem("${entry.key}=$value")
-            }
-        }
-
-        val vendorBytes = preservedVendor ?: tags.raw.blocksOf(TagFormat.VORBIS_COMMENT)
+        val vendorBytes = preservedVendor ?: blocks
             .asSequence().flatMap { it.entries.asSequence() }
             .firstOrNull { it.isVorbisVendorHeader }?.binary ?: vendor.encodeToByteArray()
         val itemBytes = items
@@ -294,10 +305,6 @@ internal object VorbisComment {
         if (missing.isNotEmpty()) {
             throw UnsupportedFeatureException("${missing.joinToString()} in Vorbis comments")
         }
-        tags.replayGain?.takeIf { it.isR128 }?.let { gain ->
-            gain.trackGainDb?.let { formatR128Gain("R128_TRACK_GAIN", it) }
-            gain.albumGainDb?.let { formatR128Gain("R128_ALBUM_GAIN", it) }
-        }
     }
 
     /**
@@ -307,6 +314,19 @@ internal object VorbisComment {
      * Chapters require another carrier.
      */
     fun canCarry(field: TagField): Boolean = TagMapping.vorbisKeyFor(field) != null
+
+    private fun isPicture(entry: RawTagEntry): Boolean = when (entry.key.uppercase()) {
+        "METADATA_BLOCK_PICTURE", "COVERART", "COVERARTMIME" -> true
+        else -> false
+    }
+
+    /** The pictures of one entry, which is none when it cannot be read as one. */
+    private fun picturesOf(entry: RawTagEntry): List<TagPicture> {
+        val block = RawTagBlock(TagFormat.VORBIS_COMMENT, 0, 0, listOf(entry))
+        val options = DecodeOptions(maxAllocationBytes = Long.MAX_VALUE)
+        return TagAssembler.vorbisPicturesOf(block, options, legacy = false) +
+            TagAssembler.vorbisPicturesOf(block, options, legacy = true)
+    }
 
     const val DEFAULT_VENDOR: String = "AudioKodec"
 }

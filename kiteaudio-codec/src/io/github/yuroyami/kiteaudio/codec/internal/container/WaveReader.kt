@@ -144,7 +144,9 @@ internal object WaveReader {
                 }
                 val bodyEnd = if (unknownDataSize) bodyStart else bodyStart + chunkSize
                 var next = bodyEnd
-                if (!unknownDataSize && chunkSize % 2 == 1L) {
+                // Some writers leave out the pad byte of an odd last chunk, or
+                // do not count it.
+                if (!unknownDataSize && chunkSize % 2 == 1L && bodyEnd != declaredRiffEnd) {
                     if (next == Long.MAX_VALUE) {
                         throw CorruptStreamException(
                             "chunk '$chunkId' padding overflows 64 bits",
@@ -307,7 +309,9 @@ internal object WaveReader {
             if (reader.readSome(head, 0, 8) < 8) break
             val body = at + 8
             val chunkSize = readU32Le(head, 4)
-            val next = body + chunkSize + chunkSize % 2
+            // A form that ends with the body of its last chunk has no pad byte.
+            val bodyEnd = body + chunkSize
+            val next = if (bodyEnd == stated) bodyEnd else bodyEnd + chunkSize % 2
             when (head.decodeToString(0, 4)) {
                 "fmt " -> if (chunkSize >= 14 && reader.readSome(head, 0, 14) == 14) {
                     blockAlign = maxOf(1, readU16Le(head, 12))

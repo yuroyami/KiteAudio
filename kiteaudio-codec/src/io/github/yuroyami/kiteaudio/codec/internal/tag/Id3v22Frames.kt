@@ -20,7 +20,13 @@ internal object Id3v22Frames {
         "TT2" to "TIT2", "TT3" to "TIT3", "TXT" to "TEXT", "TXX" to "TXXX",
         "TYE" to "TYER", "UFI" to "UFID", "ULT" to "USLT", "WAF" to "WOAF",
         "WAR" to "WOAR", "WAS" to "WOAS", "WCM" to "WCOM", "WCP" to "WCOP",
-        "WPB" to "WPUB", "WXX" to "WXXX", "TCP" to "TCMP",
+        "WPB" to "WPUB", "WXX" to "WXXX",
+        // What iTunes added: the compilation flag, sort names, the grouping,
+        // movements and podcasts.
+        "TCP" to "TCMP", "TST" to "TSOT", "TSP" to "TSOP", "TSA" to "TSOA",
+        "TS2" to "TSO2", "TSC" to "TSOC", "GP1" to "GRP1", "MVN" to "MVNM",
+        "MVI" to "MVIN", "PCS" to "PCST", "TCT" to "TCAT", "TDR" to "TDRL",
+        "TDS" to "TDES", "TID" to "TGID", "TKW" to "TKWD", "WFD" to "WFED",
     )
 
     fun identifier(key: String, major: Int): String? =

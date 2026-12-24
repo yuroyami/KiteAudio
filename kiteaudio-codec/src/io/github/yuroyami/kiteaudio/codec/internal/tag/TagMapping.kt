@@ -38,7 +38,7 @@ internal object TagMapping {
     }
 
     /** ID3v2.3 and 2.4 frame identifiers. */
-    private val ID3V2_4: Map<String, TagField> = mapOf(
+    val ID3V2_4: Map<String, TagField> = mapOf(
         "TIT2" to TagField.TITLE,
         "TIT1" to TagField.GROUPING,
         "TIT3" to TagField.DESCRIPTION,
@@ -78,7 +78,7 @@ internal object TagMapping {
     )
 
     /** ID3v2.2 frame identifiers, which are the same fields three letters wide. */
-    private val ID3V2_2: Map<String, TagField> = mapOf(
+    val ID3V2_2: Map<String, TagField> = mapOf(
         "TT2" to TagField.TITLE,
         "TT1" to TagField.GROUPING,
         "TT3" to TagField.DESCRIPTION,
@@ -102,6 +102,13 @@ internal object TagMapping {
         "TLA" to TagField.LANGUAGE,
         "TMT" to TagField.MEDIA,
         "TCP" to TagField.COMPILATION,
+        "TST" to TagField.SORT_TITLE,
+        "TSP" to TagField.SORT_ARTIST,
+        "TSA" to TagField.SORT_ALBUM,
+        "TS2" to TagField.SORT_ALBUM_ARTIST,
+        "TSC" to TagField.SORT_COMPOSER,
+        "GP1" to TagField.GROUPING,
+        "TDR" to TagField.RELEASE_DATE,
         "COM" to TagField.COMMENT,
         "ULT" to TagField.LYRICS,
         "WAR" to TagField.URL,
@@ -224,6 +231,8 @@ internal object TagMapping {
         "LYRICS" to TagField.LYRICS,
         "BPM" to TagField.BPM,
         "WEBLINK" to TagField.URL,
+        // The name ffmpeg writes.
+        "ALBUM_ARTIST" to TagField.ALBUM_ARTIST,
         "TOOL NAME" to TagField.ENCODER,
         "TOOL VERSION" to TagField.ENCODING_SETTINGS,
     )
@@ -298,7 +307,11 @@ internal object TagMapping {
      * An unmapped entry is not lost: it stays in the raw view under its own
      * key, which is what a caller reaching for something unusual reads.
      */
-    fun fieldFor(format: TagFormat, entry: RawTagEntry): TagField? {
+    fun fieldFor(format: TagFormat, entry: RawTagEntry): TagField? =
+        if (entry.isOpaqueMp4Item) null else namedField(format, entry)
+
+    /** As [fieldFor], also for an MP4 item that could not be read. */
+    fun namedField(format: TagFormat, entry: RawTagEntry): TagField? {
         val key = entry.key
         if ((format == TagFormat.ID3V2_2 || format == TagFormat.ID3V2_3 || format == TagFormat.ID3V2_4) &&
             isReservedComment(entry)
@@ -325,7 +338,6 @@ internal object TagMapping {
             TagFormat.AIFF_TEXT -> AIFF_TEXT[key]
             TagFormat.ID3V1 -> ID3V1[key]
             TagFormat.MP4_ILST -> {
-                if (entry.isOpaqueMp4Item) return null
                 val name = mp4FreeformName(key)
                 if (name != null) mp4FreeformField(name) else MP4_ILST[key]
             }
@@ -362,7 +374,6 @@ internal object TagMapping {
         "soco" to TagField.SORT_COMPOSER,
         "desc" to TagField.DESCRIPTION,
         "ldes" to TagField.DESCRIPTION,
-        "catg" to TagField.GROUPING,
         "©con" to TagField.CONDUCTOR,
     )
 
@@ -477,13 +488,22 @@ internal object TagMapping {
         return when (format) {
             TagFormat.ID3V2_2, TagFormat.ID3V2_3, TagFormat.ID3V2_4 -> NUMBER_AND_TOTAL[key]
             TagFormat.APEV1, TagFormat.APEV2 -> when (key.uppercase()) {
-                "TRACK" -> TagField.TRACK_NUMBER to TagField.TRACK_TOTAL
-                "DISC" -> TagField.DISC_NUMBER to TagField.DISC_TOTAL
+                "TRACK", "TRACKNUMBER" -> TagField.TRACK_NUMBER to TagField.TRACK_TOTAL
+                "DISC", "DISCNUMBER" -> TagField.DISC_NUMBER to TagField.DISC_TOTAL
                 else -> null
             }
             TagFormat.VORBIS_COMMENT -> when (key.uppercase()) {
                 "TRACKNUMBER" -> TagField.TRACK_NUMBER to TagField.TRACK_TOTAL
                 "DISCNUMBER" -> TagField.DISC_NUMBER to TagField.DISC_TOTAL
+                else -> null
+            }
+            TagFormat.MATROSKA -> when (key.uppercase()) {
+                "PART_NUMBER", "TRACKNUMBER" -> TagField.TRACK_NUMBER to TagField.TRACK_TOTAL
+                "DISC", "DISCNUMBER" -> TagField.DISC_NUMBER to TagField.DISC_TOTAL
+                else -> null
+            }
+            TagFormat.RIFF_INFO -> when (key) {
+                "ITRK", "IPRT" -> TagField.TRACK_NUMBER to TagField.TRACK_TOTAL
                 else -> null
             }
             TagFormat.MP4_ILST -> when (key) {

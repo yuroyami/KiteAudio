@@ -251,12 +251,12 @@ class ChapterSubframeTest {
     }
 
     @Test
-    fun legacySlashListsKeepTheirValuesDuringConversion() {
+    fun textWithSlashesStaysOneValueDuringConversion() {
         val nested = ChapterSubframeFixtures.frame("TPE1", byteArrayOf(0) + "First/Second/First".encodeToByteArray(), 3)
         val source = ChapterSubframeFixtures.stream(3, nested)
         val converted = AudioKodec.writeTags(source, AudioKodec.readTags(source), TagWriteOptions(padding = 0))
         val payload = ChapterSubframeFixtures.frames(ChapterSubframeFixtures.nested(converted), 4).single().second
-        assertContentEquals(byteArrayOf(0) + "First".encodeToByteArray() + byteArrayOf(0) + "Second".encodeToByteArray() + byteArrayOf(0) + "First".encodeToByteArray(), payload)
+        assertContentEquals(byteArrayOf(0) + "First/Second/First".encodeToByteArray(), payload)
         val restored = AudioKodec.writeTags(converted, AudioKodec.readTags(converted), TagWriteOptions(id3Version = 3, padding = 0))
         assertContentEquals(nested, ChapterSubframeFixtures.nested(restored))
     }

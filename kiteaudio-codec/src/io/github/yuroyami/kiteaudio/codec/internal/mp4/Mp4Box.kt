@@ -84,6 +84,26 @@ internal class Mp4Box(
             return out
         }
 
+        /** True for the zeros some writers leave at the end of a box, which read as a box without a size. */
+        fun isPadding(bytes: ByteArray, box: Mp4Box): Boolean =
+            (box.offset.toInt() until box.end.toInt()).all { bytes[it].toInt() == 0 }
+
+        /**
+         * The children of a box that is about to be rewritten.
+         *
+         * Zeros at the end are padding and are left out. A child without a
+         * size takes the rest of the box, so nothing could follow it, and a
+         * file that has one is refused. Only the last box of a file may leave
+         * its size open.
+         */
+        fun childrenToRewrite(bytes: ByteArray, from: Int, to: Int, base: Long): List<Mp4Box> {
+            val boxes = children(bytes, from, to, base)
+            val last = boxes.lastOrNull() ?: return boxes
+            if (readU32(bytes, last.offset.toInt()) != 0L) return boxes
+            if (isPadding(bytes, last)) return boxes.dropLast(1)
+            throw CorruptStreamException("the box '${last.type}' has no size, which only the last box of a file may do", base + last.offset)
+        }
+
         /** The four characters at [at], read as Latin-1 so that `©` comes through. */
         fun typeOf(bytes: ByteArray, at: Int): String {
             val chars = CharArray(4) { (bytes[at + it].toInt() and 0xFF).toChar() }

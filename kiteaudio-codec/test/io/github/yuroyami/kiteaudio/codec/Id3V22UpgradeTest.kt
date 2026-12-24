@@ -6,6 +6,7 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagWriteOptions
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class Id3V22UpgradeTest {
@@ -68,16 +69,23 @@ class Id3V22UpgradeTest {
     }
 
     @Test
-    fun unmappableFramesAndLinksAreOmittedWhileTheDefaultRemainsVersion24() {
+    fun unmappableFramesAndLinksAreRefusedUntilTheyAreRemoved() {
         val original = Id3V22UpgradeFixtures.tag(listOf(
             Id3V22UpgradeFixtures.text("TT2", "Old"), Id3V22UpgradeFixtures.text("TLE", "12345"),
             "CRM" to "owner\u0000encrypted metadata\u0000opaque".encodeToByteArray(),
             "ZZZ" to byteArrayOf(1, 2, 3), "LNK" to "ZZZhttps://example.org/\u0000".encodeToByteArray(),
         )) + audio
         for (options in listOf(TagWriteOptions.DEFAULT, TagWriteOptions(formats = setOf(TagFormat.ID3V2_3)))) {
-            val written = AudioKodec.writeTags(original, AudioKodec.readTags(original).edit {
-                set(TagField.TITLE, "Changed")
-            }, options)
+            var tags = AudioKodec.readTags(original).edit { set(TagField.TITLE, "Changed") }
+            for (key in listOf("CRM", "ZZZ", "LNK")) {
+                val sink = ByteArrayAudioSink()
+                assertFailsWith<UnsupportedFeatureException>(key) {
+                    AudioKodec.writeTags(original.asAudioSource(), tags, sink, options)
+                }
+                assertEquals(0L, sink.position)
+                tags = tags.edit { removeRaw { it.key == key } }
+            }
+            val written = AudioKodec.writeTags(original, tags, options)
             assertEquals(if (options.formats == null) 4 else 3, written[3].toInt())
             assertEquals(setOf("TIT2", "TLEN"), Id3V22UpgradeFixtures.frames(written).keys)
             assertEquals("Changed", AudioKodec.readTags(written)[TagField.TITLE])
@@ -86,13 +94,13 @@ class Id3V22UpgradeTest {
     }
 
     @Test
-    fun legacySlashListsConvertToTheRequestedVersionWithoutLosingMembers() {
+    fun textWithSlashesConvertsToTheRequestedVersionUnchanged() {
         val original = Id3V22UpgradeFixtures.tag(listOf("TT2", "TP1", "TCM", "TXT", "TOA", "TOL").map {
             Id3V22UpgradeFixtures.text(it, if (it == "TT2") "Old" else "Alice/Bob/Alice")
         }) + audio
         val before = AudioKodec.readTags(original)
         for (field in listOf(TagField.ARTIST, TagField.COMPOSER, TagField.LYRICIST)) {
-            assertEquals(listOf("Alice", "Bob"), before.all(field))
+            assertEquals(listOf("Alice/Bob/Alice"), before.all(field))
         }
         for (major in 3..4) {
             val written = AudioKodec.writeTags(original, before.edit { set(TagField.TITLE, "Changed") }, TagWriteOptions(id3Version = major))
@@ -101,7 +109,7 @@ class Id3V22UpgradeTest {
                 assertEquals(before.all(field), after.all(field))
             }
             for (key in listOf("TOPE", "TOLY")) {
-                assertEquals(listOf("Alice", "Bob", "Alice"), after.raw.blocks.flatMap { it.entries }.filter { it.key == key }.map { it.text })
+                assertEquals(listOf("Alice/Bob/Alice"), after.raw.blocks.flatMap { it.entries }.filter { it.key == key }.map { it.text })
             }
             assertContentEquals(audio, written.takeLast(audio.size).toByteArray())
         }

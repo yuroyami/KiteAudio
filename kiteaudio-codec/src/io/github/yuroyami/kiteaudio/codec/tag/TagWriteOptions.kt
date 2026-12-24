@@ -14,18 +14,21 @@ public class TagWriteOptions(
      * Version 4 is the current one and handles UTF-8, multiple values in a
      * frame and full dates. Version 3 is worth choosing when a file has to
      * play on hardware that predates 2000, which never learned version 4.
-     * Version 3 uses slash lists for artists, composers and lyricists.
+     * Version 3 joins several artists, composers or lyricists with slashes,
+     * and they read back as one text.
      * Genres use known references followed by at most one free-text
      * refinement. Other orders or several refinements require version 4.
      * Other text fields and user-text frames require one distinct value.
-     * A literal slash in a slash-list value or an unsupported list raises
+     * A slash inside one of several such values or an unsupported list raises
      * [io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException]. Use version 4
      * to preserve those values separately.
      */
     public val id3Version: Int = 4,
 
     /**
-     * Bytes of empty space to leave after the frames.
+     * Bytes of empty space to leave after the ID3 frames, or in the
+     * `PADDING` block of a FLAC file, which holds at most 16,777,215.
+     * Other formats have no such space.
      *
      * Padding lets the next program that edits the tags write a longer value
      * without moving the audio, which turns a rewrite of the whole file into

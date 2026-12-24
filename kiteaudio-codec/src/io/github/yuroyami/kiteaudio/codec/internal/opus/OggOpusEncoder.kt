@@ -59,6 +59,7 @@ internal class OggOpusEncoder(
         val comment = VorbisComment.build(
             tags ?: TagBundle.EMPTY,
             preservedVendor = VorbisComment.DEFAULT_VENDOR.encodeToByteArray(),
+            opus = true,
         )
         // Each header ends its page, so the audio starts on a fresh one.
         val pages = OggPageWriter(sink)

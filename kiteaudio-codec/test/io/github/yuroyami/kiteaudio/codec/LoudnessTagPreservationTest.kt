@@ -109,13 +109,15 @@ class LoudnessTagPreservationTest {
     }
 
     @Test
-    fun apeEmptyPiecesAreGuardedAndInvalidUtf8StillRejectsTheBlock() {
+    fun apeEmptyPiecesAreGuardedAndInvalidUtf8IsKeptAsBytes() {
         val manyEmpty = audio + ApeBytes(listOf("REPLAYGAIN_PRIVATE" to ByteArray(32)))
         assertFailsWith<AllocationGuardException> {
             AudioKodec.readTags(manyEmpty, DecodeOptions(maxAllocationBytes = 1_000))
         }
         val invalid = audio + ApeBytes(listOf("R128_PRIVATE" to byteArrayOf(0, 0xC3.toByte())))
-        assertTrue(AudioKodec.readTags(invalid).raw.blocks.isEmpty())
+        val entry = AudioKodec.readTags(invalid).raw.blocks.single().entries.single()
+        assertEquals(null, entry.text)
+        assertContentEquals(byteArrayOf(0, 0xC3.toByte()), entry.binary)
     }
 
     @Test

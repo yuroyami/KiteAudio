@@ -131,12 +131,12 @@ class TagPreservationTest {
             assertEquals(0.75, gain.trackPeak!!, 0.0005, format.displayName)
         }
 
-        // Vorbis comments carry the Opus convention, so the reference is kept,
-        // and so is the peak, which that convention has no field of its own for.
+        // Only Opus states gains against the R128 reference. A FLAC file gets
+        // the ReplayGain names, which its players look for.
         val flac = AudioKodec.encode(FloatArray(4096), AudioFormat(44_100, 1), EncodeTarget.flac(), tags)
         val gain = assertNotNull(AudioKodec.readTags(flac).replayGain)
-        assertTrue(gain.isR128)
-        assertEquals(-6.0, gain.trackGainDb!!, 0.005)
+        assertFalse(gain.isR128)
+        assertEquals(-1.0, gain.trackGainDb!!, 0.005)
         assertEquals(0.75, gain.trackPeak!!, 0.0005)
     }
 

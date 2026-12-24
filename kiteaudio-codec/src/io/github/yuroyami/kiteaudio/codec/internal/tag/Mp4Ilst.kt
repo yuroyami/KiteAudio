@@ -11,6 +11,7 @@ import io.github.yuroyami.kiteaudio.codec.tag.RawTagEntry
 import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
 import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import io.github.yuroyami.kiteaudio.codec.tag.TagFormat
+import io.github.yuroyami.kiteaudio.codec.tag.TagPicture
 
 /**
  * The item list Apple stores inside an MP4 file's `moov/udta/meta/ilst` box.
@@ -65,14 +66,19 @@ internal object Mp4Ilst {
             entries.add(entry)
         }
         for (item in Mp4Box.children(bytes, ilst.bodyOffset.toInt(), ilst.end.toInt(), base)) {
+            if (Mp4Box.isPadding(bytes, item)) break
             val bodyStart = item.bodyOffset.toInt()
             val bodyEnd = item.end.toInt()
+            // The whole item, so that one nobody changes is written back with
+            // its data types, its locales and its number of values.
+            options.checkAllocation((bodyEnd - bodyStart).toLong(), "retaining an MP4 metadata item")
+            val body = bytes.copyOfRange(bodyStart, bodyEnd)
             val parsed = parseItem(item.type, bytes, bodyStart, bodyEnd, base, options)
             if (parsed != null) {
-                for (entry in parsed) remember(entry)
+                val stored = StoredItem(ByteArray(0), 0, body, parsed.size)
+                for (entry in parsed) remember(entry.withStoredItem(stored))
             } else {
-                options.checkAllocation((bodyEnd - bodyStart).toLong(), "retaining an unreadable MP4 metadata item")
-                remember(RawTagEntry(item.type, binary = bytes.copyOfRange(bodyStart, bodyEnd)).markOpaqueMp4Item())
+                remember(RawTagEntry(item.type, binary = body).markOpaqueMp4Item())
             }
         }
         return RawTagBlock(TagFormat.MP4_ILST, base + ilst.offset, ilst.size, entries)
@@ -211,10 +217,25 @@ internal object Mp4Ilst {
      *
      * Every modelled field has a home, through a freeform item when no atom
      * holds it, so only artwork can fail. The cover atom stores an image and
-     * its format, and nothing about what it depicts.
+     * its format, and nothing about what it depicts. A cover the file has
+     * already stays as it is stored, whatever its format.
      */
-    fun requireRepresentable(tags: TagBundle) {
-        for (picture in tags.pictures) {
+    fun requireRepresentable(tags: TagBundle) = requireRepresentable(newPictures(tags))
+
+    /** The pictures that are not in the item list yet. */
+    private fun newPictures(tags: TagBundle): List<TagPicture> {
+        val wanted = WantedPictures(tags)
+        for (block in tags.raw.blocksOf(TagFormat.MP4_ILST)) for (entry in block.entries) {
+            if (entry.key == "covr") keeps(entry, wanted)
+        }
+        return wanted.left()
+    }
+
+    private fun keeps(cover: RawTagEntry, wanted: WantedPictures): Boolean =
+        TagAssembler.mp4PicturesOf(RawTagBlock(TagFormat.MP4_ILST, 0, 0, listOf(cover))).all { wanted.keeps(it) }
+
+    private fun requireRepresentable(pictures: List<TagPicture>) {
+        for (picture in pictures) {
             if (picture.type != PictureType.FRONT_COVER || picture.description.isNotEmpty()) {
                 throw UnsupportedFeatureException(
                     "${picture.type} artwork with a description in MP4",
@@ -236,29 +257,31 @@ internal object Mp4Ilst {
      * Builds the body of an `ilst` box for [tags], or returns null when there
      * is nothing to store.
      *
-     * A field is written under the atom the file already used for it, so a
-     * file that keeps its description in `ldes` keeps it there. Otherwise the
-     * standard atom is used, and a freeform item for a field without one. The
-     * integer atoms take only a value they can hold exactly; anything else
-     * goes into a freeform item instead of being changed to fit. Items the
-     * library does not model are copied from the raw view as they were read.
+     * An item nobody changed is written as it was stored, whether the library
+     * models it or not. A changed field goes under the atom the file already
+     * used for it, so a file that keeps its description in `ldes` keeps it
+     * there. Otherwise the standard atom is used, and a freeform item for a
+     * field without one. The integer atoms take only a value they can hold
+     * exactly; anything else goes into a freeform item instead of being
+     * changed to fit.
      */
     fun build(tags: TagBundle): ByteArray? {
-        requireRepresentable(tags)
+        val wanted = WantedPictures(tags)
+        val plan = FlatTagPlan(tags, tags.raw.blocksOf(TagFormat.MP4_ILST), ::nameFor, joinsTotals = true)
+        val pieces = plan.pieces(isPicture = { it.key == "covr" }, keepsPicture = { keeps(it, wanted) })
+        val added = wanted.left()
+        requireRepresentable(added)
+        val covers = added.map { data(imageTypeOf(it.mimeType)!!, it.bytes) }
         val items = ArrayList<ByteArray>()
-        val preferred = preferredKeys(tags)
-        val handled = HashSet<TagField>()
+        var coversPlaced = covers.isEmpty()
 
         fun text(key: String, values: List<String>) {
             val data = values.filter { it.isNotEmpty() }.map { data(TYPE_UTF8, it.encodeToByteArray()) }
             if (data.isNotEmpty()) items += item(key, data)
         }
-        fun freeform(field: TagField, values: List<String>) =
-            text(freeformKey(TagMapping.MP4_FREEFORM_MEAN, TagMapping.mp4FreeformNameFor(field)), values)
+        fun freeform(field: TagField, values: List<String>) = text(freeformKeyFor(field), values)
 
         fun pair(atom: String, numberField: TagField, totalField: TagField, valueBytes: Int) {
-            handled += numberField
-            handled += totalField
             val numbers = tags.all(numberField).filter { it.isNotEmpty() }
             val totals = tags.all(totalField).filter { it.isNotEmpty() }
             val number = if (numbers.size <= 1) numbers.firstOrNull()?.let(::position) else null
@@ -275,83 +298,66 @@ internal object Mp4Ilst {
             }
         }
 
-        for ((field, values) in tags.fields) {
-            if (field in handled) continue
-            when (field) {
-                TagField.TRACK_NUMBER, TagField.TRACK_TOTAL ->
-                    pair("trkn", TagField.TRACK_NUMBER, TagField.TRACK_TOTAL, 8)
-                TagField.DISC_NUMBER, TagField.DISC_TOTAL ->
-                    pair("disk", TagField.DISC_NUMBER, TagField.DISC_TOTAL, 6)
-                TagField.BPM -> {
-                    val tempo = values.singleOrNull()?.toIntOrNull()?.takeIf { it in 0..0xFFFF && it.toString() == values.single() }
-                    if (tempo != null) {
-                        items += item("tmpo", listOf(data(TYPE_SIGNED, byteArrayOf((tempo shr 8).toByte(), tempo.toByte()))))
-                    } else {
-                        freeform(field, values)
-                    }
-                }
-                TagField.COMPILATION -> {
-                    val flag = values.singleOrNull()?.takeIf { it == "0" || it == "1" }
-                    if (flag != null) {
-                        items += item("cpil", listOf(data(TYPE_SIGNED, byteArrayOf(if (flag == "1") 1 else 0))))
-                    } else {
-                        freeform(field, values)
-                    }
-                }
-                else -> {
-                    val key = preferred[field] ?: TagMapping.mp4AtomFor(field)
-                    if (key != null) text(key, values) else freeform(field, values)
-                }
+        fun integer(name: String, field: TagField, values: List<String>, limit: Int, bytes: Int) {
+            val number = values.singleOrNull()?.toIntOrNull()
+                ?.takeIf { it in 0..limit && it.toString() == values.single() && TagMapping.mp4FreeformName(name) == null }
+            if (number == null) {
+                if (TagMapping.mp4FreeformName(name) == null) freeform(field, values) else text(name, values)
+            } else {
+                val value = if (bytes == 2) byteArrayOf((number shr 8).toByte(), number.toByte()) else byteArrayOf(number.toByte())
+                items += item(name, listOf(data(TYPE_SIGNED, value)))
             }
         }
 
-        // ReplayGain has no reference field in MP4, so an Opus gain is
-        // restated against the ReplayGain reference, as ID3 does.
-        tags.replayGain?.inReplayGainReference()?.let { gain ->
-            fun loudness(name: String, value: String) =
-                text(freeformKey(TagMapping.MP4_FREEFORM_MEAN, name), listOf(value))
-            gain.trackGainDb?.let { loudness("replaygain_track_gain", Id3v2Writer.formatDecibels(it)) }
-            gain.trackPeak?.let { loudness("replaygain_track_peak", "$it") }
-            gain.albumGainDb?.let { loudness("replaygain_album_gain", Id3v2Writer.formatDecibels(it)) }
-            gain.albumPeak?.let { loudness("replaygain_album_peak", "$it") }
+        val present = HashMap<StoredItem, Int>()
+        for (piece in pieces) if (piece is FlatTagPlan.Piece.Stored) {
+            piece.entry.storedItem?.let { present[it] = (present[it] ?: 0) + 1 }
         }
-
-        if (tags.pictures.isNotEmpty()) {
-            items += item("covr", tags.pictures.map { data(imageTypeOf(it.mimeType)!!, it.bytes) })
-        }
-
-        preserveUnmodelled(tags, items)
-        if (items.isEmpty()) return null
-        return concatenate(items, "an MP4 item list")
-    }
-
-    /**
-     * Copies the items AudioKodec does not model, such as iTunes' own
-     * gapless and normalisation values and its purchase records.
-     *
-     * Consecutive values under one key were one item with several `data`
-     * boxes, and stay one. An item that could not be read is copied whole,
-     * unless the bundle now states the field its atom would hold.
-     */
-    private fun preserveUnmodelled(tags: TagBundle, items: MutableList<ByteArray>) {
+        val pairs = HashSet<TagField>()
+        val done = HashSet<StoredItem>()
+        // Consecutive values under one key are one item with several data boxes.
         var pendingKey: String? = null
         val pending = ArrayList<ByteArray>()
         fun flush() {
             val key = pendingKey ?: return
+            if (key == "covr" && !coversPlaced) {
+                pending += covers
+                coversPlaced = true
+            }
             items += item(key, pending.toList())
             pending.clear()
             pendingKey = null
         }
-        for (block in tags.raw.blocksOf(TagFormat.MP4_ILST)) {
-            for (entry in block.entries) {
-                if (entry.isOpaqueMp4Item) {
-                    flush()
-                    if (!replacedByBundle(entry.key, tags)) {
-                        items += box(checkedAtom(entry.key), entry.binary ?: ByteArray(0))
-                    }
-                    continue
+        for (piece in pieces) {
+            if (piece is FlatTagPlan.Piece.Value) {
+                flush()
+                val group = StoredTags.groupOf(piece.field).first()
+                when (group) {
+                    TagField.TRACK_NUMBER ->
+                        if (pairs.add(group)) pair("trkn", TagField.TRACK_NUMBER, TagField.TRACK_TOTAL, 8)
+                    TagField.DISC_NUMBER ->
+                        if (pairs.add(group)) pair("disk", TagField.DISC_NUMBER, TagField.DISC_TOTAL, 6)
+                    TagField.BPM -> integer(piece.name, piece.field, piece.values, 0xFFFF, bytes = 2)
+                    TagField.COMPILATION -> integer(piece.name, piece.field, piece.values, 1, bytes = 1)
+                    // The numbered genre holds one from a fixed list.
+                    TagField.GENRE -> text(if (piece.name == "gnre") nameFor(piece.field) else piece.name, piece.values)
+                    else -> text(piece.name, piece.values)
                 }
-                if (isModelled(entry)) continue
+                continue
+            }
+            val entry = (piece as FlatTagPlan.Piece.Stored).entry
+            val stored = entry.storedItem
+            if (entry.isOpaqueMp4Item) {
+                flush()
+                items += box(checkedAtom(entry.key), entry.binary ?: ByteArray(0))
+            } else if (stored != null && present[stored] == stored.entryCount) {
+                if (!done.add(stored)) continue
+                flush()
+                val more = if (entry.key == "covr" && !coversPlaced) covers else emptyList()
+                if (more.isNotEmpty()) coversPlaced = true
+                val atom = if (TagMapping.mp4FreeformName(entry.key) != null) FREEFORM else checkedAtom(entry.key)
+                items += box(atom, stored.bytes, *more.toTypedArray())
+            } else {
                 val value = entry.binary?.let { data(entry.mp4DataType ?: TYPE_IMPLICIT, it) }
                     ?: entry.text?.let { data(TYPE_UTF8, it.encodeToByteArray()) }
                     ?: continue
@@ -362,41 +368,30 @@ internal object Mp4Ilst {
                 }
                 pending += value
             }
-            flush()
         }
-    }
+        flush()
 
-    private fun isModelled(entry: RawTagEntry): Boolean {
-        if (entry.key == "covr") return true
-        if (TagMapping.fieldFor(TagFormat.MP4_ILST, entry) != null) return true
-        if (TagMapping.numberAndTotalFor(TagFormat.MP4_ILST, entry.key) != null) return true
-        val name = TagMapping.mp4FreeformName(entry.key)
-        return name != null && isModelledLoudnessName(name)
-    }
-
-    private fun replacedByBundle(atom: String, tags: TagBundle): Boolean {
-        if (atom == "covr") return tags.pictures.isNotEmpty()
-        val pair = TagMapping.numberAndTotalFor(TagFormat.MP4_ILST, atom)
-        if (pair != null) return pair.first in tags.fields || pair.second in tags.fields
-        val field = TagMapping.fieldFor(TagFormat.MP4_ILST, RawTagEntry(atom)) ?: return false
-        return field in tags.fields
-    }
-
-    /** Fields already stored under a key the file chose keep that key. */
-    private fun preferredKeys(tags: TagBundle): Map<TagField, String> {
-        val preferred = HashMap<TagField, String>()
-        for (block in tags.raw.blocksOf(TagFormat.MP4_ILST)) {
-            for (entry in block.entries) {
-                if (entry.isOpaqueMp4Item || entry.text == null) continue
-                // A rewrite stores fields as text, so an atom that held a
-                // binary value, such as the numbered genre, is not reused.
-                if (entry.binary != null) continue
-                val field = TagMapping.fieldFor(TagFormat.MP4_ILST, entry) ?: continue
-                if (field !in preferred) preferred[field] = entry.key
-            }
+        for ((name, values) in tags.customEdits.toList()) text(freeformKey(TagMapping.MP4_FREEFORM_MEAN, name), values)
+        // MP4 has no loudness reference of its own, so a gain is stated
+        // against the ReplayGain one, as ID3 does.
+        for ((what, value) in plan.loudnessToWrite()) {
+            text(freeformKey(TagMapping.MP4_FREEFORM_MEAN, what.replayGainName.lowercase()), listOf(LoudnessText.of(what, value)))
         }
-        return preferred
+        if (!coversPlaced) items += item("covr", covers)
+        if (items.isEmpty()) return null
+        return concatenate(items, "an MP4 item list")
     }
+
+    private fun nameFor(field: TagField): String = when (field) {
+        TagField.TRACK_NUMBER, TagField.TRACK_TOTAL -> "trkn"
+        TagField.DISC_NUMBER, TagField.DISC_TOTAL -> "disk"
+        TagField.BPM -> "tmpo"
+        TagField.COMPILATION -> "cpil"
+        else -> TagMapping.mp4AtomFor(field) ?: freeformKeyFor(field)
+    }
+
+    private fun freeformKeyFor(field: TagField): String =
+        freeformKey(TagMapping.MP4_FREEFORM_MEAN, TagMapping.mp4FreeformNameFor(field))
 
     private fun position(text: String): Int? =
         text.toIntOrNull()?.takeIf { it in 1..0xFFFF && it.toString() == text }

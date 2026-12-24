@@ -630,11 +630,13 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagBundle {
 	public fun <init> (Ljava/util/Map;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kiteaudio/codec/tag/ReplayGain;Lio/github/yuroyami/kiteaudio/codec/tag/RawTags;)V
 	public synthetic fun <init> (Ljava/util/Map;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kiteaudio/codec/tag/ReplayGain;Lio/github/yuroyami/kiteaudio/codec/tag/RawTags;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun all (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;)Ljava/util/List;
+	public final fun custom (Ljava/lang/String;)Ljava/util/List;
 	public final fun edit (Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun get (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;)Ljava/lang/String;
 	public final fun getChapters ()Ljava/util/List;
 	public final fun getCover ()Lio/github/yuroyami/kiteaudio/codec/tag/TagPicture;
+	public final fun getCustom ()Ljava/util/Map;
 	public final fun getFields ()Ljava/util/Map;
 	public final fun getPictures ()Ljava/util/List;
 	public final fun getRaw ()Lio/github/yuroyami/kiteaudio/codec/tag/RawTags;
@@ -669,12 +671,18 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagEditor {
 	public final fun addPicture (Lio/github/yuroyami/kiteaudio/codec/tag/TagPicture;)V
 	public final fun clear ()V
 	public final fun remove (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;)V
+	public final fun remove (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;Ljava/lang/String;)V
+	public final fun removeCustom (Ljava/lang/String;)V
+	public final fun removePicture (Lio/github/yuroyami/kiteaudio/codec/tag/TagPicture;)V
 	public final fun removePictures (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;)V
 	public static synthetic fun removePictures$default (Lio/github/yuroyami/kiteaudio/codec/tag/TagEditor;Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;ILjava/lang/Object;)V
+	public final fun removeRaw (Lkotlin/jvm/functions/Function1;)V
 	public final fun set (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;I)V
 	public final fun set (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;Ljava/lang/String;)V
 	public final fun set (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;Ljava/util/List;)V
 	public final fun setChapters (Ljava/util/List;)V
+	public final fun setCustom (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun setCustom (Ljava/lang/String;Ljava/util/List;)V
 	public final fun setReplayGain (Lio/github/yuroyami/kiteaudio/codec/tag/ReplayGain;)V
 }
 

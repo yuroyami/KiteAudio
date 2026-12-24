@@ -70,17 +70,14 @@ class R128TagTest {
     fun writersKeepEndpointsAndRoundInRangeValuesToTheNearestQ78Step() {
         for ((value, integer) in R128TagFixtures.rounded) {
             val tags = gainTags(value, value)
-            for (original in listOf(TagStressFixtures.flac(emptyList()), R128TagFixtures.opus())) {
-                val written = AudioKodec.writeTags(original, tags)
-                val entries = AudioKodec.readTags(written).raw.blocks.flatMap { it.entries }
-                for (name in names) assertEquals(listOf(integer.toString()), entries.filter { it.key == name }.map { it.text })
-                val gain = assertNotNull(AudioKodec.readTags(written).replayGain)
-                // Q7.8 quantisation loses at most half of one 1/256 dB step.
-                assertEquals(value, gain.trackGainDb!!, 1.0 / 512)
-                assertEquals(value, gain.albumGainDb!!, 1.0 / 512)
-                if (original[0] == 'f'.code.toByte()) assertContentEquals(TagStressFixtures.flacAudio(original), TagStressFixtures.flacAudio(written))
-                else assertContentEquals(R128TagFixtures.audioPacket, written.takeLast(R128TagFixtures.audioPacket.size).toByteArray())
-            }
+            val written = AudioKodec.writeTags(R128TagFixtures.opus(), tags)
+            val entries = AudioKodec.readTags(written).raw.blocks.flatMap { it.entries }
+            for (name in names) assertEquals(listOf(integer.toString()), entries.filter { it.key == name }.map { it.text })
+            val gain = assertNotNull(AudioKodec.readTags(written).replayGain)
+            // Q7.8 quantization loses at most half of one 1/256 dB step.
+            assertEquals(value, gain.trackGainDb!!, 1.0 / 512)
+            assertEquals(value, gain.albumGainDb!!, 1.0 / 512)
+            assertContentEquals(R128TagFixtures.audioPacket, written.takeLast(R128TagFixtures.audioPacket.size).toByteArray())
         }
     }
 
@@ -89,20 +86,18 @@ class R128TagTest {
         for (value in R128TagFixtures.invalidGains) {
             for (album in listOf(false, true)) {
                 val tags = if (album) gainTags(0.0, value) else gainTags(value, null)
-                for (original in listOf(TagStressFixtures.flac(emptyList()), R128TagFixtures.opus())) {
-                    val sink = ByteArrayAudioSink()
-                    sink.write(byteArrayOf(7, 8, 9))
-                    val error = assertFailsWith<UnsupportedFeatureException> {
-                        AudioKodec.writeTags(original.asAudioSource(), tags, sink)
-                    }
-                    assertTrue(error.message.orEmpty().contains(if (album) names[1] else names[0]))
-                    assertContentEquals(byteArrayOf(7, 8, 9), sink.toByteArray())
-                }
                 val sink = ByteArrayAudioSink()
-                assertFailsWith<UnsupportedFeatureException> {
-                    AudioKodec.encode(FloatArray(16).asPcmSource(AudioFormat(44_100, 1)), EncodeTarget.flac(), sink, tags)
+                sink.write(byteArrayOf(7, 8, 9))
+                val error = assertFailsWith<UnsupportedFeatureException> {
+                    AudioKodec.writeTags(R128TagFixtures.opus().asAudioSource(), tags, sink)
                 }
-                assertEquals(0L, sink.position)
+                assertTrue(error.message.orEmpty().contains(if (album) names[1] else names[0]))
+                assertContentEquals(byteArrayOf(7, 8, 9), sink.toByteArray())
+                val encoded = ByteArrayAudioSink()
+                assertFailsWith<UnsupportedFeatureException> {
+                    AudioKodec.encode(FloatArray(16).asPcmSource(AudioFormat(48_000, 1)), EncodeTarget.opus(), encoded, tags)
+                }
+                assertEquals(0L, encoded.position)
             }
         }
     }
