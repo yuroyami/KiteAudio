@@ -52,7 +52,6 @@ next person does not pay for them twice.
 ## Working rules for agents
 
 - Stay on the branch you are on. Do not create a new one without asking.
-- Do not add a `Co-Authored-By` trailer to commits.
 - No em dashes anywhere: source, comments, documentation, commit messages.
   Rewrite the sentence rather than substituting another symbol.
 - Spelling is American throughout the repository.
