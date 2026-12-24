@@ -26,7 +26,8 @@ tag, needs more evidence, because tables in ordinary binary files hold
 sync-shaped words at equal distances too. Thirty-three frames in a row, or all
 that remain when there are at least three, must agree in every fixed header field, imply a bitrate
 between 8 and 640 kbit/s, and hold what their own side information or bit
-allocation describes. A run of pure silence does not count.
+allocation describes. A run of pure silence, or of one frame repeated, does not
+count. This part of the search stops after it has read 4 MiB.
 
 The search for a confirming boundary is limited to 512 KiB. A lone raw frame
 does not supply enough evidence, and raises an `AudioKodecException` rather

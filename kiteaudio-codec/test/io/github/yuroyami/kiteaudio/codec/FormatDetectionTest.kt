@@ -10,6 +10,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 /** What probe, open and decode say about bytes they cannot play. */
 class FormatDetectionTest {
@@ -69,6 +71,20 @@ class FormatDetectionTest {
                 val bytes = byteArrayOf(1, 2, 3, 4, 5) + table + ByteArray(700) { 0x55 }
                 assertFailsWith<UnsupportedFormatException>("$records records of $record, $word, $fill") { AudioKodec.probe(bytes) }
             }
+        }
+    }
+
+    @Test
+    fun aSyncWordRepeatedEveryFewBytesIsRefusedWithoutALongSearch() {
+        // Raw pixels of one color, for one.
+        val patterns = listOf(listOf(0xFF, 0xFB, 0x00, 0xFF), listOf(0xFF, 0xF3, 0x04, 0xFF), listOf(0xFF, 0xFB, 0x00),
+            listOf(0xFF, 0xFD, 0x00, 0xFF), listOf(0xFF, 0xFF, 0x00, 0x00), listOf(0xFF, 0xFB, 0x00, 0x00), listOf(0xFF, 0xFD, 0x00, 0x11),
+            listOf(0xFF, 0xFB, 0x94, 0x64), listOf(0xFF, 0xFD, 0x94, 0xFF))
+        for (pattern in patterns) {
+            val bytes = ByteArray(600 * 1024) { if (it < 4) 1 else pattern[it % pattern.size].toByte() }
+            val name = pattern.joinToString(" ") { it.toString(16) }
+            val spent = measureTime { assertFailsWith<UnsupportedFormatException>(name) { AudioKodec.probe(bytes) } }
+            assertTrue(spent < 20.seconds, "$name took $spent")
         }
     }
 

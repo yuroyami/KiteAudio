@@ -68,6 +68,15 @@ internal class MpegStream(
 
         private const val LOWEST_BANDS = 4
 
+        /** What one search may read to measure free-format frames that do not start the stream. */
+        private const val FREE_SEARCH_BYTES = 4L * 1024 * 1024
+
+        /** What following one frame header counts for in that. */
+        private const val HEADER_COST = 64
+
+        /** What is [left] of a bounded search. */
+        private class Budget(var left: Long)
+
         /** Pairs of coded lines in a granule of 576. */
         private const val MAX_BIG_VALUES = 288
 
@@ -330,6 +339,7 @@ internal class MpegStream(
             val window = ByteArray(64 * 1024)
             var at = from
             var scanned = 0L
+            val budget = Budget(FREE_SEARCH_BYTES)
 
             while (at < to && scanned < SEARCH_BYTES) {
                 reader.seek(at)
@@ -343,7 +353,7 @@ internal class MpegStream(
                     if (header == null) {
                         if (shape == null && MpegFrameHeader.isFreeFormat(window, index)) {
                             if (offset != from) {
-                                measureBuriedFreeFrame(reader, offset, window, index, to)?.let { return Found(offset, it) }
+                                measureBuriedFreeFrame(reader, offset, window, index, to, budget)?.let { return Found(offset, it) }
                             } else {
                                 header = measureFreeFrame(reader, offset, window, index, to)
                             }
@@ -352,7 +362,7 @@ internal class MpegStream(
                     }
                     val believed = when {
                         shape != null -> header.matches(shape) && confirms(reader, offset, header, to)
-                        offset != from -> confirmsBuried(reader, offset, header, word(window, index), to)
+                        offset != from -> confirmsBuried(reader, offset, header, word(window, index), to, null)
                         else -> confirms(reader, offset, header, to)
                     }
                     if (believed) return Found(offset, header)
@@ -420,27 +430,34 @@ internal class MpegStream(
          * fixed-size records in a binary file holds. So the distance has to be
          * one that a bitrate can explain, and the frames need what
          * [confirmsBuried] asks.
+         *
+         * Data that repeats a sync-shaped word every few bytes makes every
+         * position a candidate and every distance a match, so the whole
+         * search shares one [budget].
          */
-        private fun measureBuriedFreeFrame(reader: SourceReader, offset: Long, bytes: ByteArray, index: Int, to: Long): MpegFrameHeader? {
+        private fun measureBuriedFreeFrame(reader: SourceReader, offset: Long, bytes: ByteArray, index: Int, to: Long, budget: Budget): MpegFrameHeader? {
+            if (budget.left <= 0) return null
             val first = MpegFrameHeader.parse(bytes, index, 4) ?: return null
             if (first.emphasis == RESERVED_EMPHASIS) return null
             val slot = first.paddingSlot
             // One kilobit a second is this many bytes a frame.
             val perKilobit = first.samplesPerFrame * 125.0 / first.sampleRate
-            val fields = 4 + (if (first.hasCrc) 2 else 0) + first.sideInfoBytes
-            val shortest = maxOf(fields, (MIN_FREE_KBPS * perKilobit).toInt())
             val longest = (MAX_FREE_KBPS * perKilobit).toInt() + slot
             val window = ByteArray(longest + slot + 4)
             reader.seek(offset)
             val got = reader.readSome(window, 0, minOf(window.size.toLong(), to - offset).toInt())
-            if (first.layer == 1 && !layerOneAllocationIsDefined(window, got, first)) return null
+            budget.left -= got
+            // What the frame itself describes does not depend on the distance.
+            val fields = leastFrameBytes(window, got, first) ?: return null
+            val shortest = maxOf(fields, (MIN_FREE_KBPS * perKilobit).toInt() + first.paddingBytes)
             val word = word(window, 0)
-            for (distance in shortest + first.paddingBytes..got - 4) {
+            for (distance in shortest..got - 4) {
                 if (word(window, distance) and FIXED_BITS != word and FIXED_BITS) continue
                 val base = distance - first.paddingBytes
                 if (first.layer == 1 && base % 4 != 0) continue
                 val measured = MpegFrameHeader.parse(bytes, index, base) ?: continue
-                if (confirmsBuried(reader, offset, measured, word, to)) return measured
+                if (budget.left <= 0) return null
+                if (confirmsBuried(reader, offset, measured, word, to, budget)) return measured
             }
             return null
         }
@@ -450,9 +467,10 @@ internal class MpegStream(
          * without a known start to vouch for them: the headers that follow
          * differ only where the frames of one recording do, and [frameHolds]
          * of every frame. Free format, whose length was measured and not
-         * read, takes a longer run and wants more than silence in it.
+         * read, takes a longer run and wants more in it than silence or the
+         * same frame again and again.
          */
-        private fun confirmsBuried(reader: SourceReader, offset: Long, header: MpegFrameHeader, word: Int, to: Long): Boolean {
+        private fun confirmsBuried(reader: SourceReader, offset: Long, header: MpegFrameHeader, word: Int, to: Long, budget: Budget?): Boolean {
             // MPEG-2.5 was only ever an extension of Layer III.
             if (header.version == 25 && header.layer != 3) return false
             val free = header.isFreeFormat
@@ -469,6 +487,7 @@ internal class MpegStream(
                 if (current.frameBytes.toLong() > to - at || !framePayloadExists(reader, at, current.frameBytes)) return false
                 offsets.add(at)
                 headers.add(current)
+                budget?.let { it.left -= HEADER_COST }
                 if (offsets.size > wanted) break
                 at += current.frameBytes
                 while (true) {
@@ -492,35 +511,28 @@ internal class MpegStream(
             }
 
             var audible = false
+            var changes = false
+            var previous: ByteArray? = null
             for ((i, frameHeader) in headers.withIndex()) {
                 val frame = ByteArray(frameHeader.frameBytes)
                 reader.seek(offsets[i])
-                if (reader.readSome(frame, 0, frame.size) < frame.size || !frameHolds(frame, frameHeader)) return false
+                budget?.let { it.left -= frame.size }
+                if (reader.readSome(frame, 0, frame.size) < frame.size) return false
+                if ((leastFrameBytes(frame, frame.size, frameHeader) ?: return false) > frame.size) return false
                 val coded = (4 until frame.size).any { frame[it] != 0.toByte() }
                 // Without bits for the lowest bands, where sound has its
                 // energy, what follows is no sound.
                 if (free && coded && frameHeader.layer != 3 && !allocates(frame, frameHeader)) return false
                 audible = audible || coded
+                changes = changes || previous != null && !previous.contentEquals(frame)
+                previous = frame
             }
-            return audible || !free
+            return !free || audible && changes
         }
 
         private fun word(bytes: ByteArray, at: Int): Int =
             ((bytes[at].toInt() and 0xFF) shl 24) or ((bytes[at + 1].toInt() and 0xFF) shl 16) or
                 ((bytes[at + 2].toInt() and 0xFF) shl 8) or (bytes[at + 3].toInt() and 0xFF)
-
-        /** Fifteen is no Layer I allocation, and no encoder writes it. */
-        private fun layerOneAllocationIsDefined(bytes: ByteArray, size: Int, header: MpegFrameHeader): Boolean {
-            val from = 4 + if (header.hasCrc) 2 else 0
-            val bound = Layer12Tables.boundOf(header, 32)
-            val codes = bound * header.channels + (32 - bound)
-            if (from + (codes + 1) / 2 > size) return false
-            for (i in 0 until codes) {
-                val pair = bytes[from + i / 2].toInt()
-                if ((if (i % 2 == 0) pair shr 4 else pair) and 0xF == 15) return false
-            }
-            return true
-        }
 
         /** True when any of the lowest bands of a Layer I or II [frame] gets bits. */
         private fun allocates(frame: ByteArray, header: MpegFrameHeader): Boolean {
@@ -537,26 +549,72 @@ internal class MpegStream(
             return false
         }
 
-        /** True when the allocation or the side information of [frame] describes data that fits in it. */
-        private fun frameHolds(frame: ByteArray, header: MpegFrameHeader): Boolean {
-            if (header.layer != 3) {
-                if (header.layer == 1 && !layerOneAllocationIsDefined(frame, header.frameBytes, header)) return false
-                return try {
-                    val out = FloatArray(header.samplesPerFrame * header.channels)
-                    Layer12FrameDecoder(header.channels, header.layer, DecodeOptions(tolerant = true)).decode(frame, header, out, 0)
-                    true
-                } catch (_: AudioKodecException) {
-                    false
-                }
-            }
+        /**
+         * The fewest bytes a frame can have that starts with the first [size]
+         * bytes of [frame], by its own side information or bit allocation, or
+         * null when those hold what no encoder writes.
+         */
+        private fun leastFrameBytes(frame: ByteArray, size: Int, header: MpegFrameHeader): Int? {
             val at = 4 + if (header.hasCrc) 2 else 0
+            if (size < at + header.sideInfoBytes) return null
+            if (header.layer != 3) {
+                val bits = BitReaderMsb(frame, at, size - at)
+                val needed = try {
+                    if (header.layer == 1) layerOneBits(bits, header) else layerTwoBits(bits, header)
+                } catch (_: AudioKodecException) {
+                    null
+                } ?: return null
+                return at + (needed + 7) / 8
+            }
             val side = Mp3SideInfo.parse(frame, at, header)
-            var bits = 0L
+            var bits = 0
             for (granule in side.granules) for (channel in granule) {
-                if (channel.bigValues > MAX_BIG_VALUES || channel.windowSwitching && channel.blockType == 0) return false
+                if (channel.bigValues > MAX_BIG_VALUES || channel.windowSwitching && channel.blockType == 0) return null
                 bits += channel.part2And3Length
             }
-            return bits <= 8L * (header.frameBytes - at - header.sideInfoBytes + side.mainDataBegin)
+            return at + header.sideInfoBytes + ((bits + 7) / 8 - side.mainDataBegin).coerceAtLeast(0)
+        }
+
+        /** Bits of a Layer I frame's allocation, scalefactors and samples, or null for the allocation fifteen, which is none. */
+        private fun layerOneBits(bits: BitReaderMsb, header: MpegFrameHeader): Int? {
+            val bound = Layer12Tables.boundOf(header, 32)
+            var total = 0
+            for (band in 0 until 32) {
+                val shared = band >= bound
+                repeat(if (shared) 1 else header.channels) {
+                    val width = Layer12Tables.layer1Width(bits.readBits(4))
+                    if (width < 0) return null
+                    total += 4
+                    if (width > 0) total += 12 * width + 6 * if (shared) header.channels else 1
+                }
+            }
+            return total
+        }
+
+        /** Bits of a Layer II frame's allocation, scalefactors and samples. */
+        private fun layerTwoBits(bits: BitReaderMsb, header: MpegFrameHeader): Int {
+            val table = Layer12Tables.tableFor(header)
+            val bound = Layer12Tables.boundOf(header, table.sblimit)
+            var total = 0
+            var selections = 0
+            for (band in 0 until table.sblimit) {
+                val width = table.nbal[band]
+                if (width == 0) continue
+                val shared = band >= bound
+                repeat(if (shared) 1 else header.channels) {
+                    val count = table.levels[band][bits.readBits(width)]
+                    total += width
+                    if (count != 0) {
+                        selections += if (shared) header.channels else 1
+                        total += 12 * if (Layer12Tables.isGrouped(count)) Layer12Tables.codeBits(count) else 3 * Layer12Tables.widthOf(count)
+                    }
+                }
+            }
+            repeat(selections) {
+                // Three scalefactors, two, one, two.
+                total += 2 + when (bits.readBits(2)) { 0 -> 18; 2 -> 6; else -> 12 }
+            }
+            return total
         }
 
         /** True when the frames after [offset] line up with [header]. */
