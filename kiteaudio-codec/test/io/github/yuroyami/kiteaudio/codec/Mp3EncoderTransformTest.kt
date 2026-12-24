@@ -8,7 +8,9 @@ import io.github.yuroyami.kiteaudio.codec.internal.mpeg.MpegFrameHeader
 import io.github.yuroyami.kiteaudio.codec.internal.mpeg.PolyphaseFilter
 import io.github.yuroyami.kiteaudio.codec.internal.mpeg.encoder.Mp3AnalysisFilter
 import io.github.yuroyami.kiteaudio.codec.internal.mpeg.encoder.Mp3ForwardTransform
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlin.test.Test
@@ -52,6 +54,31 @@ class Mp3EncoderTransformTest {
         var silentHead = 0.0
         for (i in 0 until delay - 1) silentHead = maxOf(silentHead, abs(output[i].toDouble()))
         assertTrue(silentHead < 1e-3, "output before the delay is $silentHead")
+    }
+
+    @Test
+    fun synthesisFollowsTheStandardsDefinition() {
+        // ISO/IEC 11172-3, Figure A.2: V from the matrixing step, U from V, and the windowed sums of U.
+        val random = Random(5)
+        val synthesis = PolyphaseFilter(1)
+        val v = DoubleArray(1024)
+        val u = DoubleArray(512)
+        val subbands = DoubleArray(32)
+        val output = FloatArray(32)
+        repeat(40) { block ->
+            for (k in 0 until 32) subbands[k] = random.nextDouble() * 2 - 1
+            synthesis.step(subbands, 0, 1, 0, output, 0, 1)
+            v.copyInto(v, 64, 0, 960)
+            for (i in 0 until 64) v[i] = (0 until 32).sumOf { k -> cos((16 + i) * (2 * k + 1) * PI / 64) * subbands[k] }
+            for (i in 0 until 8) for (j in 0 until 32) {
+                u[i * 64 + j] = v[i * 128 + j]
+                u[i * 64 + 32 + j] = v[i * 128 + 96 + j]
+            }
+            for (j in 0 until 32) {
+                val expected = (0 until 16).sumOf { i -> u[j + 32 * i] * Mp3Tables.SYNTHESIS_WINDOW[j + 32 * i] }
+                assertTrue(abs(expected - output[j]) < 1e-6, "block $block, sample $j: ${output[j]} for $expected")
+            }
+        }
     }
 
     @Test

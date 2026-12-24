@@ -316,6 +316,11 @@ internal class Mp3Synthesis(private val channels: Int) {
         val previous = overlap[channel]
         for (subband in 0 until 32) {
             val offset = subband * 18
+            // Alias reduction has run, so what it spills into a subband counts.
+            if (isEmpty(granule.spectrum, offset)) {
+                overlapEmpty(channel, subband, into)
+                continue
+            }
             val short = sideInfo.isShort &&
                 !(sideInfo.isMixed && subband < Mp3Tables.MIXED_LONG_SUBBANDS)
             if (short) {
@@ -348,6 +353,11 @@ internal class Mp3Synthesis(private val channels: Int) {
         for (subband in 0 until 32) overlapEmpty(channel, subband, into)
     }
 
+    private fun isEmpty(spectrum: DoubleArray, offset: Int): Boolean {
+        for (i in offset until offset + 18) if (spectrum[i] != 0.0) return false
+        return true
+    }
+
     private fun overlapEmpty(channel: Int, subband: Int, into: DoubleArray) {
         val previous = overlap[channel]
         val offset = subband * 18
@@ -360,7 +370,9 @@ internal class Mp3Synthesis(private val channels: Int) {
 
     private fun longTransform(spectrum: DoubleArray, offset: Int, window: Int, out: DoubleArray) {
         val shape = WINDOWS[window]
-        for (i in 0 until 36) {
+        // Before the window, each half of the output is half known: 17 - i is minus i, and 53 - i is i.
+        for (n in 0 until 18) {
+            val i = if (n < 9) n else n + 9
             val row = COS36[i]
             // Two running sums, so that an addition need not wait for the one before it.
             var even = 0.0
@@ -371,7 +383,9 @@ internal class Mp3Synthesis(private val channels: Int) {
                 odd += spectrum[offset + k + 1] * row[k + 1]
                 k += 2
             }
-            out[i] = (even + odd) * shape[i]
+            val value = even + odd
+            out[i] = value * shape[i]
+            if (n < 9) out[17 - i] = -value * shape[17 - i] else out[53 - i] = value * shape[53 - i]
         }
     }
 

@@ -325,27 +325,14 @@ internal class Mp3Granule {
         val globalScale = 2.0.pow((granule.globalGain - 210) * 0.25)
 
         if (!granule.isShort) {
-            var band = 0
-            for (i in 0 until nonZero) {
-                while (band < 21 && i >= longBands[band + 1]) band++
-                val pre = if (preEmphasis) Mp3Tables.PRETAB[band] else 0
-                val scale = 2.0.pow(-scaleShift * (longScalefactors[band] + pre))
-                spectrum[i] = power43(values[i]) * globalScale * scale
-            }
+            requantiseLong(nonZero, longBands, globalScale, scaleShift, preEmphasis)
             return
         }
 
         // A short granule is three windows written one band at a time, and a
         // mixed one is a long block at the bottom with short windows above it.
         val mixedUntil = if (granule.isMixed) shortBands[Mp3Tables.MIXED_SHORT_START] * 3 else 0
-        if (mixedUntil > 0) {
-            var band = 0
-            for (i in 0 until mixedUntil.coerceAtMost(nonZero)) {
-                while (band < 21 && i >= longBands[band + 1]) band++
-                val scale = 2.0.pow(-scaleShift * longScalefactors[band])
-                spectrum[i] = power43(values[i]) * globalScale * scale
-            }
-        }
+        requantiseLong(mixedUntil.coerceAtMost(nonZero), longBands, globalScale, scaleShift, emphasised = false)
 
         var i = mixedUntil
         var band = if (granule.isMixed) Mp3Tables.MIXED_SHORT_START else 0
@@ -361,6 +348,22 @@ internal class Mp3Granule {
                     spectrum[i] = power43(values[i]) * gain * scale
                     i++
                 }
+            }
+            band++
+        }
+    }
+
+    /** The lines below [until], in long scalefactor bands. The last band takes every line behind it. */
+    private fun requantiseLong(until: Int, longBands: IntArray, globalScale: Double, scaleShift: Double, emphasised: Boolean) {
+        var i = 0
+        var band = 0
+        while (i < until) {
+            val end = if (band < 21) longBands[band + 1].coerceAtMost(until) else until
+            val pre = if (emphasised) Mp3Tables.PRETAB[band] else 0
+            val scale = 2.0.pow(-scaleShift * (longScalefactors[band] + pre))
+            while (i < end) {
+                spectrum[i] = power43(values[i]) * globalScale * scale
+                i++
             }
             band++
         }
