@@ -44,9 +44,9 @@ buffering.
 ## WASI directories
 
 WASI grants access through preopened directories, advertised from descriptor
-3. Paths use guest directory names. The longest matching preopen is selected;
-a relative path can use a `.` preopen, and a `/` preopen can supply root-relative
-paths. A path outside those directory grants fails before reading.
+3. Paths use guest directory names. The longest matching preopen is selected.
+A relative path uses the `.` preopen, and the `/` preopen only when there is no
+`.`. An absolute path can use the `/` preopen. A path outside those directory grants fails before reading.
 
 For Node's WASI launcher, configure its `preopens` option, for example:
 

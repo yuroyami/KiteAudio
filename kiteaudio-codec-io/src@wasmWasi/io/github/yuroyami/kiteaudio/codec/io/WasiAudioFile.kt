@@ -52,7 +52,7 @@ internal actual fun openFileReadHandle(path: Path): FileReadHandle {
 
 private fun findPreopenedDirectory(path: String): Pair<Int, String> {
     var best: Pair<Int, String>? = null
-    var bestLength = -1
+    var bestRank = -1
     // WASI runtimes advertise preopens consecutively, starting after stdin/out/err.
     var descriptor = 3
     while (true) {
@@ -76,10 +76,15 @@ private fun findPreopenedDirectory(path: String): Pair<Int, String> {
             path.startsWith("$prefix/") -> path.substring(prefix.length + 1)
             else -> null
         }
-        val length = if (prefix == ".") 0 else prefix.length
-        if (relative != null && length > bestLength) {
+        // The longest name wins. A relative path belongs to `.`, and `/` serves it only without that preopen.
+        val rank = when {
+            prefix == "." -> 1
+            prefix == "/" && !path.startsWith('/') -> 0
+            else -> prefix.length + 1
+        }
+        if (relative != null && rank > bestRank) {
             best = descriptor to relative
-            bestLength = length
+            bestRank = rank
         }
         if (descriptor == Int.MAX_VALUE) throw IOException("WASI's preopen descriptor list overflows")
         descriptor++

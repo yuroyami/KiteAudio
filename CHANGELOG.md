@@ -124,6 +124,7 @@
   other bytes.
 - An AIFF encode of unknown length stops at the last frame that fits into 4 GiB, before it writes
   more, and leaves a valid file.
+- On WASI, a relative path opens from the `.` preopen when the host also grants `/`. Before, `/` always won.
 
 ## 0.4.0 - 2026-12-05
 
