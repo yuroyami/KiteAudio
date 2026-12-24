@@ -151,7 +151,8 @@ internal class TtaFile private constructor(
                     throw CorruptStreamException("True Audio frame $f states $bytes bytes", reader.absoluteOffset(HEADER_BYTES + f * 4L))
                 }
                 if (size >= 0 && position + bytes > size) {
-                    if (!options.tolerant) {
+                    // With the first frame cut off, nothing at all can be decoded.
+                    if (!options.tolerant || f == 0) {
                         throw TruncatedStreamException("True Audio frame $f ends past the end of the file", reader.absoluteOffset(position))
                     }
                     kept = f

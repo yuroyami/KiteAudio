@@ -82,6 +82,23 @@ class TtaTest {
     }
 
     @Test
+    fun aTolerantDecodeNeedsOneWholeFrame() {
+        // Three frames: the header is 22 bytes, and the seek table and its checksum 16.
+        val bytes = decode(MONO_8)
+        val whole = AudioKodec.decode(bytes).samples
+        val first = 38 + (0 until 4).sumOf { (bytes[22 + it].toInt() and 0xFF) shl (8 * it) }
+        val tolerant = DecodeOptions(tolerant = true)
+        for (length in listOf(38, 39, 38 + (first - 38) / 2, first - 1)) {
+            assertFailsWith<TruncatedStreamException>("cut to $length") { AudioKodec.open(bytes.copyOf(length), tolerant) }
+        }
+        for (length in listOf(first, first + 1)) {
+            val decoded = AudioKodec.decode(bytes.copyOf(length), tolerant)
+            assertEquals(8359, decoded.frames, "cut to $length")
+            TestSignals.assertExact(whole.copyOf(8359), decoded.samples, "cut to $length")
+        }
+    }
+
+    @Test
     fun truncatedAndMutatedFilesFailOnlyWithTheLibrarysOwnExceptions() {
         for (file in listOf(STEREO_16, MONO_8, SIX_24, STEREO_20)) {
             val bytes = decode(file)

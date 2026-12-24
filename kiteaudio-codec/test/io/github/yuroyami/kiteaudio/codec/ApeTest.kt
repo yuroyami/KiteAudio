@@ -86,6 +86,42 @@ class ApeTest {
         assertFailsWith<TruncatedStreamException> { AudioKodec.decode(bytes.copyOf(bytes.size - 100)) }
     }
 
+    @Test
+    fun aTolerantDecodeNeedsOneWholeFrame() {
+        val one = decode(STEREO_16)
+        val (two, second) = twice(one)
+        val once = AudioKodec.decode(one).samples
+        TestSignals.assertExact(once + once, AudioKodec.decode(two).samples, "two frames")
+
+        val tolerant = DecodeOptions(tolerant = true)
+        val start = AudioKodec.probe(two).dataOffset.toInt()
+        for (length in listOf(start, start + 1, start + (second - start) / 2, second - 1)) {
+            assertFailsWith<TruncatedStreamException>("cut to $length") { AudioKodec.open(two.copyOf(length), tolerant) }
+        }
+        for (length in listOf(second, second + 1, two.size - 100)) {
+            TestSignals.assertExact(once, AudioKodec.decode(two.copyOf(length), tolerant).samples, "cut to $length")
+        }
+    }
+
+    /** A file of one frame made into one that holds the frame twice, and where the second frame starts. */
+    private fun twice(file: ByteArray): Pair<ByteArray, Int> {
+        fun u32(at: Int) = (0 until 4).sumOf { (file[at + it].toInt() and 0xFF) shl (8 * it) }
+        fun bytes(value: Int) = ByteArray(4) { (value ushr (8 * it)).toByte() }
+        val table = u32(8) + u32(12)
+        val frame = u32(table)
+        val size = u32(24)
+        // Frames are read in words, so a second frame at a whole word needs no other change.
+        val padded = (size + 3) / 4 * 4
+        val head = file.copyOf(table) + bytes(frame + 4) + bytes(frame + 4 + padded) + file.copyOfRange(table + 4, frame)
+        bytes(u32(16) + 4).copyInto(head, 16)
+        bytes(padded + size).copyInto(head, 24)
+        val header = u32(8)
+        bytes(u32(header + 8)).copyInto(head, header + 4)
+        bytes(2).copyInto(head, header + 12)
+        val audio = file.copyOfRange(frame, frame + size)
+        return head + audio.copyOf(padded) + audio to head.size + padded
+    }
+
     private class Shape(val frames: Int, val channels: Int, val bits: Int)
 
     /** The signal the fixtures hold, as WAV integers at [bits] bits. */

@@ -198,7 +198,8 @@ internal class ApeFile private constructor(
                     throw CorruptStreamException("Monkey's Audio frame $f has an impossible place in the file", reader.absoluteOffset(seek[0]))
                 }
                 if (size >= 0 && end > size) {
-                    if (!options.tolerant) {
+                    // With the first frame cut off, nothing at all can be decoded.
+                    if (!options.tolerant || f == 0) {
                         throw TruncatedStreamException("Monkey's Audio frame $f ends past the end of the file", reader.absoluteOffset(seek[f]))
                     }
                     kept = f

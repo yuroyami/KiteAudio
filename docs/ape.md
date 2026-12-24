@@ -66,6 +66,7 @@ are read like any other file's, through `AudioKodec.readTags`.
 | A file with seven channels, which the SDK refuses too | `UnsupportedFeatureException` naming "Monkey's Audio with seven channels" |
 | A frame whose checksum fails, or a header or seek table that cannot be right | `CorruptStreamException`, or in tolerant mode the end of the stream |
 | A frame cut off by the end of the file | `TruncatedStreamException`, or in tolerant mode the end of the stream |
+| A file cut off inside its first frame | `TruncatedStreamException` in both modes |
 
 The MD5 digest of the whole file, which the encoder stores, is not checked:
 it covers every frame, so checking it would mean reading the file to its end

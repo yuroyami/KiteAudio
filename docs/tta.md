@@ -65,3 +65,4 @@ the end. They are read like any other file's, through `AudioKodec.readTags`.
 | A header or seek table whose checksum fails | `CorruptStreamException` |
 | A frame whose checksum fails, or whose codes do not fit it | `CorruptStreamException`, or in tolerant mode the end of the stream |
 | A frame cut off by the end of the file | `TruncatedStreamException`, or in tolerant mode the end of the stream |
+| A file cut off inside its first frame | `TruncatedStreamException` in both modes |
