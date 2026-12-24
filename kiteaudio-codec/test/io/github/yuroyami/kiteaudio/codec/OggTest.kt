@@ -5,6 +5,7 @@ import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggReader
 import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
 import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import io.github.yuroyami.kiteaudio.codec.tag.TagFormat
+import io.github.yuroyami.kiteaudio.core.AudioFormat
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -506,6 +507,39 @@ class OggTest {
     }
 
     @Test
+    fun anOggFlacPacketThatIsNoFrameIsDamageRatherThanMetadata() {
+        val blocks = List(4) { block -> FloatArray(BLOCK) { ((it * 37 + block * 911) % 2000 - 1000) / 32768f } }
+        val good = blocks.map { flacFrame(it) }
+        val lateMetadata = flacMetadata(type = 1, last = false, body = ByteArray(9))
+        val whole = blocks.reduce { all, next -> all + next }
+
+        // Metadata between the frames is still skipped.
+        val mixed = listOf(good[0], lateMetadata, ByteArray(0), good[1], good[2], good[3])
+        for (tolerant in listOf(false, true)) {
+            assertContentEquals(whole, AudioKodec.decode(oggFlac(mixed), DecodeOptions(tolerant = tolerant)).samples)
+        }
+
+        val badSync = good[1].copyOf().also { it[0] = 0x12 }
+        val badSecondByte = good[1].copyOf().also { it[1] = 0 }
+        for (damaged in listOf(badSync, badSecondByte, good[1].copyOf(3))) {
+            // On the first audio page and behind it, since that page also states where the stream starts.
+            for (framesOnFirstPage in listOf(1, 4)) {
+                val bytes = oggFlac(listOf(good[0], damaged, good[2], good[3]), framesOnFirstPage)
+                assertEquals(4L * BLOCK, AudioKodec.probe(bytes).durationFrames)
+                assertFailsWith<CorruptStreamException> { AudioKodec.decode(bytes) }
+                assertContentEquals(blocks[0], AudioKodec.decode(bytes, DecodeOptions(tolerant = true)).samples)
+                AudioKodec.open(bytes, DecodeOptions(tolerant = true)).use { decoder ->
+                    val access = decoder as IntPcmAccess
+                    assertEquals(BLOCK, access.nextIntFrame()?.frameCount)
+                    assertEquals(null, access.nextIntFrame())
+                }
+            }
+            val first = oggFlac(listOf(damaged, good[1], good[2], good[3]))
+            assertFailsWith<CorruptStreamException> { AudioKodec.decode(first, DecodeOptions(tolerant = true)) }
+        }
+    }
+
+    @Test
     fun oggFlacRequiresTheCommentToBeItsFirstMetadataPacket() {
         val bytes = OggBuilder()
             .page(serial = 37, sequence = 0, granule = 0, flags = 2, packets = listOf(oggFlacId(1)))
@@ -655,6 +689,36 @@ class OggTest {
         return out
     }
 
+    /** One FLAC frame of mono 16-bit audio. */
+    private fun flacFrame(samples: FloatArray): ByteArray {
+        val file = AudioKodec.encode(samples, AudioFormat(44_100, 1), EncodeTarget.flac(16))
+        return file.copyOfRange(AudioKodec.probe(file).dataOffset.toInt(), file.size)
+    }
+
+    /** An Ogg FLAC stream of [packets], each frame of which holds [BLOCK] samples, four frames in all. */
+    private fun oggFlac(packets: List<ByteArray>, framesOnFirstPage: Int = packets.size): ByteArray {
+        val id = oggFlacId(1)
+        // The largest block of STREAMINFO stays. The shape becomes mono with an unknown length.
+        val packed = (44_100L shl 44) or (15L shl 36)
+        for (i in 0 until 8) id[27 + i] = (packed ushr (56 - i * 8)).toByte()
+        val comment = flacMetadata(type = 4, last = true, body = commentBody("TITLE=Frames"))
+        val builder = OggBuilder()
+            .page(serial = 39, sequence = 0, granule = 0, flags = 2, packets = listOf(id))
+            .page(serial = 39, sequence = 1, granule = 0, flags = 0, packets = listOf(comment))
+        val rest = packets.drop(framesOnFirstPage)
+        builder.page(
+            serial = 39,
+            sequence = 2,
+            granule = if (rest.isEmpty()) 4L * BLOCK else framesOnFirstPage.toLong() * BLOCK,
+            flags = if (rest.isEmpty()) 4 else 0,
+            packets = packets.take(framesOnFirstPage),
+        )
+        if (rest.isNotEmpty()) {
+            builder.page(serial = 39, sequence = 3, granule = 4L * BLOCK, flags = 4, packets = rest)
+        }
+        return builder.build()
+    }
+
     private fun oggFlacId(headerPackets: Int): ByteArray {
         val out = ByteArray(51)
         out[0] = 0x7F
@@ -781,6 +845,11 @@ class OggTest {
         out[at + 1] = (value ushr 8).toByte()
         out[at + 2] = (value ushr 16).toByte()
         out[at + 3] = (value ushr 24).toByte()
+    }
+
+    private companion object {
+        /** Samples in each frame of a built Ogg FLAC stream. */
+        const val BLOCK = 1000
     }
 }
 

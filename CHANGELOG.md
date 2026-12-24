@@ -42,6 +42,8 @@
   over damage in the frames before its target.
 - `DecodeOptions(tolerant = true)`: a damaged AAC block that reads as spectral band replication or a
   coupling channel ends the stream like other damage. Before, it threw `UnsupportedFeatureException`.
+- An Ogg FLAC packet whose start is damaged throws `CorruptStreamException`, or ends a tolerant decode
+  after the frames before it. Before, it was skipped as metadata and the rest played one block early.
 - A reserved value in a FLAC frame throws `CorruptStreamException`, or ends a tolerant decode after the
   frames before it. Before, one flipped bit could throw `UnsupportedFeatureException` in both modes.
 - `DecodeOptions(tolerant = true)`: a damaged packet that runs out of bits, or a damaged frame header in

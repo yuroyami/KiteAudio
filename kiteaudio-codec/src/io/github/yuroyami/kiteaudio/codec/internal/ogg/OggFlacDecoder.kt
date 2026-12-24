@@ -168,22 +168,21 @@ internal class OggFlacDecoder(
                 }
                 return null
             }
-            // A packet that is not a frame is a metadata block that arrived
-            // after the headers, which the mapping allows. Skipping it is
-            // right; treating it as audio would not be.
-            if (packet.length < 5) continue
-            val sync = ((packet.bytes[0].toInt() and 0xFF) shl 8) or
-                (packet.bytes[1].toInt() and 0xFF)
-            if (sync and 0xFFFC != 0xFFF8) continue
+            // An empty packet holds nothing, and a metadata block may arrive
+            // after the headers. Any other packet stands for a frame, so one
+            // that does not start like a frame is damage: skipping it would
+            // play everything behind it early.
+            if (packet.length == 0 || OggAnalyser.isFlacMetadataBlock(packet.bytes, packet.length)) continue
 
             val frame = try {
                 frames.decodePacket(packet.bytes, packet.length, packet.startOffset)
+                    ?: throw CorruptStreamException("a packet is too short to hold a frame", packet.startOffset)
             } catch (e: AudioKodecException) {
                 val damage = e.asPacketDamage() ?: throw e
                 exhausted = true
                 if (options.tolerant && decodedAny) return null
                 throw damage.movedTo(packet.startOffset)
-            } ?: continue
+            }
 
             // A seek lands on a page boundary, and a page holds several frames,
             // so the frames to discard can span more than one packet. What is

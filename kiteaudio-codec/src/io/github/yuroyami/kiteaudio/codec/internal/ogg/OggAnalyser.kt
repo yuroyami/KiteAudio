@@ -247,9 +247,8 @@ internal object OggAnalyser {
             if (packet.length == 0) continue
             val produced = try {
                 if (flac != null) {
-                    if (packet.length < 2 || packet.bytes[0].toInt() and 255 != 255 ||
-                        packet.bytes[1].toInt() and 0xFC != 0xF8
-                    ) continue
+                    // A damaged packet throws here: its frames cannot be counted.
+                    if (isFlacMetadataBlock(packet.bytes, packet.length)) continue
                     flac.packetHeader(packet.bytes, packet.length, packet.startOffset).blockSize
                 } else {
                     val config = vorbis ?: return 0L
@@ -771,6 +770,10 @@ internal object OggAnalyser {
         options.checkAllocation(count.toLong() * 32L, "remembering Speex header packets")
         return count
     }
+
+    /** Whether a packet behind the headers is a whole native FLAC metadata block. */
+    fun isFlacMetadataBlock(bytes: ByteArray, length: Int): Boolean =
+        length >= 4 && bytes[0].toInt() and 0x7F in 1..126 && readU24Be(bytes, 1) == length - 4
 
     private fun validateFlacMetadataPacket(
         bytes: ByteArray,
