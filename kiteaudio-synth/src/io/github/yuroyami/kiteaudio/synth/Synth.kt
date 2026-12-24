@@ -117,7 +117,7 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
 
     /**
      * How voices read the frames next to a loop boundary. [LoopBoundary.GuardFrames] reads the
-     * font's guard frames, as SoundFont 2.04 describes. [LoopBoundary.Wrapped] reads the loop as a
+     * font's guard frames, on the sides of the loop that its KDoc lists. [LoopBoundary.Wrapped] reads the loop as a
      * circle after the first wrap, for a font whose loops click or sound different from what its
      * author heard. Like [interpolation], each render reads it, so a change also reaches the notes that sound.
      */

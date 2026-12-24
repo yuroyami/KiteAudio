@@ -37,7 +37,15 @@ public enum class Interpolation {
  */
 public enum class LoopBoundary {
     /**
-     * Reads the guard frames that the font stores outside the loop, as SoundFont 2.04 describes.
+     * Reads guard frames that the font stores outside the loop, as SoundFont 2.04 describes. Which
+     * ones depends on the interpolation:
+     *
+     * - [Interpolation.Linear] reads the stored frame after the loop end. It never reads a frame
+     *   before the position, so the frame before the loop start plays no part.
+     * - [Interpolation.Cubic] and [Interpolation.BandLimited] read the stored frames before the loop
+     *   start. For the frames after the loop end they read the start of the loop, as in [Wrapped], so
+     *   what the font stores there changes nothing while the loop runs.
+     *
      * This is the default. A font with matching guard frames sounds the same in both modes.
      */
     GuardFrames,

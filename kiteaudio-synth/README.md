@@ -184,7 +184,9 @@ synth.chorus.level = 0.0
 Cubic interpolation is the default. At a loop boundary, the interpolation reads the frames just
 outside the loop, the guard frames. SoundFont 2.04 asks font authors to make the frames around the
 loop start match the frames around the loop end. `LoopBoundary.GuardFrames` is the default and reads
-the guard frames as the font stores them. `LoopBoundary.Wrapped` reads the loop as a circle after
+guard frames as the font stores them. With cubic and band-limited interpolation, these are the frames
+before the loop start; after the loop end, both read the start of the loop. With linear interpolation,
+it is the frame after the loop end. `LoopBoundary.Wrapped` reads the loop as a circle after
 the first wrap, so guard frames that do not match the loop cannot change its sound. Choose it for a
 font whose loops click or sound different from what its author heard. The attack before the first
 wrap and the tail after a released loop do not change. Each render reads `interpolation` and

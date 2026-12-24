@@ -176,10 +176,24 @@ class LoopBoundaryTest {
         assertEquals(80, plan.loopEndFrame)
         val afterLoop = { frame: Int -> frame >= 80 }
         assertEquals(linearEffect, guardEffect(periodic(), Interpolation.Linear, LoopBoundary.GuardFrames, offsets, afterLoop), rounding)
-        // Cubic already wraps the taps after the loop end, and the frame before the loop start did not change.
+        // Cubic reads the start of the loop after the loop end, and the frame before the loop start did not change.
         assertEquals(0f, guardEffect(periodic(), Interpolation.Cubic, LoopBoundary.GuardFrames, offsets, afterLoop))
         for (interpolation in Interpolation.entries) {
             assertEquals(0f, guardEffect(periodic(), interpolation, LoopBoundary.Wrapped, offsets, afterLoop), "$interpolation")
+        }
+    }
+
+    @Test
+    fun guardFramesReadsTheSidesOfTheLoopThatItsKDocLists() {
+        val before = { frame: Int -> frame < loopStart }
+        val after = { frame: Int -> frame >= loopEnd }
+        fun effect(interpolation: Interpolation, side: (Int) -> Boolean) =
+            guardEffect(flat(), interpolation, LoopBoundary.GuardFrames, outside = side)
+        assertEquals(0f, effect(Interpolation.Linear, before))
+        assertTrue(effect(Interpolation.Linear, after) > 0f)
+        for (interpolation in listOf(Interpolation.Cubic, Interpolation.BandLimited)) {
+            assertTrue(effect(interpolation, before) > 0f, "$interpolation did not read the stored frames before the loop")
+            assertEquals(0f, effect(interpolation, after), "$interpolation read the stored frames after the loop")
         }
     }
 
