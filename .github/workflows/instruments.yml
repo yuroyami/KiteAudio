@@ -91,11 +91,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./kotlin build -m kiteaudio-midi -m kiteaudio-midi-devices -m kiteaudio-synth -m kiteaudio-output -m kiteaudio-input -p android
 
-      # These tests run on the runner's JVM. They drive the Android output with a fake track
-      # and the Android input with a fake record.
-      - name: Android output and input tests
+      # These tests run on the runner's JVM. They drive the Android output with a fake track,
+      # the Android input with a fake record and the Android MIDI backend with a fake MIDI service.
+      - name: Android output, input and MIDI device tests
         if: ${{ !cancelled() }}
-        run: ./kotlin test -m kiteaudio-output -m kiteaudio-input -p android
+        run: ./kotlin test -m kiteaudio-output -m kiteaudio-input -m kiteaudio-midi-devices -p android
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: ${{ !cancelled() }}

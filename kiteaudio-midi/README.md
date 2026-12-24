@@ -245,7 +245,8 @@ Close each input and output, then call `devices.close()` when the session ends. 
 Android backend closes on completion of the supplied scope's `Job`; cancellation of
 that scope only stops polling or refresh work on the JVM and Apple backends. Explicit
 closure is the portable ownership rule. Lifecycle adoption is synchronized: close racing an
-open either owns and closes the new handle or rejects the open. CoreMIDI close disables new
+open either owns and closes the new handle or rejects the open. On Android, a Bluetooth device can
+take seconds to open; `close()` ends that wait with `MidiPortException`. CoreMIDI close disables new
 delivery immediately and defers native teardown until callbacks return; an application callback
 already in progress may still finish. Native disposal failures retain callback ownership rather
 than freeing referenced memory.
@@ -358,6 +359,7 @@ compilation and tests need macOS and the applicable Xcode toolchain.
 
 ```sh
 ./kotlin test -m kiteaudio-midi -m kiteaudio-midi-devices -m kiteaudio-midi-coremidi -p jvm
+./kotlin test -m kiteaudio-midi-devices -p android
 ./kotlin test -m kiteaudio-midi -m kiteaudio-midi-devices -p macosArm64
 python3 .github/scripts/web-tests/run.py --module kiteaudio-midi
 ./kotlin check abi -m kiteaudio-midi -m kiteaudio-midi-devices -m kiteaudio-midi-coremidi
@@ -390,12 +392,12 @@ sources; they do not verify a physical keyboard, USB connection or Bluetooth tra
 
 The optional corpus tests read the folder that the environment variable
 `KITEAUDIO_MIDI_CORPUS` names. They report themselves as skipped when the variable is unset or the
-folder is absent, so a green clone does not establish corpus coverage. There are no Android
-device tests in this checkout. The commands above describe the available checks. Read their
+folder is absent, so a green clone does not establish corpus coverage. The Android tests run on
+the host JVM with a fake MIDI service; no test runs on a phone. The commands above describe the available checks. Read their
 output for the targets and tests that ran.
 
 The workflow `.github/workflows/instruments.yml` runs these checks in CI. It runs the JVM tests
-of the three modules, the public API checks and the Android build. It also runs the JS,
+of the three modules, the Android device tests, the public API checks and the Android build. It also runs the JS,
 wasmJs and wasmWasi tests in Node, and the macOS tests. The CoreMIDI tests run on the macOS
 runner. The `kiteaudio-midi` tests also run on `linuxX64` and `mingwX64`. CI builds the tvOS,
 watchOS, `linuxArm64` and Android Native klibs but runs no tests on them. No CI job tests a

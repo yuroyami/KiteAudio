@@ -29,6 +29,8 @@
   input stuck, possibly with the microphone on. `Started` now comes from the event queue, always before `Stopped`.
 - `MidiStreamParser` loses only one message when its callback throws. Before, the next notes came
   out with key and velocity swapped.
+- Android MIDI: `close()` fails an open that is still in flight, a closed object leaves memory while
+  its scope lives on, and a note no longer lands inside a long SysEx from another thread.
 
 ## 0.4.0 - 2026-12-05
 

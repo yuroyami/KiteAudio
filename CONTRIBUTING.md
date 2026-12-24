@@ -84,6 +84,7 @@ The MIDI, synth, output and input modules have their own JVM tests:
 
 ```sh
 ./kotlin test -m kiteaudio-midi -m kiteaudio-midi-devices -m kiteaudio-midi-coremidi -p jvm
+./kotlin test -m kiteaudio-midi-devices -p android
 ./kotlin test -m kiteaudio-synth -p jvm
 ./kotlin test -m kiteaudio-output -p jvm
 ./kotlin test -m kiteaudio-output -p android
@@ -98,7 +99,8 @@ codec modules' web tests run below. It also runs the MIDI and synth tests on was
 The `kiteaudio-output` JVM tests open the default output device and play a quiet tone.
 Most `kiteaudio-input` JVM tests use a fake input line. The tests with `aLine` in their name
 record from the default microphone, and they are skipped on a machine with none. The
-`kiteaudio-input` Android tests use a fake record, and iOS has no tests yet.
+`kiteaudio-input` Android tests use a fake record, and iOS has no tests yet. The
+`kiteaudio-midi-devices` Android tests use a fake MIDI service.
 Set `KITEAUDIO_MIDI_CORPUS` to a folder of `.mid` files to run the MIDI corpus tests.
 The rest of this section is about the codec modules.
 
