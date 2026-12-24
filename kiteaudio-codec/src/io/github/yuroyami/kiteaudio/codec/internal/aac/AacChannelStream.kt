@@ -455,19 +455,24 @@ internal class AacChannelStream(tableIndex: Int) {
 
 /**
  * The random numbers noise substitution scales into a band. 4.6.13.3 leaves
- * the generator open; this is a linear congruential generator, so that a
- * file decodes to the same samples every time.
+ * the generator open; this is a linear congruential generator that starts
+ * over with every block, from the block's number, so that a block decodes to
+ * the same samples however playback reached it.
  */
 internal class AacNoise {
-    private var state = SEED
+    private var state = 0
 
     fun next(): Float {
         state = state * 1_664_525 + 1_013_904_223
         return state.toFloat()
     }
 
-    fun reset() {
-        state = SEED
+    /** Starts the noise of block [number]. Neighboring blocks must not sound alike, so the bits are mixed well. */
+    fun start(number: Int) {
+        var x = SEED + number * -0x61c88647
+        x = (x xor (x ushr 16)) * -0x7a143595
+        x = (x xor (x ushr 13)) * -0x3d4d51cb
+        state = x xor (x ushr 16)
     }
 
     private companion object {

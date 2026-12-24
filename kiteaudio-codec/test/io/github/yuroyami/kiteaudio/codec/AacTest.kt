@@ -193,6 +193,26 @@ class AacTest {
         }
     }
 
+    @Test
+    fun substitutedNoiseIsTheSameAfterASeek() {
+        for (blocks in 1..4) {
+            val file = adts(List(24) { noise() }, 4, 2, blocksPerFrame = blocks)
+            val whole = AudioKodec.decode(file).samples
+            assertTrue(whole.any { it != 0f })
+            // Every block has noise of its own.
+            assertTrue((2 until 23).map { whole[it * 2048 + 100] }.toSet().size == 21)
+            AudioKodec.open(file).use { used ->
+                for (target in listOf(23 * 1024, 5000, 1, 0, 1024, 9 * 1024 + 7, 12_345)) AudioKodec.open(file).use { fresh ->
+                    for (decoder in listOf(used, fresh)) {
+                        assertEquals(target.toLong(), decoder.seek(target.toLong()))
+                        val block = decoder.nextFrame()!!
+                        assertContentEquals(whole.copyOfRange(target * 2, (target + block.frameCount) * 2), block.samples, "$blocks blocks, $target")
+                    }
+                }
+            }
+        }
+    }
+
     // The definitions the hand-built blocks are checked against.
 
     /** 4.6.11.3.1 for a spectrum whose only coefficient is the first, at one. */
@@ -241,6 +261,13 @@ class AacTest {
         if (short) repeat(7) { fields += code(11, 0) + code(11, 0) }
         fields += 7 to 3
         return bits(fields)
+    }
+
+    /** A pair with noise in ten bands of both channels. */
+    private fun noise(): ByteArray {
+        val channel = listOf(150 to 8, 0 to 1, 0 to 2, 0 to 1, 10 to 6, 0 to 1, 13 to 4, 10 to 5, 256 to 9) +
+            List(9) { code(0, 60) }.flatten() + listOf(0 to 1, 0 to 1, 0 to 1)
+        return bits(listOf(1 to 3, 0 to 4, 0 to 1) + channel + channel + (7 to 3))
     }
 
     private fun code(codebook: Int, index: Int): List<Pair<Int, Int>> =

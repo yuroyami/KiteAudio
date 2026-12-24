@@ -18,8 +18,9 @@
 - The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js` and
   `<artifact>-wasm-wasi` instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`. Gradle finds them
   through the module metadata, so only a direct dependency on the old ID breaks.
-- The AAC decoder starts its noise from a new seed. A file that uses noise substitution decodes to
-  other noise samples than in 0.4.0, with the same energy. Other AAC files decode as before.
+- The AAC decoder takes the noise of each block from the block's number, so a seek gives the samples
+  that playing through gives. A file that uses noise substitution decodes to other noise samples than
+  in 0.4.0, with the same energy. Other AAC files decode as before.
 - `kiteaudio-midi-devices` and `kiteaudio-midi-coremidi` depend on kotlinx.coroutines 1.12.0-rc01, up from 1.11.0.
 - `kiteaudio-input`: a capture callback that is a little too slow every time now raises `Overrun`, with a
   count near the real loss. Before, only a single call longer than the 80 ms buffer did.

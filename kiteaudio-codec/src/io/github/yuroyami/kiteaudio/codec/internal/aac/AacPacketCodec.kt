@@ -31,14 +31,21 @@ internal class AacPacketCodec(
 
     override val format: AudioFormat = AudioFormat(config.sampleRate, config.layout)
     override val storedBitDepth: Int? = null
-    override val maxFramesPerPacket: Int = AacConfig.FRAMES_PER_BLOCK * if (adts != null) 4 else 1
+    override val maxFramesPerPacket: Int = AacConfig.FRAMES_PER_BLOCK * if (adts != null) MOST_BLOCKS else 1
 
     /** A block's second half is completed by the next block, so one block settles the decoder. */
     override val preRollFrames: Long = AacConfig.FRAMES_PER_BLOCK.toLong()
 
+    /** The number of the next packet's first block, when every packet holds as many as it can. */
+    private var firstBlock = 0
+
+    override fun beginPacket(index: Int) {
+        firstBlock = index * MOST_BLOCKS
+    }
+
     override fun decode(packet: ByteArray, length: Int, out: FloatArray): Int {
         if (adts == null) {
-            decoder.decodeBlock(BitReaderMsb(packet, 0, length), out, 0)
+            decoder.decodeBlock(BitReaderMsb(packet, 0, length), out, 0, firstBlock)
             return AacConfig.FRAMES_PER_BLOCK
         }
         val header = AdtsHeader.parse(packet, 0)
@@ -49,7 +56,7 @@ internal class AacPacketCodec(
         for (block in 0 until header.rawBlocks) {
             if (at >= length) throw CorruptStreamException("an ADTS frame ends before its raw data blocks do")
             val bits = BitReaderMsb(packet, at, length - at)
-            decoder.decodeBlock(bits, out, block * AacConfig.FRAMES_PER_BLOCK)
+            decoder.decodeBlock(bits, out, block * AacConfig.FRAMES_PER_BLOCK, firstBlock + block)
             at += bits.bytePosition
             // With more than one block, a protected frame checks each block separately.
             if (header.hasCrc && header.rawBlocks > 1) at += 2
@@ -74,6 +81,9 @@ internal class AacPacketCodec(
     }
 
     companion object {
+        /** Raw data blocks an ADTS frame can hold. */
+        private const val MOST_BLOCKS = 4
+
         /** A decoder over an ADTS stream, each frame a packet. */
         fun openAdts(reader: SourceReader, options: DecodeOptions): AudioDecoder {
             val stream = AdtsStream.parse(reader, options)

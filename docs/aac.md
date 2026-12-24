@@ -36,8 +36,8 @@ decodes to the same samples ffmpeg's decoder gives to within float rounding.
 Noise substitution is the exception: the standard leaves its random numbers
 open. AudioKodec starts its generator from a seed of its own, so its noise has
 the same energy as ffmpeg's in every band, but other samples. The generator
-restarts with every seek and every new decoder, so a file always decodes to
-the same samples.
+restarts with every block, from the block's number in the file, so a file
+always decodes to the same samples, also after a seek.
 
 ## Delay, padding and seeking
 

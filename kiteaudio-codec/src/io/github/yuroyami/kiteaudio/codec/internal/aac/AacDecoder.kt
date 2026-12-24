@@ -49,20 +49,20 @@ internal class AacDecoder(private val config: AacStreamConfig) {
 
     fun reset() {
         for (bank in filterBanks) bank.reset()
-        noise.reset()
     }
 
     /**
      * Decodes one `raw_data_block()` from [bits], which ends byte aligned,
-     * into 1024 interleaved frames of [out] from frame [frame].
+     * into 1024 interleaved frames of [out] from frame [frame]. [number]
+     * counts the stream's blocks and picks the block's noise.
      */
-    fun decodeBlock(bits: BitReaderMsb, out: FloatArray, frame: Int) {
+    fun decodeBlock(bits: BitReaderMsb, out: FloatArray, frame: Int, number: Int) {
+        noise.start(number)
         try {
             decodeElements(bits, out, frame * channels)
         } catch (_: TruncatedStreamException) {
             throw CorruptStreamException("an AAC block ends before its data does")
         }
-    }
         known = true
     }
 
@@ -70,6 +70,7 @@ internal class AacDecoder(private val config: AacStreamConfig) {
     private fun refuse(feature: String, message: String): Nothing {
         if (known) throw CorruptStreamException("a damaged AAC block: it reads as $feature, which the blocks before it do not use")
         throw UnsupportedFeatureException(feature, message)
+    }
 
     private fun decodeElements(bits: BitReaderMsb, out: FloatArray, base: Int) {
         var channel = 0
