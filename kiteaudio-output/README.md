@@ -284,7 +284,9 @@ need an explicit handoff.
   next block is rendered, and repeated zero-progress writes stop with `DeviceLost`.
 - When the system ends a stream, the output sends `DeviceLost` and then `Stopped`, each once, and
   `isRunning` turns false. This rule is the same on every platform. The output does not resume
-  by itself: call `start()` again after `Stopped` to play. A `stop()` or `close()` by the app
+  by itself: call `start()` again after `Stopped` to play. On the JVM and Android, that start opens
+  a new line or `AudioTrack` with the format and the device of the first open, and sends `Failed`
+  when the open fails. A `stop()` or `close()` by the app
   sends no `DeviceLost`. These events end a stream:
   - JVM and Android: writes that make no progress, or a write that returns an invalid count.
   - iOS: an audio session interruption that begins, for example a phone call, an alarm or a

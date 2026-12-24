@@ -81,10 +81,14 @@ private class PlatformPcmRecord(private val record: AudioRecord, source: AudioIn
     override fun preferDevice(device: AudioDeviceInfo?): Boolean = record.setPreferredDevice(device)
 }
 
-/** An `AudioRecord` microphone with one worker thread for each stream. */
+/**
+ * An `AudioRecord` microphone with one worker thread for each stream. [openRecord] makes a record. The input
+ * calls it at once, and again for the first start after a loss or a failed start, because Android never revives
+ * a dead record.
+ */
 internal class AndroidAudioInput(
     override val frameSamples: Int,
-    private val record: AndroidPcmRecord,
+    private val openRecord: () -> AndroidPcmRecord,
     private val onEvent: (AudioInputEvent) -> Unit,
 ) : AudioInput {
 
@@ -101,11 +105,25 @@ internal class AndroidAudioInput(
     private var closed = false
     override val isRunning: Boolean get() = generation?.active == true
 
+    // All three are guarded by the state lock. A worker reads the record, and it is replaced only between two streams.
+    @Volatile private var record: AndroidPcmRecord
+
+    /** True when the record stopped delivering sound or did not start. The next start makes a new one. */
+    private var recordIsDead = false
+
+    /** The device that the app chose. A new record gets it too. */
+    private var preferred: AudioDeviceInfo? = null
+
     init {
         requireFrameSamples(frameSamples)
+        record = openRecord()
     }
 
-    fun preferDevice(device: AudioDeviceInfo?): Boolean = synchronized(stateLock) { !closed && record.preferDevice(device) }
+    fun preferDevice(device: AudioDeviceInfo?): Boolean = synchronized(stateLock) {
+        if (closed || !record.preferDevice(device)) return@synchronized false
+        preferred = device
+        true
+    }
 
     override fun start(callback: AudioCaptureCallback) {
         var failure: Throwable? = null
@@ -119,12 +137,19 @@ internal class AndroidAudioInput(
             next.worker = Thread({ pump(next, callback) }, "kiteaudio-input").apply { isDaemon = true }
             generation = next
             try {
+                if (recordIsDead) {
+                    val _ = runCatching { record.release() }
+                    record = openRecord()
+                    recordIsDead = false
+                    preferred?.let { device -> val _ = runCatching { record.preferDevice(device) } }
+                }
                 check(record.startRecording()) { "AudioRecord did not start to record" }
                 next.active = true
                 next.worker.start()
             } catch (problem: Throwable) {
                 next.active = false
                 val _ = runCatching { record.stop() }
+                recordIsDead = true
                 failedGeneration = next
                 failure = problem
             }
@@ -181,6 +206,7 @@ internal class AndroidAudioInput(
     /** Ends the stream for a record that stopped delivering sound. */
     private fun lose(current: Generation, reason: String) {
         current.active = false
+        synchronized(stateLock) { recordIsDead = true }
         deliverInputEvent(onEvent, AudioInputEvent.DeviceLost(reason))
     }
 
@@ -238,7 +264,7 @@ public actual fun openAudioInput(
     onEvent: (AudioInputEvent) -> Unit,
 ): AudioInput {
     requireFrameSamples(frameSamples)
-    return AndroidAudioInput(frameSamples, openPlatformRecord(source), onEvent)
+    return AndroidAudioInput(frameSamples, { openPlatformRecord(source) }, onEvent)
 }
 
 /** True when the device records 48 kHz mono 16-bit PCM. It does not check the `RECORD_AUDIO` permission. */
@@ -249,7 +275,7 @@ public actual fun audioInputAvailable(): Boolean = runCatching {
 
 /**
  * Records from [device], for example the built-in microphone while a Bluetooth headset is connected. Null
- * clears the choice.
+ * clears the choice. The choice also holds for the new `AudioRecord` that a start after a loss makes.
  *
  * Returns the result of `AudioRecord.setPreferredDevice`. Returns false for a closed input, and for an input
  * that [openAudioInput] did not open.

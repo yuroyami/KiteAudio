@@ -52,7 +52,7 @@ class AndroidAudioInputTest {
         }
         override fun raiseWorkerPriority() {}
         override fun preferDevice(device: AudioDeviceInfo?): Boolean {
-            preferred += device.toString()
+            preferred += if (device == null) "null" else "a device"
             return true
         }
     }
@@ -75,7 +75,7 @@ class AndroidAudioInputTest {
             val record = FakeRecord()
             val sizes = CopyOnWriteArrayList<Int>()
             val ten = CountDownLatch(10)
-            val input = AndroidAudioInput(frameSamples, record, events.observer)
+            val input = AndroidAudioInput(frameSamples, { record }, events.observer)
             assertEquals(frameSamples, input.frameSamples)
             input.start { _, frames ->
                 sizes += frames
@@ -98,7 +98,7 @@ class AndroidAudioInputTest {
     fun stopIsSafeTwice() {
         val events = Events()
         val record = FakeRecord()
-        val input = AndroidAudioInput(960, record, events.observer)
+        val input = AndroidAudioInput(960, { record }, events.observer)
         val first = CountDownLatch(1)
         input.start { _, _ -> first.countDown() }
         assertTrue(first.await(2, TimeUnit.SECONDS), "a frame arrives")
@@ -113,7 +113,7 @@ class AndroidAudioInputTest {
     @Test
     fun anInputRecordsAgainAfterAStop() {
         val events = Events()
-        val input = AndroidAudioInput(960, FakeRecord(), events.observer)
+        val input = AndroidAudioInput(960, { FakeRecord() }, events.observer)
         for (round in 1..2) {
             val first = CountDownLatch(1)
             input.start { _, _ -> first.countDown() }
@@ -130,7 +130,7 @@ class AndroidAudioInputTest {
         val events = Events()
         val calls = AtomicInteger()
         lateinit var input: AudioInput
-        input = AndroidAudioInput(120, FakeRecord(), events.observer)
+        input = AndroidAudioInput(120, { FakeRecord() }, events.observer)
         input.start { _, _ ->
             calls.incrementAndGet()
             input.stop()
@@ -145,7 +145,7 @@ class AndroidAudioInputTest {
         val events = Events()
         val again = CountDownLatch(1)
         lateinit var input: AudioInput
-        input = AndroidAudioInput(960, FakeRecord()) { event ->
+        input = AndroidAudioInput(960, { FakeRecord() }) { event ->
             events.observer(event)
             if (event is AudioInputEvent.Stopped && events.list.count { it is AudioInputEvent.Stopped } == 1) {
                 input.start { _, _ -> again.countDown() }
@@ -167,7 +167,7 @@ class AndroidAudioInputTest {
     @Test
     fun aReadErrorIsReportedLost() {
         val events = Events()
-        val input = AndroidAudioInput(960, FakeRecord(fullReads = 3), events.observer)
+        val input = AndroidAudioInput(960, { FakeRecord(fullReads = 3) }, events.observer)
         input.start { _, _ -> }
         assertTrue(events.stopped.await(2, TimeUnit.SECONDS), "Stopped arrives: ${events.list}")
         assertFalse(input.isRunning)
@@ -177,9 +177,32 @@ class AndroidAudioInputTest {
     }
 
     @Test
+    fun aStartAfterALossMakesANewRecordAndKeepsTheDevice() {
+        val events = Events()
+        val records = listOf(FakeRecord(fullReads = 3), FakeRecord(starts = false), FakeRecord())
+        val opens = AtomicInteger()
+        val frame = CountDownLatch(1)
+        val input: AudioInput = AndroidAudioInput(960, { records[opens.getAndIncrement()] }, events.observer)
+        // The constructor of AudioDeviceInfo is not public.
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as sun.misc.Unsafe
+        val device = unsafe.allocateInstance(AudioDeviceInfo::class.java) as AudioDeviceInfo
+        assertTrue(input.preferDevice(device))
+        input.start { _, _ -> }
+        assertTrue(events.stopped.await(2, TimeUnit.SECONDS), "Stopped arrives: ${events.list}")
+        input.start { _, _ -> }
+        assertIs<AudioInputEvent.Failed>(events.list.last())
+        input.start { _, _ -> frame.countDown() }
+        assertTrue(frame.await(2, TimeUnit.SECONDS), "the new record delivers: ${events.list}")
+        input.close()
+        assertEquals(3, opens.get())
+        assertTrue(records.all { it.released && it.preferred.size == 1 })
+        assertEquals(1, events.list.count { it is AudioInputEvent.DeviceLost })
+    }
+
+    @Test
     fun aRecordThatDoesNotStartIsReportedAsFailed() {
         val events = Events()
-        val input = AndroidAudioInput(960, FakeRecord(starts = false), events.observer)
+        val input = AndroidAudioInput(960, { FakeRecord(starts = false) }, events.observer)
         input.start { _, _ -> }
         assertTrue(events.failed.await(2, TimeUnit.SECONDS), "Failed arrives: ${events.list}")
         assertFalse(input.isRunning)
@@ -189,7 +212,7 @@ class AndroidAudioInputTest {
     @Test
     fun aCallbackThatThrowsIsReportedAndEndsTheStream() {
         val events = Events()
-        val input = AndroidAudioInput(960, FakeRecord(), events.observer)
+        val input = AndroidAudioInput(960, { FakeRecord() }, events.observer)
         input.start { _, _ -> throw IllegalStateException("the callback broke") }
         assertTrue(events.stopped.await(2, TimeUnit.SECONDS), "Stopped arrives: ${events.list}")
         assertIs<IllegalStateException>(assertIs<AudioInputEvent.Failed>(events.list[events.list.size - 2]).cause)
@@ -199,7 +222,7 @@ class AndroidAudioInputTest {
     @Test
     fun aDeviceChoiceReachesTheRecord() {
         val record = FakeRecord()
-        val input: AudioInput = AndroidAudioInput(960, record) {}
+        val input: AudioInput = AndroidAudioInput(960, { record }) {}
         assertTrue(input.preferDevice(null))
         assertEquals(listOf("null"), record.preferred.toList())
         input.close()

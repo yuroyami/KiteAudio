@@ -4,9 +4,11 @@ import io.github.yuroyami.kiteaudio.core.ExperimentalKiteAudioApi
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
+import javax.sound.sampled.LineUnavailableException
 import javax.sound.sampled.TargetDataLine
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -113,7 +115,7 @@ class JvmAudioInputTest {
     @Test
     fun stopIsSafeTwice() {
         val events = Events()
-        val input = JvmAudioInput(960, FakeLine().line, events.observer)
+        val input = JvmAudioInput(960, { FakeLine().line }, events.observer)
         val first = CountDownLatch(1)
         input.start { _, _ -> first.countDown() }
         assertTrue(first.await(2, TimeUnit.SECONDS), "a frame arrives")
@@ -128,7 +130,7 @@ class JvmAudioInputTest {
     @Test
     fun anInputRecordsAgainAfterAStop() {
         val events = Events()
-        val input = JvmAudioInput(960, FakeLine().line, events.observer)
+        val input = JvmAudioInput(960, { FakeLine().line }, events.observer)
         for (round in 1..2) {
             val first = CountDownLatch(1)
             input.start { _, _ -> first.countDown() }
@@ -145,7 +147,7 @@ class JvmAudioInputTest {
         val events = Events()
         val again = CountDownLatch(1)
         lateinit var input: AudioInput
-        input = JvmAudioInput(960, FakeLine().line) { event ->
+        input = JvmAudioInput(960, { FakeLine().line }) { event ->
             events.observer(event)
             if (event is AudioInputEvent.Stopped && events.list.count { it is AudioInputEvent.Stopped } == 1) {
                 input.start { _, _ -> again.countDown() }
@@ -169,7 +171,7 @@ class JvmAudioInputTest {
         for (frameSamples in intArrayOf(120, 240, 480, 960)) {
             val sizes = CopyOnWriteArrayList<Int>()
             val enough = CountDownLatch(8)
-            val input = JvmAudioInput(frameSamples, FakeLine().line) {}
+            val input = JvmAudioInput(frameSamples, { FakeLine().line }) {}
             input.start { _, frames ->
                 sizes += frames
                 enough.countDown()
@@ -187,7 +189,7 @@ class JvmAudioInputTest {
             val times = LongArray(41)
             val calls = AtomicInteger()
             val enough = CountDownLatch(times.size)
-            val input = JvmAudioInput(frameSamples, fake.line) {}
+            val input = JvmAudioInput(frameSamples, { fake.line }) {}
             input.start { _, _ ->
                 val call = calls.getAndIncrement()
                 if (call < times.size) times[call] = System.nanoTime()
@@ -207,7 +209,7 @@ class JvmAudioInputTest {
         val events = Events()
         val calls = AtomicInteger()
         lateinit var input: AudioInput
-        input = JvmAudioInput(120, FakeLine().line, events.observer)
+        input = JvmAudioInput(120, { FakeLine().line }, events.observer)
         input.start { _, _ ->
             calls.incrementAndGet()
             input.stop()
@@ -220,7 +222,7 @@ class JvmAudioInputTest {
     @Test
     fun aLineThatStopsDeliveringIsReportedLost() {
         val events = Events()
-        val input = JvmAudioInput(960, FakeLine(fullReads = 3).line, events.observer)
+        val input = JvmAudioInput(960, { FakeLine(fullReads = 3).line }, events.observer)
         input.start { _, _ -> }
         assertTrue(events.stopped.await(2, TimeUnit.SECONDS), "Stopped arrives: ${events.list}")
         assertFalse(input.isRunning)
@@ -230,9 +232,39 @@ class JvmAudioInputTest {
     }
 
     @Test
+    fun aStartAfterALossOpensANewLine() {
+        val events = Events()
+        val opens = AtomicInteger()
+        val stops = LinkedBlockingQueue<Unit>()
+        val frame = CountDownLatch(1)
+        // The first line dies, the second open fails, and the third line works.
+        val open: () -> TargetDataLine = {
+            when (opens.incrementAndGet()) {
+                1 -> FakeLine(fullReads = 3).line
+                2 -> throw LineUnavailableException("the microphone is still gone")
+                else -> FakeLine().line
+            }
+        }
+        val input = JvmAudioInput(960, open) {
+            events.observer(it)
+            if (it is AudioInputEvent.Stopped) stops += Unit
+        }
+        input.start { _, _ -> }
+        assertTrue(stops.poll(2, TimeUnit.SECONDS) != null, "the first stream ends: ${events.list}")
+        input.start { _, _ -> }
+        assertFalse(input.isRunning)
+        assertIs<LineUnavailableException>(assertIs<AudioInputEvent.Failed>(events.list.last()).cause)
+        input.start { _, _ -> frame.countDown() }
+        assertTrue(frame.await(2, TimeUnit.SECONDS), "the new line delivers: ${events.list}")
+        input.close()
+        assertEquals(3, opens.get())
+        assertEquals(1, events.list.count { it is AudioInputEvent.DeviceLost })
+    }
+
+    @Test
     fun aCallbackThatThrowsIsReportedAndEndsTheStream() {
         val events = Events()
-        val input = JvmAudioInput(960, FakeLine().line, events.observer)
+        val input = JvmAudioInput(960, { FakeLine().line }, events.observer)
         input.start { _, _ -> throw IllegalStateException("the callback broke") }
         assertTrue(events.stopped.await(2, TimeUnit.SECONDS), "Stopped arrives: ${events.list}")
         assertFalse(input.isRunning)
@@ -246,7 +278,7 @@ class JvmAudioInputTest {
         val events = Events()
         val calls = AtomicInteger()
         val second = CountDownLatch(2)
-        val input = JvmAudioInput(960, FakeLine().line, events.observer)
+        val input = JvmAudioInput(960, { FakeLine().line }, events.observer)
         // The fake line holds 80 ms. The first callback keeps the thread for 150 ms.
         input.start { _, _ ->
             if (calls.getAndIncrement() == 0) Thread.sleep(150)
@@ -260,7 +292,7 @@ class JvmAudioInputTest {
 
     @Test
     fun aStartAfterACloseIsRefused() {
-        val input = JvmAudioInput(960, FakeLine().line) {}
+        val input = JvmAudioInput(960, { FakeLine().line }) {}
         input.close()
         assertFailsWith<IllegalStateException> { input.start { _, _ -> } }
     }

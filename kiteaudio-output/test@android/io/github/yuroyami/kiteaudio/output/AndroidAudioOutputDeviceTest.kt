@@ -4,7 +4,9 @@ import android.media.AudioDeviceInfo
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -18,13 +20,20 @@ import kotlin.test.assertTrue
 /** Device lists, device choice and format policy on Android, on the host JVM with a fake track factory. */
 class AndroidAudioOutputDeviceTest {
 
-    private class FakeTrack(override val deviceFormat: AudioFormat? = null) : AndroidPcmTrack {
+    private class FakeTrack(override val deviceFormat: AudioFormat? = null, blocks: Int = Int.MAX_VALUE) : AndroidPcmTrack {
+        private val left = AtomicInteger(blocks)
+        @Volatile var released = false
         override val bufferSizeInFrames: Int = 1024
         override fun play() {}
         override fun pause() {}
         override fun flush() {}
-        override fun release() {}
-        override fun write(data: ShortArray, offset: Int, count: Int): Int { Thread.sleep(1); return count }
+        override fun release() { released = true }
+
+        /** After its last block the track answers as a dead one: AudioTrack.ERROR_DEAD_OBJECT. */
+        override fun write(data: ShortArray, offset: Int, count: Int): Int {
+            Thread.sleep(1)
+            return if (left.getAndDecrement() > 0) count else -6
+        }
         override val underrunCount: Int get() = 0
         override fun raiseWorkerPriority() {}
     }
@@ -37,12 +46,14 @@ class AndroidAudioOutputDeviceTest {
     ) : AndroidTrackFactory {
         val tried = mutableListOf<Pair<Int, Int>>()
         val routes = mutableListOf<Any?>()
+        val made = mutableListOf<FakeTrack>()
+        @Volatile var blocks = Int.MAX_VALUE
         override fun create(format: AudioFormat, bufferFrames: Int, route: Any?): AndroidPcmTrack {
             tried += format.sampleRate to format.channels
             routes += route
             if (!acceptsRoute(route)) throw AndroidOpenFailure("the route is gone", "the route is gone", tryOthers = false)
             if (!accepts(format.sampleRate, format.channels)) throw AndroidOpenFailure("AudioTrack would not initialise", "AudioTrack would not initialise")
-            return FakeTrack(hardware)
+            return FakeTrack(hardware, blocks).also { made += it }
         }
     }
 
@@ -119,6 +130,45 @@ class AndroidAudioOutputDeviceTest {
             // 48 kHz first, then the device's own rates by distance: 44.1 kHz, then 96 kHz.
             assertEquals(listOf(48_000 to 2, 44_100 to 2, 96_000 to 2), factory.tried)
             factory.routes.forEach { assertSame(token, it) }
+        } finally { output.close() }
+    }
+
+    @Test
+    fun aStartAfterALossMakesANewTrackOfTheSameFormatAndDevice() {
+        val token = Any()
+        val usb = androidOutputDevice(7, AudioDeviceInfo.TYPE_USB_DEVICE, "Scarlett", intArrayOf(44_100), intArrayOf(2))
+        val device = rememberAndroidDevices(listOf(usb to token)).single { it.id == "7" }
+        val events = LinkedBlockingQueue<AudioOutputEvent>()
+        fun next(): AudioOutputEvent? = events.poll(3, TimeUnit.SECONDS)
+        var refuse = false
+        val factory = FakeFactory(acceptsRoute = { !refuse }) { rate, _ -> rate == 44_100 }
+        factory.blocks = 5
+        val output = openAndroidOutput(stereo48, 4, device, AudioFormatPolicy.Nearest, { events += it }, factory)
+        fun start(callback: AudioRenderCallback) {
+            repeat(3000) {
+                try { output.start(callback); return } catch (_: IllegalStateException) { Thread.sleep(1) }
+            }
+            error("the previous stream did not unwind")
+        }
+        try {
+            output.start { _, frames -> frames }
+            assertIs<AudioOutputEvent.Started>(next())
+            assertIs<AudioOutputEvent.DeviceLost>(next())
+            assertIs<AudioOutputEvent.Stopped>(next())
+            // The device is still gone, so the start fails.
+            refuse = true
+            start { _, frames -> frames }
+            assertIs<AndroidOpenFailure>(assertIs<AudioOutputEvent.Failed>(next()).cause)
+            refuse = false
+            factory.blocks = Int.MAX_VALUE
+            factory.tried.clear()
+            val blocks = CountDownLatch(20)
+            start { _, frames -> blocks.countDown(); frames }
+            assertTrue(blocks.await(3, TimeUnit.SECONDS), "the new track plays")
+            assertIs<AudioOutputEvent.Started>(next())
+            assertEquals(listOf(44_100 to 2), factory.tried)
+            factory.routes.forEach { assertSame(token, it) }
+            assertEquals(listOf(true, false), factory.made.map { it.released })
         } finally { output.close() }
     }
 

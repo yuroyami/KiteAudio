@@ -17,11 +17,14 @@ private const val LINE_SAMPLES = 3_840
 private val LINE_FORMAT = JavaAudioFormat(SAMPLE_RATE.toFloat(), 16, 1, true, false)
 private val LINE_INFO = DataLine.Info(TargetDataLine::class.java, LINE_FORMAT)
 
-/** A Java Sound microphone line with one worker thread for each stream. */
+/**
+ * A Java Sound microphone line with one worker thread for each stream. [openLine] gives an open line. The input
+ * calls it at once, and again for the first start after a loss or a failed start.
+ */
 @OptIn(ExperimentalKiteAudioApi::class)
 internal class JvmAudioInput(
     override val frameSamples: Int,
-    private val line: TargetDataLine,
+    private val openLine: () -> TargetDataLine,
     private val onEvent: (AudioInputEvent) -> Unit,
 ) : AudioInput {
 
@@ -38,8 +41,15 @@ internal class JvmAudioInput(
     private var closed = false
     override val isRunning: Boolean get() = generation?.active == true
 
+    // Both are guarded by the state lock. A worker reads the line, and it is replaced only between two streams.
+    @Volatile private var line: TargetDataLine
+
+    /** True when the line stopped delivering sound or did not start. The next start opens a new one. */
+    private var lineIsDead = false
+
     init {
         requireFrameSamples(frameSamples)
+        line = openLine()
     }
 
     override fun start(callback: AudioCaptureCallback) {
@@ -57,12 +67,18 @@ internal class JvmAudioInput(
             }
             generation = next
             try {
+                if (lineIsDead) {
+                    val _ = runCatching { line.close() }
+                    line = openLine()
+                    lineIsDead = false
+                }
                 line.start()
                 next.active = true
                 next.worker.start()
             } catch (problem: Throwable) {
                 next.active = false
                 haltLine()
+                lineIsDead = true
                 failedGeneration = next
                 failure = problem
             }
@@ -123,6 +139,7 @@ internal class JvmAudioInput(
     /** Ends the stream for a line that stopped delivering sound. */
     private fun lose(current: Generation, reason: String) {
         current.active = false
+        synchronized(stateLock) { lineIsDead = true }
         deliverInputEvent(onEvent, AudioInputEvent.DeviceLost(reason))
     }
 
@@ -164,10 +181,14 @@ public actual fun openAudioInput(
     if (!audioInputAvailable()) {
         throw UnsupportedOperationException("Java Sound offers no input line for 48 kHz mono 16-bit PCM")
     }
-    val line = AudioSystem.getLine(LINE_INFO) as TargetDataLine
-    // The line keeps more than one frame, so a short pause of the worker loses no sound.
-    line.open(LINE_FORMAT, LINE_SAMPLES * 2)
-    return JvmAudioInput(frameSamples, line, onEvent)
+    return JvmAudioInput(
+        frameSamples,
+        {
+            // The line keeps more than one frame, so a short pause of the worker loses no sound.
+            (AudioSystem.getLine(LINE_INFO) as TargetDataLine).also { it.open(LINE_FORMAT, LINE_SAMPLES * 2) }
+        },
+        onEvent,
+    )
 }
 
 @ExperimentalKiteAudioApi

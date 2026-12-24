@@ -159,8 +159,10 @@ public interface AudioOutput {
      * Restart from a Stopped observer must be deferred until that observer returns.
      *
      * After [AudioOutputEvent.DeviceLost] the stream is over, and nothing restarts it. Call this
-     * function again after [AudioOutputEvent.Stopped] to play. On Apple platforms each call
-     * opens a new AudioQueue, so a start also works after a reset of the system media services.
+     * function again after [AudioOutputEvent.Stopped] to play. That call opens a new line on the JVM
+     * and a new `AudioTrack` on Android, with the format and the device of the first open. On Apple
+     * platforms each call opens a new AudioQueue. When the open fails, the output sends
+     * [AudioOutputEvent.Failed], and a later call tries again.
      */
     @Throws(IllegalStateException::class)
     public fun start(callback: AudioRenderCallback)

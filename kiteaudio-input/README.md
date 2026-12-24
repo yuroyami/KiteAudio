@@ -190,7 +190,8 @@ microphone hears sound.
 - A start that fails sends `Failed`. It does not throw, and no `Stopped` follows.
 - A callback that throws ends the stream with `Failed`, then `Stopped`.
 - When the system ends a stream, the input sends `DeviceLost` and then `Stopped`, each once, and
-  `isRunning` turns false. The input does not resume by itself. These events end a stream:
+  `isRunning` turns false. The input does not resume by itself. The next `start()` opens the
+  microphone again, and sends `Failed` when that fails. These events end a stream:
   - JVM: a line that stops delivering sound, or a read that throws.
   - Android: a read error, or a record that makes no progress for 10 reads.
   - iOS: an audio session interruption that begins, for example a phone call. A change of the

@@ -23,6 +23,8 @@
 - `kiteaudio-input` reads one frame at a time on the JVM and Android, so frames of 2.5, 5 and 10 ms no
   longer arrive in bursts every 20 ms. A capture callback that calls `stop()` gets no more frames.
 - `kiteaudio-input`: the event observer can call `start()` from inside `Stopped`. Before, the call threw.
+- `kiteaudio-output` and `kiteaudio-input`: on the JVM and Android, a `start()` after `DeviceLost` or after a
+  failed start opens a new line, `AudioTrack` or `AudioRecord`. Before, it used the dead one again and failed.
 
 ## 0.4.0 - 2026-12-05
 

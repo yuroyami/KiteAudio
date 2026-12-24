@@ -38,7 +38,7 @@ class AndroidAudioOutputRegressionTest {
         override fun raiseWorkerPriority() {}
 
         fun open(bufferFrames: Int = 4, observer: (AudioOutputEvent) -> Unit = {}): AudioOutput =
-            AndroidAudioOutput(AudioFormat(48_000, ChannelLayout.STEREO), this, bufferFrames, observer)
+            AndroidAudioOutput(AudioFormat(48_000, ChannelLayout.STEREO), this, bufferFrames, { this.also { released = false } }, observer)
 
         /** Records every sample that the track takes, and takes all of them at once. */
         fun record(): MutableList<Short> {

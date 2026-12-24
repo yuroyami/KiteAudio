@@ -42,7 +42,7 @@ class JvmAudioOutputRegressionTest {
             }
         } as SourceDataLine
         fun open(bufferFrames: Int = 4, observer: (AudioOutputEvent) -> Unit = {}): AudioOutput =
-            JvmAudioOutput(AudioFormat(48_000, ChannelLayout.STEREO), line, bufferFrames, observer)
+            JvmAudioOutput(AudioFormat(48_000, ChannelLayout.STEREO), line, bufferFrames, { line }, observer)
 
         /** Records every byte that the line takes, and takes all of it at once. */
         fun record(): MutableList<Byte> {

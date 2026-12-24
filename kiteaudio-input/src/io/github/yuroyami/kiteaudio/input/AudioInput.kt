@@ -104,6 +104,7 @@ public interface AudioInput {
      * A microphone that does not start arrives as [AudioInputEvent.Failed]. After
      * [AudioInputEvent.DeviceLost] the stream is over. Call this function again after
      * [AudioInputEvent.Stopped] to record. The event observer can call it from [AudioInputEvent.Stopped].
+     * A start after a loss opens the microphone again, and sends [AudioInputEvent.Failed] when that fails.
      *
      * @throws IllegalStateException when the input is closed, or when the previous stream is still stopping.
      */

@@ -8,13 +8,23 @@ import javax.sound.sampled.LineUnavailableException
 import javax.sound.sampled.SourceDataLine
 import javax.sound.sampled.AudioFormat as JavaAudioFormat
 
-/** Blocking platform output with one owned, independently cancellable render generation. */
+/**
+ * Blocking platform output with one owned, independently cancellable render generation. [firstLine] is open.
+ * [reopen] opens another line of the same format and device, for the first start after a loss or a failed start.
+ */
 internal class JvmAudioOutput(
     override val format: AudioFormat,
-    private val line: SourceDataLine,
+    firstLine: SourceDataLine,
     private val bufferFrames: Int,
+    private val reopen: () -> SourceDataLine,
     private val onEvent: (AudioOutputEvent) -> Unit,
 ) : AudioOutput {
+    // Both are guarded by the state lock. A worker reads the line, and it is replaced only between two streams.
+    @Volatile private var line: SourceDataLine = firstLine
+
+    /** True when the line stopped taking sound or did not start. The next start opens a new one. */
+    private var lineIsDead = false
+
     // Capacity is an estimate of buffering, not current queued depth or acoustic latency.
     override val latency: Latency
         get() = Latency(line.bufferSize / (format.channels * 2), LatencyQuality.Estimated)
@@ -51,12 +61,18 @@ internal class JvmAudioOutput(
             }
             generation = next
             try {
+                if (lineIsDead) {
+                    val _ = runCatching { line.close() }
+                    line = reopen()
+                    lineIsDead = false
+                }
                 line.start()
                 next.active = true
                 next.worker.start()
             } catch (problem: Throwable) {
                 next.active = false
                 haltOutput()
+                lineIsDead = true
                 failedGeneration = next
                 failure = problem
             }
@@ -144,6 +160,7 @@ internal class JvmAudioOutput(
     /** Ends the stream for a write that failed. A stream in its fade sends no DeviceLost, because the app stopped it. */
     private fun lose(current: Generation, reason: String) {
         current.active = false
+        synchronized(stateLock) { lineIsDead = true }
         if (!current.fading) deliverAudioEvent(onEvent, AudioOutputEvent.DeviceLost(reason))
     }
 
@@ -290,15 +307,15 @@ internal fun openJvmOutput(
             throw problem
         }
     }
-    val mixer = chosen?.second
     // With no device, the rates of the default device are the best guess at the line's own.
     val rates = when {
         chosen != null -> chosen.first.sampleRates
         formatPolicy == AudioFormatPolicy.Nearest -> devices.firstOrNull { it.first.isDefault }?.first?.sampleRates.orEmpty()
         else -> emptyList()
     }
-    var firstFailure: Exception? = null
-    val opened = openFirstFormat(format, formatPolicy, rates) { candidate ->
+    // Asks for four blocks' worth. One block is a click waiting to happen; more than four is
+    // latency nobody asked for.
+    fun openLine(candidate: AudioFormat, mixer: JvmMixer?): SourceDataLine {
         val javaFormat = JavaAudioFormat(
             candidate.sampleRate.toFloat(),
             16,
@@ -307,12 +324,14 @@ internal fun openJvmOutput(
             false,         // little-endian, which is what every desktop wants
         )
         val info = DataLine.Info(SourceDataLine::class.java, javaFormat)
+        val line = if (mixer == null) sound.defaultLine(info) else mixer.line(info)
+        line.open(javaFormat, bufferFrames * candidate.channels * 2 * 4)
+        return line
+    }
+    var firstFailure: Exception? = null
+    val opened = openFirstFormat(format, formatPolicy, rates) { candidate ->
         try {
-            val line = if (mixer == null) sound.defaultLine(info) else mixer.line(info)
-            // Ask for four blocks' worth. One block is a click waiting to happen; more than four
-            // is latency nobody asked for.
-            line.open(javaFormat, bufferFrames * candidate.channels * 2 * 4)
-            candidate to line
+            candidate to openLine(candidate, chosen?.second)
         } catch (problem: LineUnavailableException) {
             if (firstFailure == null) firstFailure = problem
             null
@@ -329,7 +348,15 @@ internal fun openJvmOutput(
         }
         throw problem
     }
-    return JvmAudioOutput(opened.first, opened.second, bufferFrames, onEvent)
+    val reopen = {
+        // The list is read again, because a device that came back can have another mixer.
+        val mixer = device?.let { wanted ->
+            jvmOutputDevices(sound.mixers()).firstOrNull { it.first.id == wanted.id }?.second
+                ?: throw LineUnavailableException(unknownDeviceReason(wanted))
+        }
+        openLine(opened.first, mixer)
+    }
+    return JvmAudioOutput(opened.first, opened.second, bufferFrames, reopen, onEvent)
 }
 
 @Throws(Exception::class)

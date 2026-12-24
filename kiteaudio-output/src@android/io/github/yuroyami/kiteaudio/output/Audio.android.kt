@@ -49,13 +49,24 @@ private class PlatformPcmTrack(private val track: AudioTrack) : AndroidPcmTrack 
         }
 }
 
-/** Blocking platform output with one owned, independently cancellable render generation. */
+/**
+ * Blocking platform output with one owned, independently cancellable render generation. [reopen] makes another
+ * track of the same format and device, for the first start after a loss or a failed start, because Android
+ * never revives a dead track.
+ */
 internal class AndroidAudioOutput(
     override val format: AudioFormat,
-    private val track: AndroidPcmTrack,
+    firstTrack: AndroidPcmTrack,
     private val bufferFrames: Int,
+    private val reopen: () -> AndroidPcmTrack,
     private val onEvent: (AudioOutputEvent) -> Unit,
 ) : AudioOutput {
+    // Both are guarded by the state lock. A worker reads the track, and it is replaced only between two streams.
+    @Volatile private var track: AndroidPcmTrack = firstTrack
+
+    /** True when the track stopped taking sound or did not start. The next start makes a new one. */
+    private var trackIsDead = false
+
     // Capacity is an estimate of buffering, not current queued depth or acoustic latency.
     override val latency: Latency
         get() = Latency(track.bufferSizeInFrames, LatencyQuality.Estimated)
@@ -91,12 +102,18 @@ internal class AndroidAudioOutput(
             }
             generation = next
             try {
+                if (trackIsDead) {
+                    val _ = runCatching { track.release() }
+                    track = reopen()
+                    trackIsDead = false
+                }
                 track.play()
                 next.active = true
                 next.worker.start()
             } catch (problem: Throwable) {
                 next.active = false
                 haltOutput()
+                trackIsDead = true
                 failedGeneration = next
                 failure = problem
             }
@@ -186,6 +203,7 @@ internal class AndroidAudioOutput(
     /** Ends the stream for a write that failed. A stream in its fade sends no DeviceLost, because the app stopped it. */
     private fun lose(current: Generation, reason: String) {
         current.active = false
+        synchronized(stateLock) { trackIsDead = true }
         if (!current.fading) deliverAudioEvent(onEvent, AudioOutputEvent.DeviceLost(reason))
     }
 
@@ -345,7 +363,8 @@ internal fun openAndroidOutput(
         deliverAudioEvent(onEvent, AudioOutputEvent.Failed(problem.reason))
         throw problem
     }
-    return AndroidAudioOutput(opened.first, opened.second, bufferFrames, onEvent)
+    val reopen = { factory.create(opened.first, bufferFrames, chosen?.second) }
+    return AndroidAudioOutput(opened.first, opened.second, bufferFrames, reopen, onEvent)
 }
 
 private object PlatformTrackFactory : AndroidTrackFactory {

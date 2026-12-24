@@ -4,7 +4,9 @@ import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import java.lang.reflect.Proxy
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
 import javax.sound.sampled.LineUnavailableException
@@ -25,7 +27,12 @@ class JvmAudioOutputDeviceTest {
         /** Every format that a line of this mixer was asked to open, in order. */
         val tried = mutableListOf<Pair<Int, Int>>()
 
-        fun line(): SourceDataLine = Proxy.newProxyInstance(SourceDataLine::class.java.classLoader, arrayOf(SourceDataLine::class.java)) { _, method, args ->
+        /** The blocks that the next line takes before it stops taking bytes. */
+        @Volatile var blocksToTake = Int.MAX_VALUE
+
+        fun line(): SourceDataLine = lineOf(AtomicInteger(blocksToTake))
+
+        private fun lineOf(left: AtomicInteger): SourceDataLine = Proxy.newProxyInstance(SourceDataLine::class.java.classLoader, arrayOf(SourceDataLine::class.java)) { _, method, args ->
             when (method.name) {
                 "open" -> {
                     val format = args!![0] as JavaAudioFormat
@@ -33,7 +40,7 @@ class JvmAudioOutputDeviceTest {
                     if (!accepts(format.sampleRate.toInt(), format.channels)) throw LineUnavailableException("$name refuses $format")
                     null
                 }
-                "write" -> { Thread.sleep(1); args!![2] as Int }
+                "write" -> { Thread.sleep(1); if (left.getAndDecrement() > 0) args!![2] as Int else 0 }
                 "getBufferSize" -> 4096
                 "available" -> 0
                 "isOpen", "isRunning", "isActive" -> true
@@ -136,6 +143,49 @@ class JvmAudioOutputDeviceTest {
             assertEquals(listOf(48_000 to 2), second.tried)
             assertTrue(first.tried.isEmpty())
             assertEquals(0, sound.defaultLines)
+        } finally { output.close() }
+    }
+
+    @Test
+    fun aStartAfterALossOpensANewLineOfTheSameFormatAndDevice() {
+        val mixer = FakeMixer("USB interface", { rate, _ -> rate == 44_100 })
+        val other = FakeMixer("Speakers", { _, _ -> true })
+        val mixers = mutableListOf(other, mixer)
+        val sound = object : JvmSound {
+            override fun mixers(): List<JvmMixer> = mixers.map { it.asJvmMixer() }
+            override fun defaultLine(info: DataLine.Info): SourceDataLine = error("the default line is not wanted")
+        }
+        val usb = jvmOutputDevices(sound.mixers()).map { it.first }.single { it.name == "USB interface" }
+        val events = LinkedBlockingQueue<AudioOutputEvent>()
+        fun next(): AudioOutputEvent? = events.poll(3, TimeUnit.SECONDS)
+        mixer.blocksToTake = 5
+        val output = openJvmOutput(stereo48, 4, usb, AudioFormatPolicy.Nearest, { events += it }, sound)
+        fun start(callback: AudioRenderCallback) {
+            repeat(3000) {
+                try { output.start(callback); return } catch (_: IllegalStateException) { Thread.sleep(1) }
+            }
+            error("the previous stream did not unwind")
+        }
+        try {
+            output.start { _, frames -> frames }
+            assertIs<AudioOutputEvent.Started>(next())
+            assertIs<AudioOutputEvent.DeviceLost>(next())
+            assertIs<AudioOutputEvent.Stopped>(next())
+            // The interface is unplugged. A start fails and does not fall back to the default device.
+            mixers.remove(mixer)
+            start { _, frames -> frames }
+            assertIs<LineUnavailableException>(assertIs<AudioOutputEvent.Failed>(next()).cause)
+            // It is back, and the output plays on it again.
+            mixers.add(mixer)
+            mixer.blocksToTake = Int.MAX_VALUE
+            mixer.tried.clear()
+            val blocks = CountDownLatch(20)
+            start { _, frames -> blocks.countDown(); frames }
+            assertTrue(blocks.await(3, TimeUnit.SECONDS), "the new line plays")
+            assertIs<AudioOutputEvent.Started>(next())
+            assertTrue(output.isRunning)
+            assertEquals(listOf(44_100 to 2), mixer.tried)
+            assertTrue(other.tried.isEmpty())
         } finally { output.close() }
     }
 
