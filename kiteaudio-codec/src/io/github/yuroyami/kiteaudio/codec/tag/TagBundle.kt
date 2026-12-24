@@ -103,6 +103,8 @@ public enum class PictureType {
  * The bytes are the image file exactly as it was stored. AudioKodec does not
  * decode it, and does not need to: pass them to ImageKodec, or to whatever the
  * platform uses.
+ *
+ * Two pictures are equal when every property and every image byte is.
  */
 public class TagPicture(
     /** What the picture depicts. */
@@ -111,7 +113,10 @@ public class TagPicture(
     public val mimeType: String,
     /** Caption, which is usually empty. */
     public val description: String = "",
-    /** The image file, unchanged. */
+    /**
+     * The image file, unchanged. The array is shared, not copied: every bundle
+     * that holds this picture sees the same one, so treat it as read-only.
+     */
     public val bytes: ByteArray,
     /** Width in pixels when the format states it, otherwise 0. */
     public val width: Int = 0,
@@ -131,6 +136,20 @@ public class TagPicture(
         require(colourCount >= 0) {
             "picture colour count must not be negative, was $colourCount"
         }
+    }
+
+    override fun equals(other: Any?): Boolean = this === other || other is TagPicture &&
+        type == other.type && mimeType == other.mimeType && description == other.description &&
+        width == other.width && height == other.height && colourDepth == other.colourDepth &&
+        colourCount == other.colourCount && bytes.contentEquals(other.bytes)
+
+    override fun hashCode(): Int {
+        var hash = type.ordinal
+        hash = 31 * hash + mimeType.hashCode()
+        hash = 31 * hash + description.hashCode()
+        hash = 31 * hash + width
+        hash = 31 * hash + height
+        return 31 * hash + bytes.contentHashCode()
     }
 
     override fun toString(): String =
@@ -192,6 +211,19 @@ public class TagChapter(
         pictures: List<TagPicture> = this.pictures,
     ): TagChapter = TagChapter(id, startMillis, endMillis, title, pictures).withId3Source(id3Source)
 
+    /** Compares the values stated here. Retained ID3 subframes take no part. */
+    override fun equals(other: Any?): Boolean = this === other || other is TagChapter &&
+        id == other.id && startMillis == other.startMillis && endMillis == other.endMillis &&
+        title == other.title && pictures == other.pictures
+
+    override fun hashCode(): Int {
+        var hash = id.hashCode()
+        hash = 31 * hash + startMillis.hashCode()
+        hash = 31 * hash + endMillis.hashCode()
+        hash = 31 * hash + title.hashCode()
+        return 31 * hash + pictures.hashCode()
+    }
+
     override fun toString(): String = "TagChapter($id, $startMillis..$endMillis, $title)"
 }
 
@@ -236,11 +268,28 @@ public class ReplayGain(
         get() = trackGainDb == null && albumGainDb == null &&
             trackPeak == null && albumPeak == null
 
+    override fun equals(other: Any?): Boolean = this === other || other is ReplayGain &&
+        trackGainDb == other.trackGainDb && trackPeak == other.trackPeak &&
+        albumGainDb == other.albumGainDb && albumPeak == other.albumPeak && isR128 == other.isR128
+
+    override fun hashCode(): Int {
+        var hash = trackGainDb.hashCode()
+        hash = 31 * hash + trackPeak.hashCode()
+        hash = 31 * hash + albumGainDb.hashCode()
+        hash = 31 * hash + albumPeak.hashCode()
+        return 31 * hash + isR128.hashCode()
+    }
+
     override fun toString(): String =
         "ReplayGain(track=${trackGainDb}dB, album=${albumGainDb}dB, r128=$isR128)"
 }
 
-/** One entry exactly as a tag block stored it. */
+/**
+ * One entry exactly as a tag block stored it.
+ *
+ * Two entries are equal when they hold the same content and were read the same
+ * way, so an unreadable comment does not equal a readable one.
+ */
 public class RawTagEntry(
     /** The key the file used, such as `TPE2`, `ALBUMARTIST` or `aART`. */
     public val key: String,
@@ -250,6 +299,8 @@ public class RawTagEntry(
      * The value as bytes, for entries that are not text. An unreadable Vorbis
      * comment retains its complete stored `KEY=value` bytes here; an
      * unreadable vendor header retains just its vendor bytes.
+     *
+     * The array is shared, not copied, so treat it as read-only.
      */
     public val binary: ByteArray? = null,
     /**
@@ -318,6 +369,22 @@ public class RawTagEntry(
         return this
     }
 
+    override fun equals(other: Any?): Boolean = this === other || other is RawTagEntry &&
+        key == other.key && text == other.text && language == other.language &&
+        description == other.description && id3FrameFlags == other.id3FrameFlags &&
+        isVorbisVendorHeader == other.isVorbisVendorHeader &&
+        isOpaqueVorbisComment == other.isOpaqueVorbisComment &&
+        mp4DataType == other.mp4DataType && isOpaqueMp4Item == other.isOpaqueMp4Item &&
+        (binary === other.binary || binary != null && other.binary != null && binary.contentEquals(other.binary))
+
+    override fun hashCode(): Int {
+        var hash = key.hashCode()
+        hash = 31 * hash + text.hashCode()
+        hash = 31 * hash + description.hashCode()
+        hash = 31 * hash + language.hashCode()
+        return 31 * hash + (binary?.contentHashCode() ?: 0)
+    }
+
     override fun toString(): String = "RawTagEntry($key=${text ?: "${binary?.size ?: 0} bytes"})"
 }
 
@@ -340,6 +407,16 @@ public class RawTagBlock(
         require(size >= 0) { "a raw tag size must not be negative, was $size" }
     }
 
+    override fun equals(other: Any?): Boolean = this === other || other is RawTagBlock &&
+        format == other.format && offset == other.offset && size == other.size && entries == other.entries
+
+    override fun hashCode(): Int {
+        var hash = format.ordinal
+        hash = 31 * hash + offset.hashCode()
+        hash = 31 * hash + size.hashCode()
+        return 31 * hash + entries.hashCode()
+    }
+
     override fun toString(): String =
         "RawTagBlock(${format.displayName} at $offset, $size bytes, ${entries.size} entries)"
 }
@@ -359,6 +436,10 @@ public class RawTags(
     public val formats: List<TagFormat>
         get() = blocks.map { it.format }.distinct().sortedByDescending { it.precedence }
 
+    override fun equals(other: Any?): Boolean = this === other || other is RawTags && blocks == other.blocks
+
+    override fun hashCode(): Int = blocks.hashCode()
+
     public companion object {
         public val EMPTY: RawTags = RawTags(emptyList())
     }
@@ -371,6 +452,9 @@ public class RawTags(
  * blocks, the one with the highest [TagFormat.precedence] wins for any field
  * they both hold. [raw] keeps every block as it was stored, so nothing is lost
  * by the merge.
+ *
+ * Two bundles are equal when their fields, pictures, chapters, loudness and
+ * raw blocks are, so an editor can ask whether anything changed.
  */
 public class TagBundle(
     /** Merged fields, each of which can hold several values. */
@@ -434,6 +518,18 @@ public class TagBundle(
         val editor = TagEditor(this)
         editor.block()
         return editor.build()
+    }
+
+    override fun equals(other: Any?): Boolean = this === other || other is TagBundle &&
+        fields == other.fields && pictures == other.pictures && chapters == other.chapters &&
+        replayGain == other.replayGain && raw == other.raw
+
+    override fun hashCode(): Int {
+        var hash = fields.hashCode()
+        hash = 31 * hash + pictures.hashCode()
+        hash = 31 * hash + chapters.hashCode()
+        hash = 31 * hash + replayGain.hashCode()
+        return 31 * hash + raw.hashCode()
     }
 
     override fun toString(): String = buildString {

@@ -566,22 +566,26 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/PictureType$Companion 
 
 public final class io/github/yuroyami/kiteaudio/codec/tag/RawTagBlock {
 	public fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/TagFormat;JJLjava/util/List;)V
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEntries ()Ljava/util/List;
 	public final fun getFormat ()Lio/github/yuroyami/kiteaudio/codec/tag/TagFormat;
 	public final fun getOffset ()J
 	public final fun getSize ()J
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/tag/RawTagEntry {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;Ljava/lang/Integer;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBinary ()[B
 	public final fun getDescription ()Ljava/lang/String;
 	public final fun getId3FrameFlags ()Ljava/lang/Integer;
 	public final fun getKey ()Ljava/lang/String;
 	public final fun getLanguage ()Ljava/lang/String;
 	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -589,8 +593,10 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/RawTags {
 	public static final field Companion Lio/github/yuroyami/kiteaudio/codec/tag/RawTags$Companion;
 	public fun <init> (Ljava/util/List;)V
 	public final fun blocksOf (Lio/github/yuroyami/kiteaudio/codec/tag/TagFormat;)Ljava/util/List;
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBlocks ()Ljava/util/List;
 	public final fun getFormats ()Ljava/util/List;
+	public fun hashCode ()I
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/tag/RawTags$Companion {
@@ -601,10 +607,12 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/ReplayGain {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Z)V
 	public synthetic fun <init> (Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlbumGainDb ()Ljava/lang/Double;
 	public final fun getAlbumPeak ()Ljava/lang/Double;
 	public final fun getTrackGainDb ()Ljava/lang/Double;
 	public final fun getTrackPeak ()Ljava/lang/Double;
+	public fun hashCode ()I
 	public final fun isEmpty ()Z
 	public final fun isR128 ()Z
 	public fun toString ()Ljava/lang/String;
@@ -616,6 +624,7 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagBundle {
 	public synthetic fun <init> (Ljava/util/Map;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kiteaudio/codec/tag/ReplayGain;Lio/github/yuroyami/kiteaudio/codec/tag/RawTags;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun all (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;)Ljava/util/List;
 	public final fun edit (Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun get (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;)Ljava/lang/String;
 	public final fun getChapters ()Ljava/util/List;
 	public final fun getCover ()Lio/github/yuroyami/kiteaudio/codec/tag/TagPicture;
@@ -623,6 +632,7 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagBundle {
 	public final fun getPictures ()Ljava/util/List;
 	public final fun getRaw ()Lio/github/yuroyami/kiteaudio/codec/tag/RawTags;
 	public final fun getReplayGain ()Lio/github/yuroyami/kiteaudio/codec/tag/ReplayGain;
+	public fun hashCode ()I
 	public final fun isEmpty ()Z
 	public final fun number (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;)Ljava/lang/Integer;
 	public fun toString ()Ljava/lang/String;
@@ -637,11 +647,13 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagChapter {
 	public synthetic fun <init> (Ljava/lang/String;JJLjava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun copy (Ljava/lang/String;JJLjava/lang/String;Ljava/util/List;)Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;
 	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;Ljava/lang/String;JJLjava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getEndMillis ()J
 	public final fun getId ()Ljava/lang/String;
 	public final fun getPictures ()Ljava/util/List;
 	public final fun getStartMillis ()J
 	public final fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -738,6 +750,7 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagFormat : java/lang/
 public final class io/github/yuroyami/kiteaudio/codec/tag/TagPicture {
 	public fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;Ljava/lang/String;Ljava/lang/String;[BIIII)V
 	public synthetic fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;Ljava/lang/String;Ljava/lang/String;[BIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBytes ()[B
 	public final fun getColourCount ()I
 	public final fun getColourDepth ()I
@@ -746,6 +759,7 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagPicture {
 	public final fun getMimeType ()Ljava/lang/String;
 	public final fun getType ()Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;
 	public final fun getWidth ()I
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 

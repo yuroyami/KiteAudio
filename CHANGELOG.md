@@ -91,6 +91,8 @@
 - Synth: the font reader refuses a font whose zone records go back, or whose zones hold more than
   1,048,576 generators or modulators with their global zones. A 480 KB font could take over a minute
   to read.
+- `TagBundle`, `TagPicture`, `TagChapter`, `ReplayGain`, `RawTagEntry`, `RawTagBlock` and `RawTags`
+  compare by content, so two reads of one file are equal.
 
 ## 0.4.0 - 2026-12-05
 
