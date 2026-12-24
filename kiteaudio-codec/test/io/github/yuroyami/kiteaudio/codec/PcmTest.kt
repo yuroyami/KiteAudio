@@ -1,7 +1,9 @@
 package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.core.AudioChannel
+import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -148,5 +150,53 @@ class PcmTest {
             layout.channels,
         )
         assertEquals(0, layout.waveMask)
+    }
+
+    @Test
+    fun ditherGivesTheSameSamplesOnEveryPlatform() {
+        var state = 1
+        val input = FloatArray(200_000) {
+            state = state * 1_664_525 + 1_013_904_223
+            (state shr 8) / 16_777_216f
+        }
+        val hashes = listOf(8, 16, 24, 32).map { Pcm.intFromFloat(input, it, dither = Dither.Tpdf(5)).contentHashCode() }
+        assertEquals(listOf(-995305621, -755192655, -712623559, 708630324), hashes)
+        // The encoders dither for themselves.
+        val format = AudioFormat(48_000, 1)
+        for (target in listOf<(Int) -> EncodeTarget>(
+            { EncodeTarget.wav(it, Dither.Tpdf(5)) },
+            { EncodeTarget.flac(it, dither = Dither.Tpdf(5)) },
+        )) {
+            for ((index, depth) in listOf(8, 16, 24).withIndex()) {
+                val decoded = AudioKodec.open(AudioKodec.encode(input, format, target(depth))) as IntPcmAccess
+                val samples = ArrayList<Int>()
+                while (true) {
+                    val frame = decoded.nextIntFrame() ?: break
+                    for (i in 0 until frame.sampleCount) samples += frame.samples[i]
+                }
+                assertEquals(hashes[index], samples.toIntArray().contentHashCode(), "$depth bits, ${target(depth)}")
+            }
+        }
+    }
+
+    @Test
+    fun ditherHasNoOffsetAtAnyLevel() {
+        val count = 400_000
+        for (bits in listOf(8, 16, 24)) {
+            for (share in listOf(0.9, 0.6, 0.3, 0.09, -0.09, -0.9)) {
+                val level = (Pcm.scaleOf(bits) * share).toInt()
+                val input = FloatArray(count) { (level / Pcm.scaleOf(bits)).toFloat() }
+                val out = Pcm.intFromFloat(input, bits, dither = Dither.Tpdf(3))
+                val offset = out.sumOf { (it - level).toDouble() } / count
+                assertTrue(abs(offset) < 0.01, "$offset steps at $share of full scale with $bits bits")
+            }
+        }
+        // The FLAC encoder adds its own dither.
+        val level = 7_549_747
+        val flac = AudioKodec.encode(
+            FloatArray(count) { level / 8_388_608f }, AudioFormat(48_000, 1), EncodeTarget.flac(24, dither = Dither.Tpdf(3)),
+        )
+        val back = Pcm.intFromFloat(AudioKodec.decode(flac).samples, 24)
+        assertEquals(0.0, back.sumOf { (it - level).toDouble() } / count, 0.01)
     }
 }

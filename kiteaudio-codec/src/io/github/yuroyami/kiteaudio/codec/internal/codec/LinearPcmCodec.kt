@@ -3,7 +3,6 @@ package io.github.yuroyami.kiteaudio.codec.internal.codec
 import io.github.yuroyami.kiteaudio.codec.Dither
 import io.github.yuroyami.kiteaudio.codec.Pcm
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 /**
  * How a container stores one uncompressed sample.
@@ -155,17 +154,16 @@ internal class LinearPcmCodec(
             }
             return samples * layout.bytesPerSample
         }
-        val scale = integerScale(layout.bitDepth).toFloat()
+        val scale = integerScale(layout.bitDepth)
         val min = integerMinimum(layout.bitDepth)
         val max = integerMaximum(layout.bitDepth)
-        val step = (1.0 / integerScale(layout.bitDepth)).toFloat()
         repeat(samples) {
             val noise = when (val d = dither) {
-                Dither.None -> 0f
-                is Dither.Tpdf -> d.nextSample() * step
+                Dither.None -> 0.0
+                is Dither.Tpdf -> d.nextSample().toDouble()
             }
             writeIntSample(
-                out, output, quantise(src[input++] + noise, scale, min, max, layout.bitDepth),
+                out, output, quantise(src[input++].toDouble() * scale + noise, min, max),
             )
             output += layout.bytesPerSample
         }
@@ -243,23 +241,15 @@ private fun integerMinimum(bitDepth: Int): Int = -(1L shl (bitDepth - 1)).toInt(
 private fun integerMaximum(bitDepth: Int): Int = ((1L shl (bitDepth - 1)) - 1).toInt()
 
 /**
- * Rounds one Float32 sample onto the integer grid of [bitDepth], clamping
- * anything outside the nominal range.
+ * Rounds [value], a sample in steps of the integer grid with its dither, onto
+ * the grid, clamping anything outside [min] to [max].
  *
- * 32-bit needs the whole `Int` range, which a Float multiply cannot reach, so
- * that one width works in Double.
+ * It is a Double: a Float has no room for the noise under a loud 24-bit
+ * sample, nor for a 32-bit integer, and Kotlin/JS does not round to Float.
  */
-private fun quantise(sample: Float, scale: Float, min: Int, max: Int, bitDepth: Int): Int {
-    if (sample.isNaN()) return 0
-    if (bitDepth == 32) {
-        val r = (sample.toDouble() * scale.toDouble()).roundToLong()
-        return when {
-            r <= min.toLong() -> min
-            r >= max.toLong() -> max
-            else -> r.toInt()
-        }
-    }
-    val r = (sample * scale).roundToInt()
+private fun quantise(value: Double, min: Int, max: Int): Int {
+    if (value.isNaN()) return 0
+    val r = value.roundToInt()
     return if (r < min) min else if (r > max) max else r
 }
 

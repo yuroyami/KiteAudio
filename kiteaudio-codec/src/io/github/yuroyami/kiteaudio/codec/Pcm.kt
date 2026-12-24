@@ -3,7 +3,6 @@ package io.github.yuroyami.kiteaudio.codec
 import io.github.yuroyami.kiteaudio.codec.internal.dsp.ChannelMixing
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 /**
  * Noise added when samples are reduced to fewer bits.
@@ -134,33 +133,21 @@ public object Pcm {
         val scale = scaleOf(bitDepth)
         val min = minValueOf(bitDepth)
         val max = maxValueOf(bitDepth)
-        if (bitDepth == 32) {
-            // 32-bit needs the whole Int range, which does not survive a
-            // Float multiply, so this one path works in Double.
-            for (i in 0 until count) {
-                val v = (samples[i].toDouble() + ditherAmount(dither, bitDepth)) * scale
-                val r = if (v.isNaN()) 0L else v.roundToLong()
-                out[i] = when {
-                    r < min.toLong() -> min
-                    r > max.toLong() -> max
-                    else -> r.toInt()
-                }
-            }
-            return out
-        }
-        val scaleF = scale.toFloat()
         for (i in 0 until count) {
-            val v = (samples[i] + ditherAmount(dither, bitDepth)) * scaleF
+            // In Double. A Float has no room for the noise under a loud 24-bit
+            // sample, nor for a 32-bit integer, and Kotlin/JS does not round to Float.
+            val v = samples[i].toDouble() * scale + ditherSteps(dither)
+            // The conversion to Int stops at the ends of its range.
             val r = if (v.isNaN()) 0 else v.roundToInt()
             out[i] = if (r < min) min else if (r > max) max else r
         }
         return out
     }
 
-    private fun ditherAmount(dither: Dither, bitDepth: Int): Float = when (dither) {
-        Dither.None -> 0f
-        // One least significant bit in either direction at the target depth.
-        is Dither.Tpdf -> dither.nextSample() * (1.0 / scaleOf(bitDepth)).toFloat()
+    /** The next noise value, in least significant bits of the target depth. */
+    private fun ditherSteps(dither: Dither): Double = when (dither) {
+        Dither.None -> 0.0
+        is Dither.Tpdf -> dither.nextSample().toDouble()
     }
 
     /**

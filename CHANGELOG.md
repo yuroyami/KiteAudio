@@ -125,6 +125,7 @@
 - An AIFF encode of unknown length stops at the last frame that fits into 4 GiB, before it writes
   more, and leaves a valid file.
 - On WASI, a relative path opens from the `.` preopen when the host also grants `/`. Before, `/` always won.
+- `Dither.Tpdf` gives the same samples on JavaScript as on every other platform, and no longer shifts loud 24-bit samples up by a quarter step. Dithered 16 and 24-bit output differs from before.
 
 ## 0.4.0 - 2026-12-05
 

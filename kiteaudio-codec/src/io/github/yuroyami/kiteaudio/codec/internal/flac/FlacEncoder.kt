@@ -271,8 +271,7 @@ internal class FlacEncoder(
 
     /** Turns the interleaved float block into per-channel integers. */
     private fun quantiseInto(samples: FloatArray, frames: Int) {
-        val scale = (1L shl (bitsPerSample - 1)).toFloat()
-        val step = 1f / scale
+        val scale = (1L shl (bitsPerSample - 1)).toDouble()
         val minimum = -(1L shl (bitsPerSample - 1)).toInt()
         val maximum = ((1L shl (bitsPerSample - 1)) - 1).toInt()
         for (channel in 0 until channels) {
@@ -285,13 +284,14 @@ internal class FlacEncoder(
                     0
                 } else {
                     val noise = when (val selected = dither) {
-                        Dither.None -> 0f
-                        is Dither.Tpdf -> selected.nextSample() * step
+                        Dither.None -> 0.0
+                        is Dither.Tpdf -> selected.nextSample().toDouble()
                     }
-                    val scaled = (value + noise) * scale
+                    // In Double: a Float has no room for the noise under a loud 24-bit sample.
+                    val scaled = value.toDouble() * scale + noise
                     when {
-                        scaled <= minimum.toFloat() -> minimum
-                        scaled >= maximum.toFloat() -> maximum
+                        scaled <= minimum -> minimum
+                        scaled >= maximum -> maximum
                         else -> kotlin.math.round(scaled).toInt()
                     }
                 }
