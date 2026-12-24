@@ -5,7 +5,9 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.math.floor
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -198,6 +200,20 @@ class FlacEncodeOracleTest {
             val scale = 8_388_608.0 * 10.0.pow(level / 20.0)
             assertAboutAsSmallAsTheReference(flac, "noise at $level dBFS", 24) {
                 (random.nextGaussian() * scale).toInt().coerceIn(-8_388_608, 8_388_607)
+            }
+        }
+    }
+
+    @Test
+    fun audioWithZeroLowBitsIsAboutAsSmallAsTheReferenceMakesIt() {
+        val flac = flac ?: return skip()
+        val random = java.util.Random(336)
+        for ((depth, wasted) in listOf(24 to 8, 24 to 4, 16 to 3, 24 to 23)) {
+            val top = if (depth - wasted == 1) 0.9 else 0.4 * (1 shl (depth - wasted - 1))
+            assertAboutAsSmallAsTheReference(flac, "$wasted empty bits of $depth", depth) {
+                val t = it / 2
+                val value = top * sin(t * 0.031 + (it and 1)) * 0.7 + top * sin(t * 0.11) * 0.3 + top * 0.003 * random.nextGaussian()
+                floor(value).toInt() shl wasted
             }
         }
     }

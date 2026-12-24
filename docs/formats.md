@@ -78,6 +78,9 @@ predictor and how finely it partitions the residual, trading time against size
 the way the reference encoder's numbered levels do. It never changes what comes
 back out: the format is lossless at every setting.
 
+Low bits that are zero in every sample of a block are stored as a count, so 16-bit
+audio written as 24-bit FLAC takes about as much space as a 16-bit file.
+
 ### Verifying a file
 
 FLAC can store an MD5 of its unencoded audio, written by whichever program

@@ -68,7 +68,11 @@ internal class FlacEncoder(
     private val mid = IntArray(if (channels == 2) blockSize else 0)
     private val side = IntArray(if (channels == 2) blockSize else 0)
 
-    /** Room for residuals: one for the best candidate of each channel and one for the candidate on trial. */
+    /**
+     * Room for residuals: one for the best candidate of each channel and one
+     * for the candidate on trial. Samples without their wasted bits take one
+     * a channel too.
+     */
     private val spareBuffers = ArrayList<IntArray>()
     private val rice = FlacRicePlanner(maxPartitionOrder, wideParameters = bitsPerSample > 16)
     private val wideSums = DoubleArray(if (maxLpcOrder > 0) blockSize else 0)
@@ -385,7 +389,10 @@ internal class FlacEncoder(
         for (subframe in plan) {
             writeSubframe(subframe, frames)
         }
-        for (subframe in planned) subframe.folded?.let { spareBuffers += it }
+        for (subframe in planned) {
+            subframe.folded?.let { spareBuffers += it }
+            if (subframe.wastedBits > 0) spareBuffers += subframe.samples
+        }
         frameWriter.alignToByte()
 
         val bodyBytes = frameWriter.byteLength
@@ -505,11 +512,13 @@ internal class FlacEncoder(
 
     /** What to write for one channel of one block, and what it will cost. */
     private class SubframePlan(
+        /** Without their [wastedBits], which leave [bitsPerSample] behind. */
         val samples: IntArray,
         val bitsPerSample: Int,
         /** 0 constant, 1 verbatim, 2 fixed, 3 linear. */
         val kind: Int,
         val bits: Int,
+        val wastedBits: Int = 0,
         val order: Int = 0,
         /** The residual with its signs folded, in a buffer that goes back to [spareBuffers] once the frame is written. */
         val folded: IntArray? = null,
@@ -529,19 +538,27 @@ internal class FlacEncoder(
      * a passage that looks smooth can still cost more under a high order once
      * the coefficients are counted.
      */
-    private fun planFor(samples: IntArray, frames: Int, bits: Int): SubframePlan {
+    private fun planFor(channel: IntArray, frames: Int, depth: Int): SubframePlan {
         // A block whose samples are all the same costs one sample to store.
         var constant = true
         for (i in 1 until frames) {
-            if (samples[i] != samples[0]) {
+            if (channel[i] != channel[0]) {
                 constant = false
                 break
             }
         }
-        if (constant) return SubframePlan(samples, bits, kind = 0, bits = SUBFRAME_HEADER_BITS + bits)
+        if (constant) return SubframePlan(channel, depth, kind = 0, bits = SUBFRAME_HEADER_BITS + depth)
+
+        // Low bits that are zero in every sample are taken off and counted
+        // once, in as many bits. Audio of 16 bits in a 24-bit file has eight.
+        val wasted = unionOf(channel, 0, frames).countTrailingZeroBits()
+        val samples = if (wasted == 0) channel else takeBuffer()
+        if (wasted > 0) for (i in 0 until frames) samples[i] = channel[i] shr wasted
+        val bits = depth - wasted
+        val header = SUBFRAME_HEADER_BITS + wasted
 
         // Storing every sample whole is the fallback, and for noise it wins.
-        val verbatim = SUBFRAME_HEADER_BITS + frames * bits
+        val verbatim = header + frames * bits
         var best: SubframePlan? = null
         var trial = takeBuffer()
 
@@ -551,12 +568,12 @@ internal class FlacEncoder(
         for (order in 0..4) {
             if (frames <= order) continue
             val union = foldFixedResidual(samples, frames, order, trial)
-            val overhead = SUBFRAME_HEADER_BITS + order * bits
+            val overhead = header + order * bits
             val limit = best?.bits ?: (verbatim + 1)
             if (rice.plan(trial, frames, order, union, limit - overhead)) {
                 val beaten = best?.folded
                 best = SubframePlan(
-                    samples, bits, kind = 2, bits = overhead + rice.bits, order = order, folded = trial,
+                    samples, bits, kind = 2, bits = overhead + rice.bits, wastedBits = wasted, order = order, folded = trial,
                     partitionOrder = rice.partitionOrder,
                     riceParameters = rice.parameters.copyOf(1 shl rice.partitionOrder), parameterBits = rice.parameterBits,
                 )
@@ -572,12 +589,12 @@ internal class FlacEncoder(
                 val quantised = quantiseCoefficients(lpc[order - 1], order) ?: continue
                 val union = foldLinearResidual(samples, frames, peak, quantised, trial)
                 if (union < 0) continue
-                val overhead = SUBFRAME_HEADER_BITS + order * bits + 4 + 5 + order * quantised.precision
+                val overhead = header + order * bits + 4 + 5 + order * quantised.precision
                 val limit = best?.bits ?: (verbatim + 1)
                 if (rice.plan(trial, frames, order, union, limit - overhead)) {
                     val beaten = best?.folded
                     best = SubframePlan(
-                        samples, bits, kind = 3, bits = overhead + rice.bits, order = order, folded = trial,
+                        samples, bits, kind = 3, bits = overhead + rice.bits, wastedBits = wasted, order = order, folded = trial,
                         coefficients = quantised.coefficients, shift = quantised.shift, precision = quantised.precision,
                         partitionOrder = rice.partitionOrder,
                         riceParameters = rice.parameters.copyOf(1 shl rice.partitionOrder), parameterBits = rice.parameterBits,
@@ -587,7 +604,7 @@ internal class FlacEncoder(
             }
         }
         spareBuffers += trial
-        return best ?: SubframePlan(samples, bits, kind = 1, bits = verbatim)
+        return best ?: SubframePlan(samples, bits, kind = 1, bits = verbatim, wastedBits = wasted)
     }
 
     private fun takeBuffer(): IntArray = spareBuffers.removeLastOrNull() ?: IntArray(blockSize)
@@ -700,19 +717,19 @@ internal class FlacEncoder(
         when (plan.kind) {
             0 -> {
                 frameWriter.writeBits(0, 6)
-                frameWriter.writeBits(0, 1)
+                writeWastedBits(plan.wastedBits)
                 frameWriter.writeBits(plan.samples[0], plan.bitsPerSample)
             }
             1 -> {
                 frameWriter.writeBits(1, 6)
-                frameWriter.writeBits(0, 1)
+                writeWastedBits(plan.wastedBits)
                 for (i in 0 until frames) {
                     frameWriter.writeBits(plan.samples[i], plan.bitsPerSample)
                 }
             }
             2 -> {
                 frameWriter.writeBits(8 or plan.order, 6)
-                frameWriter.writeBits(0, 1)
+                writeWastedBits(plan.wastedBits)
                 for (i in 0 until plan.order) {
                     frameWriter.writeBits(plan.samples[i], plan.bitsPerSample)
                 }
@@ -720,7 +737,7 @@ internal class FlacEncoder(
             }
             else -> {
                 frameWriter.writeBits(32 or (plan.order - 1), 6)
-                frameWriter.writeBits(0, 1)
+                writeWastedBits(plan.wastedBits)
                 for (i in 0 until plan.order) {
                     frameWriter.writeBits(plan.samples[i], plan.bitsPerSample)
                 }
@@ -732,6 +749,11 @@ internal class FlacEncoder(
                 writeResidual(plan, frames)
             }
         }
+    }
+
+    private fun writeWastedBits(count: Int) {
+        frameWriter.writeBit(if (count > 0) 1 else 0)
+        if (count > 0) frameWriter.writeUnary(count - 1)
     }
 
     private fun writeResidual(plan: SubframePlan, frames: Int) {
