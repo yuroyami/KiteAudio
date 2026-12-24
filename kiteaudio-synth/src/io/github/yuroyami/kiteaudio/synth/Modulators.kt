@@ -4,7 +4,8 @@ import kotlin.math.log10
 
 /**
  * The modulators the format switches on when a font says nothing, SoundFont 2.04 section 8.4. The
- * pitch wheel's own is built into the synthesiser as the bend, so nine are left.
+ * pitch wheel's own is built into the synthesiser as the bend, so nine are left. A font replaces
+ * that one like the others: its amount scales the bend, and 0 turns the bend off.
  */
 public val DefaultModulators: List<Modulator> = listOf(
     // Velocity to loudness, concave and falling: exactly the old velocity-squared gain.
@@ -21,9 +22,51 @@ public val DefaultModulators: List<Modulator> = listOf(
     Modulator(0x00DD, Generator.ChorusEffectsSend.id, 200, 0, 0),
 )
 
+/** The tenth default: the pitch wheel to pitch, by the bend range. [bendScaleOf] reads it, and no voice evaluates it. */
+private val PitchWheelModulator = Modulator(0x020E, Generator.FineTune.id, 12_700, 0x0010, 0)
+
+/**
+ * The bend of a zone against the default: the amount of the instrument zone's own pitch wheel
+ * modulator, or the default's when it has none, plus the preset zone's (section 9.5).
+ */
+internal fun bendScaleOf(instrument: List<Modulator>, preset: List<Modulator>): Double {
+    fun amount(level: List<Modulator>): Int? =
+        level.filter { it.sameAs(PitchWheelModulator) }.takeIf { it.isNotEmpty() }?.sumOf { it.amount }
+    return ((amount(instrument) ?: PitchWheelModulator.amount) + (amount(preset) ?: 0)) / PitchWheelModulator.amount.toDouble()
+}
+
+/**
+ * True when a voice evaluates [modulator]. The pitch wheel's own modulator is the bend instead, and
+ * a record whose source, amount source or transform the format does not define is ignored
+ * (sections 8.2 and 8.3). Such a record stays in the font, so a written copy still has it.
+ */
+internal fun isEvaluated(modulator: Modulator): Boolean =
+    !modulator.sameAs(PitchWheelModulator) &&
+        (modulator.transform == LINEAR_TRANSFORM || modulator.transform == ABSOLUTE_TRANSFORM) &&
+        (isLinkSource(modulator.source) || isDefinedSource(modulator.source)) &&
+        isDefinedSource(modulator.amountSource)
+
+/** A curve that exists, on a controller that may be a source (section 8.2.1). The link source is not one. */
+private fun isDefinedSource(source: Int): Boolean {
+    if (curveOf(source) > SWITCH) return false
+    val index = source and 0x7F
+    if ((source and CC_FLAG) != 0) return !isIllegalController(index)
+    return when (index) {
+        SOURCE_NONE, SOURCE_VELOCITY, SOURCE_KEY, SOURCE_POLY_PRESSURE, SOURCE_PRESSURE, SOURCE_WHEEL, SOURCE_WHEEL_RANGE -> true
+        else -> false
+    }
+}
+
+/** Bank select, data entry, the parameter numbers and the channel mode messages are not sources. */
+private fun isIllegalController(number: Int): Boolean =
+    number == 0 || number == 6 || number == 32 || number == 38 || number in 98..101 || number in 120..127
+
+private fun curveOf(source: Int): Int = (source shr 10) and 0x3F
+
 /**
  * A raw source value through its curve, polarity and direction. [raw] runs 0 to 127, or 0 to
  * 16383 when the source is the pitch wheel. A unipolar source gives 0 to 1, a bipolar one -1 to 1.
+ * A curve that the format does not define gives 0.
  */
 public fun sourceCurve(source: Int, raw: Int): Double {
     val wheel = (source and CC_FLAG) == 0 && (source and 0x7F) == SOURCE_WHEEL
@@ -38,7 +81,8 @@ public fun sourceCurve(source: Int, raw: Int): Double {
         else -> 0.5 * clamped / centre
     }
     val t = if ((source and 0x100) != 0) 1.0 - x else x
-    val type = (source shr 10) and 0x3F
+    val type = curveOf(source)
+    if (type > SWITCH) return 0.0
     if (!bipolar) return shape(type, t)
     // Bipolar: zero in the middle, and each half the unipolar shape, mirrored.
     return when (type) {
@@ -105,7 +149,8 @@ internal fun isLinkSource(source: Int): Boolean = (source and 0xFF) == SOURCE_LI
  *
  * A modulator is in [order] when its links lead to a generator. Each link must land inside the list,
  * on a modulator whose source is the link source. A modulator in a cycle, one that links to itself or
- * past the end, and every modulator that feeds one of these, contribute nothing (sections 7.4 and 7.8).
+ * past the end, one that [isEvaluated] refuses, and every modulator that feeds one of these, contribute
+ * nothing (sections 7.4 and 7.8).
  */
 internal class ModulatorLinks private constructor(
     /** Indices into the plan's modulators. Each feeder comes before its target, and generators are reached in list order. */
@@ -128,7 +173,9 @@ internal class ModulatorLinks private constructor(
             // Where each modulator's output goes: a modulator, a generator, or nowhere.
             val next = IntArray(count) { index ->
                 val destination = modulators[index].destinationId
-                if ((destination and LINK_FLAG) == 0) {
+                if (!isEvaluated(modulators[index])) {
+                    BROKEN
+                } else if ((destination and LINK_FLAG) == 0) {
                     if (destination in 0 until GENERATOR_COUNT) TERMINAL else BROKEN
                 } else {
                     val to = destination and NO_LINK_TARGET
@@ -216,6 +263,10 @@ internal const val LINK_FLAG = 0x8000
 
 /** The link index for a link that has no target. It is past the end of every list a plan can place. */
 internal const val NO_LINK_TARGET = 0x7FFF
+
+/** The two transforms of section 8.3: the value as it is, and its size without the sign. */
+private const val LINEAR_TRANSFORM = 0
+internal const val ABSOLUTE_TRANSFORM = 2
 
 private const val LINEAR = 0
 private const val CONCAVE = 1

@@ -441,7 +441,8 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
         val preset = presetFor(state) ?: return
         val regions = preset.regions
         val fixed = tableCents(state, key)
-        val tuning = bendCents(channel) + channelCents(state) + fixed
+        val bend = bendCents(channel)
+        val tuning = channelCents(state)
 
         // Every cut happens before any of this note's voices exist. A drum written as two layers
         // puts both zones in one exclusive class, and cutting as we go kills the layer this same
@@ -467,7 +468,8 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
                         sampleRate = sampleRate,
                         channel = channel,
                         age = nextAge++,
-                        tuningCents = tuning,
+                        bendCents = bend,
+                        channelCents = tuning,
                         fixedCents = fixed,
                         controllers = state.controllers,
                         pitchWheel = state.pitchBend,
@@ -650,6 +652,7 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
         return best
     }
 
+    /** The bend of the default pitch wheel modulator. Each voice scales it by its zone's own amount. */
     private fun bendCents(channel: Int): Double {
         val state = channels[channel]
         if (state.pitchBend == 0) return 0.0
@@ -669,7 +672,7 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
         while (index < voices.size) {
             val voice = voices[index]
             if (voice.active && voice.channel == channel) {
-                voice.retune(bend + channelCents(state) + voice.fixedCents)
+                voice.retune(bend, channelCents(state))
             }
             index++
         }

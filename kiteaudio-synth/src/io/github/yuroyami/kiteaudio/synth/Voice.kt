@@ -158,6 +158,9 @@ public class Voice {
     private var tuningCents = 0.0
     private var sampleRate = 48_000
 
+    /** The bend of this note's zone against the format's default, as [VoicePlan.bendScale] has it. */
+    private var bendScale = 1.0
+
     /** The tuning this note started with, from the table and A4. A later change of either leaves it. */
     internal var fixedCents: Double = 0.0
         private set
@@ -237,7 +240,7 @@ public class Voice {
         sampleRate = sampleRate,
         channel = channel,
         age = age,
-        tuningCents = tuningCents,
+        fixedCents = tuningCents,
     )
 
     /** Makes room for [count] link sums. It only grows, so a plan that fits once always fits. */
@@ -248,8 +251,9 @@ public class Voice {
     /** How many link sums this voice has room for, for tests. */
     internal val linkRoom: Int get() = linkInput.size
 
-    internal fun retune(tuningCents: Double) {
-        this.tuningCents = tuningCents
+    /** The wheel or the channel's tuning moved. The note keeps the tuning it started with. */
+    internal fun retune(bendCents: Double, channelCents: Double) {
+        tuningCents = bendCents * bendScale + channelCents + fixedCents
         step = unbentStep * Units.centsToRatio(tuningCents + pitchCents)
     }
 
@@ -261,8 +265,10 @@ public class Voice {
         sampleRate: Int,
         channel: Int,
         age: Long,
-        tuningCents: Double = 0.0,
-        /** The part of [tuningCents] that stays with this note however the channel is tuned later. */
+        /** How far the wheel bends a note whose zone leaves the default pitch wheel modulator alone. */
+        bendCents: Double = 0.0,
+        channelCents: Double = 0.0,
+        /** The tuning that stays with this note however the channel is tuned later. */
         fixedCents: Double = 0.0,
         controllers: IntArray = UNTOUCHED_CONTROLLERS,
         pitchWheel: Int = 0,
@@ -295,6 +301,7 @@ public class Voice {
             pitchLfo = modLfo
         }
         this.fixedCents = fixedCents
+        bendScale = pitchPlan.bendScale
         this.pool = plan.sample.data
         this.channel = channel
         this.key = key
@@ -323,7 +330,7 @@ public class Voice {
         val cents = Units.keyCents(pitchKey, pitchPlan.rootKey, pitchPlan.scaleTuning, pitchPlan.tuneCents)
         unbentStep = Units.centsToRatio(cents) * pitchPlan.sample.sampleRate / sampleRate
         pitchCents = 0.0
-        retune(tuningCents)
+        retune(bendCents, channelCents)
 
         // Hold and decay can shorten for high keys and lengthen for low ones, key 60 being the pivot.
         val spec = plan.volumeEnvelope
@@ -683,7 +690,7 @@ public class Voice {
             if (primary == 0.0) continue
             val secondary = sourceValue(modulator.amountSource, key, velocity, controllers, pitchWheel, channelPressure, polyPressure, bendRange)
             var value = modulator.amount * primary * secondary
-            if (modulator.transform == ABSOLUTE) value = abs(value)
+            if (modulator.transform == ABSOLUTE_TRANSFORM) value = abs(value)
             sum[destination] += value
         }
     }
@@ -720,7 +727,7 @@ public class Voice {
             if (primary == 0.0) continue
             val secondary = sourceValue(modulator.amountSource, key, velocity, controllers, pitchWheel, channelPressure, polyPressure, bendRange)
             var value = modulator.amount * primary * secondary
-            if (modulator.transform == ABSOLUTE) value = abs(value)
+            if (modulator.transform == ABSOLUTE_TRANSFORM) value = abs(value)
             val to = target[index]
             if (to >= 0) input[to] += value else sum[modulator.destinationId] += value
         }
@@ -919,7 +926,6 @@ public class Voice {
         const val MAX_TIMECENTS = 8000
         /** The most frames a band-limited read takes: both sides of the kernel at its widest. */
         val MAX_TAPS = 2 * ceil(SincKernel.ZERO_CROSSINGS * SincKernel.MAX_STEP).toInt()
-        const val ABSOLUTE = 2
         val EMPTY_POOL = ShortArray(0)
         val NO_LINKS = DoubleArray(0)
 

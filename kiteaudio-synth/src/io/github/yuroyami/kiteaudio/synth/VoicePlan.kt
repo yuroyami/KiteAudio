@@ -47,8 +47,18 @@ public class VoicePlan(
     /** One generator's value, as [generators] holds it. */
     public operator fun get(generator: Generator): Int = generators[generator.id]
 
-    /** The same list as an array, so a voice walks it without an iterator. */
-    internal val modulatorArray: Array<Modulator> = modulators.toTypedArray()
+    /**
+     * How far the pitch wheel bends this voice against the format's default: 1 without a record for
+     * it, and 0 for a zone that turns it off. Set during preparation, by [bendScaleOf].
+     */
+    internal var bendScale: Double = 1.0
+
+    /**
+     * The modulators that a voice walks: the ones that count, or all of them when one links, because
+     * a link counts places in the list. [links] then leaves out the ones that do not count.
+     */
+    internal val modulatorArray: Array<Modulator> =
+        (if (modulators.any { (it.destinationId and LINK_FLAG) != 0 }) modulators else modulators.filter(::isEvaluated)).toTypedArray()
 
     /** The order that linked modulators evaluate in, decided here once. Null when no modulator links. */
     internal val links: ModulatorLinks? = ModulatorLinks.of(modulatorArray)
@@ -58,13 +68,14 @@ public class VoicePlan(
 
     /** Which controllers the modulators read, so a controller change only reaches the voices it moves. */
     internal val watchedControllers: BooleanArray = BooleanArray(128).also { watched ->
-        for (modulator in modulators) for (source in intArrayOf(modulator.source, modulator.amountSource)) {
+        for (modulator in modulators) if (isEvaluated(modulator)) for (source in intArrayOf(modulator.source, modulator.amountSource)) {
             if ((source and CC_FLAG) != 0) watched[source and 0x7F] = true
         }
     }
-    internal val watchesPressure: Boolean = modulators.any { reads(it, SOURCE_PRESSURE) }
-    internal val watchesPolyPressure: Boolean = modulators.any { reads(it, SOURCE_POLY_PRESSURE) }
-    internal val watchesWheel: Boolean = modulators.any { reads(it, SOURCE_WHEEL) || reads(it, SOURCE_WHEEL_RANGE) }
+    internal val watchesPressure: Boolean = modulators.any { isEvaluated(it) && reads(it, SOURCE_PRESSURE) }
+    internal val watchesPolyPressure: Boolean = modulators.any { isEvaluated(it) && reads(it, SOURCE_POLY_PRESSURE) }
+    /** The default pitch wheel modulator does not count here: [Voice.retune] bends the note. */
+    internal val watchesWheel: Boolean = modulators.any { isEvaluated(it) && (reads(it, SOURCE_WHEEL) || reads(it, SOURCE_WHEEL_RANGE)) }
 
     override fun toString(): String = "VoicePlan(${sample.name}, key $key, vel $velocity)"
 }
@@ -438,7 +449,7 @@ private fun plan(
         exclusiveClass = instrumentGens.get(Generator.ExclusiveClass, 0),
         generators = generators,
         modulators = mergedModulators(instrumentZone.modulators, presetZone.modulators),
-    )
+    ).also { it.bendScale = bendScaleOf(instrumentZone.modulators, presetZone.modulators) }
 }
 
 /** Operator numbers run from 0 to 60 in SoundFont 2.04. */

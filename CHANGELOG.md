@@ -75,6 +75,9 @@
   or instrument record, a key range that is not first and a misplaced velocity range.
 - Synth: a sample in a sound card's ROM is silent. Before, a note on it played whatever audio lies
   at the same address in the font file.
+- Synth: a font can replace the default pitch wheel modulator. One that stores the default bent
+  twice as far, and one with an amount of 0 still bent. A modulator with an undefined curve,
+  controller or transform is now ignored.
 
 ## 0.4.0 - 2026-12-05
 

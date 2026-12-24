@@ -1259,8 +1259,9 @@ official copy remains online, and this repository pins no copy or checksum.
 | RIFF chunk layout, `ifil`, `sm24` and its version rule | SoundFont 2.04, sections 6 and 6.2 | `SoundFontReader.kt` and `SoundFontWriter.kt` cite both sections |
 | Guard frames around a loop | SoundFont 2.04, section 6.3 | `Voice.kt` cites the section |
 | Generators, their defaults and their limits | SoundFont 2.04 | `SoundFont.kt`, `VoicePlan.kt` and `defaultGenerators` say "the format" or "the specification", with no section |
-| Default modulators | SoundFont 2.04, section 8.4 | `Modulators.kt` cites the section. It states two deviations: the pitch wheel modulator is the built-in bend, and the pan modulator amount is 500, half of the format's 1000 |
+| Default modulators | SoundFont 2.04, section 8.4 | `Modulators.kt` cites the section. It states two deviations: the pitch wheel modulator is the built-in bend, which a font's own amount scales, and the pan modulator amount is 500, half of the format's 1000 |
 | Source curves: linear, concave, convex and switch | SoundFont 2.04 | `Modulators.kt` calls the concave curve "the format's own curve", with no section |
+| Modulators to ignore: an undefined curve, source controller or transform | SoundFont 2.04, sections 8.2 and 8.3 | `Modulators.kt` cites the sections |
 | Linked modulators | SoundFont 2.04, sections 9.5.4, 7.4 and 7.8 | `Modulators.kt` cites the sections |
 | Stereo sample pairs | SoundFont 2.04, section 7.10 | `VoicePlan.kt` and `Voice.kt` cite the section |
 | Units: timecents, centibels, cents and absolute cents from 8.176 Hz | SoundFont 2.04 | `Units.kt`, `Lfo.kt` and `Filter.kt` say "the format", with no section |
