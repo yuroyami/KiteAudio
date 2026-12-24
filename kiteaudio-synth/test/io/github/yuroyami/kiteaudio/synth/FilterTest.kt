@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteaudio.synth
 
+import io.github.yuroyami.kiteaudio.synth.ToneFont.largestBend
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.log10
@@ -69,5 +70,47 @@ class FilterTest {
         val after = FloatArray(2_000) { filter.process(0.5f) }
         assertTrue(after.all { it - it == 0f }, "a NaN stayed in the filter")
         assertTrue(abs(after.last() - 0.5f) < 0.01f, "the filter did not settle again: ${after.last()}")
+    }
+
+    /** A 200 Hz sine through a filter whose cutoff [cents] gives for each block of 16 frames. */
+    private fun swept(cents: (Int) -> Double): FloatArray {
+        val filter = LowPassFilter()
+        return FloatArray(24_000) {
+            if (it % 16 == 0) filter.set(cents(it / 16), 0.0, 48_000)
+            filter.process((0.5 * sin(2 * PI * 200 * it / 48_000)).toFloat())
+        }
+    }
+
+    @Test
+    fun aSweepAcrossTheTopOfTheRangeDoesNotClick() {
+        // Down and up across 13500 cents, where the filter turns off, 1200 cents to each side at the
+        // default speed of an LFO.
+        val out = swept { 13_500 + 1_200 * sin(2 * PI * 8.176 * it * 16 / 48_000) }
+        // Skips the start, where the filter goes from silence to the tone.
+        val bend = out.copyOfRange(480, out.size).largestBend()
+        assertTrue(bend < 0.001f, "the sweep bends the tone by $bend")
+    }
+
+    @Test
+    fun aFilterThatTurnsOffBlendsOutAndThenReturnsItsInputBitForBit() {
+        val filter = LowPassFilter()
+        val input = sine(200.0, 480)
+        filter.set(6_000.0, 0.0, rate)
+        for (i in 0 until 200) filter.process(input[i])
+        filter.set(13_500.0, 0.0, rate)
+        assertFalse(filter.bypassed, "it still blends")
+        for (i in 200 until 264) filter.process(input[i])
+        assertTrue(filter.bypassed)
+        for (i in 264 until 480) assertEquals(input[i], filter.process(input[i]))
+    }
+
+    @Test
+    fun anOpenFilterReturnsItsInputBitForBit() {
+        val filter = LowPassFilter()
+        filter.set(13_500.0, 0.0, 48_000)
+        for (i in 0 until 480) {
+            val x = sin(0.7 * i).toFloat()
+            assertEquals(x, filter.process(x))
+        }
     }
 }

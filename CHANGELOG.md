@@ -60,6 +60,7 @@
   frames that do not start the file need more evidence before they are accepted.
 - The sample player no longer reports that it still plays while it tells its listener that playback stopped.
 - The sample viewer prints a summary of a file with no frames instead of an error.
+- Synth: the low-pass filter no longer clicks when a sweep crosses 13500 cents, where it turns off.
 
 ## 0.4.0 - 2026-12-05
 
