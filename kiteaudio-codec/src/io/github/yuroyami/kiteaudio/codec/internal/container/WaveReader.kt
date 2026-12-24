@@ -318,15 +318,40 @@ internal object WaveReader {
                 }
                 "data" -> {
                     val unknown = isUnknownDataSize(reader, body, chunkSize, blockAlign)
-                    if (escapes(if (unknown) body else next)) formEnd = -1L
+                    if (escapes(if (unknown) body else next)) formEnd = endWithoutPads(reader, stated)
                     return StatedSizes(formEnd, if (unknown) at else -1L, unknown || formEnd < 0)
                 }
             }
-            if (escapes(next)) formEnd = -1L
+            if (escapes(next)) formEnd = endWithoutPads(reader, stated)
             at = next
         }
         // Without audio there is nothing to go by but what is stated.
         return StatedSizes(stated, -1L, false)
+    }
+
+    /**
+     * Where a form ends whose size leaves out the pad byte of every odd chunk,
+     * or -1 when that does not explain [stated].
+     *
+     * Some writers put the pad bytes into the file and do not count them, so
+     * the last chunk seems to pass the end of the form. The pad byte of the
+     * last chunk itself is not part of the result.
+     */
+    fun endWithoutPads(reader: SourceReader, stated: Long): Long {
+        val head = ByteArray(8)
+        var at = 12L
+        var pads = 0L
+        while (at != stated) {
+            reader.seek(at)
+            if (reader.readSome(head, 0, 8) < 8) break
+            val size = readU32Le(head, 4)
+            val bodyEnd = at + 8 + size
+            if (bodyEnd == stated || reader.size in 0 until bodyEnd) break
+            if (bodyEnd - pads >= stated) return if (bodyEnd - pads == stated) bodyEnd else -1L
+            pads += size % 2
+            at = bodyEnd + size % 2
+        }
+        return -1L
     }
 
     /**

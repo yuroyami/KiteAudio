@@ -7,6 +7,7 @@ import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.container.RiffSizeTable
+import io.github.yuroyami.kiteaudio.codec.internal.container.WaveReader
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock
 import io.github.yuroyami.kiteaudio.codec.tag.RawTagEntry
@@ -486,7 +487,8 @@ internal object TagLocator {
                 riffSize + 8L
             } else {
                 if (storedSize < 4L) return null
-                storedSize + 8L
+                val stated = storedSize + 8L
+                WaveReader.endWithoutPads(reader, stated).takeIf { it >= 0 } ?: stated
             }
             if (declaredEnd < 12L) return null
             if (reader.size >= 0) minOf(declaredEnd, reader.size) else declaredEnd

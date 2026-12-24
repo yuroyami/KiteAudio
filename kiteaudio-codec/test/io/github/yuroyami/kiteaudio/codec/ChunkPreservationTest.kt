@@ -197,6 +197,77 @@ class ChunkPreservationTest {
         }
     }
 
+    /** The size of the form leaves out pad bytes that the file has. */
+    @Test
+    fun aRiffSizeCanLeaveOutPadBytes() {
+        val format = chunk("fmt ", byteArrayOf(1, 0, 1, 0) + le32(8000) + le32(8000) + byteArrayOf(1, 0, 8, 0))
+        val odd = chunk("data", ByteArray(201) { (it + 40).toByte() })
+        val even = chunk("data", ByteArray(202) { (it + 40).toByte() })
+        fun info(title: String) = chunk("LIST", latin1("INFO") + chunk("INAM", latin1(title)))
+        // An entry without its pad byte leaves the list itself with an odd size.
+        fun oddInfo(title: String) = chunk("LIST", latin1("INFOINAM") + le32(title.length) + latin1(title))
+        fun id3Chunk(title: String) = chunk("id3 ", id3(4, frame("TIT2", text(title))))
+        val junk = chunk("junk", byteArrayOf(7))
+        // The chunks behind the format, and how many pad bytes the size leaves out.
+        val cases = ArrayList<Triple<String, List<ByteArray>, Int>>()
+        cases += Triple("no tag, data last", listOf(odd), 1)
+        cases += Triple("no tag, odd chunk before the data", listOf(junk, even), 1)
+        cases += Triple("no tag, odd chunk last", listOf(even, junk), 1)
+        for ((name, tag, oddTag) in listOf(
+            Triple("INFO", info("Title1"), oddInfo("Title")), Triple("id3", id3Chunk("Title"), id3Chunk("Title1")),
+        )) {
+            assertEquals(0 to 1, size(tag, 4, false) % 2 to size(oddTag, 4, false) % 2, name)
+            cases += Triple("$name before the data", listOf(tag, odd), 1)
+            cases += Triple("odd $name before the data", listOf(oddTag, even), 1)
+            cases += Triple("odd $name before odd data", listOf(oddTag, odd), 2)
+            cases += Triple("$name behind odd data", listOf(odd, tag), 1)
+            cases += Triple("odd $name behind the data", listOf(even, oddTag), 1)
+            cases += Triple("odd $name behind odd data, last pad", listOf(odd, oddTag), 1)
+            cases += Triple("odd $name behind odd data, both pads", listOf(odd, oddTag), 2)
+            cases += Triple("$name between odd chunks", listOf(odd, tag, junk), 2)
+        }
+        for ((name, parts, uncounted) in cases) {
+            val body = latin1("WAVE") + format + parts.fold(ByteArray(0)) { all, part -> all + part }
+            val file = latin1("RIFF") + le32(body.size - uncounted) + body
+            val data = if (parts.any { it === odd }) odd else even
+            val bytes = data.copyOfRange(8, 8 + size(data, 4, false))
+            val title = listOf("Title1", "Title").firstOrNull { it in body.decodeToString() }
+            val before = AudioKodec.decode(file)
+            assertEquals(bytes.size, before.frames, name)
+            assertEquals(title, AudioKodec.readTags(file)[TagField.TITLE], name)
+            // The second change makes the writer add an id3 chunk to a file without one.
+            var out = file
+            val changes = listOf<TagEditor.() -> Unit>({ set(TagField.GENRE, "Rock") }, { set(TagField.ALBUM_ARTIST, "Band") })
+            for (change in changes) {
+                out = edit(out, change)
+                // This walk checks the size of the form against the file.
+                val written = chunks(out)
+                assertContentEquals(bytes, written.single { it.first == "data" }.second, name)
+                assertEquals(parts.count { it === junk }, written.count { it.first == "junk" }, name)
+                val after = AudioKodec.decode(out)
+                assertEquals(before.frames, after.frames, name)
+                assertContentEquals(before.samples, after.samples, name)
+            }
+            val tags = AudioKodec.readTags(out)
+            assertEquals(listOf(title, "Rock", "Band"), listOf(TagField.TITLE, TagField.GENRE, TagField.ALBUM_ARTIST).map { tags[it] }, name)
+        }
+    }
+
+    /** A chunk that passes the form for another reason is still damage. */
+    @Test
+    fun aRiffSizeThatIsWrongInAnotherWayIsRefused() {
+        val format = chunk("fmt ", byteArrayOf(1, 0, 1, 0) + le32(8000) + le32(8000) + byteArrayOf(1, 0, 8, 0))
+        val body = latin1("WAVE") + format + chunk("data", ByteArray(201)) + chunk("LIST", latin1("INFO") + entry("INAM", "Title"))
+        for (short in 2..4) {
+            val file = latin1("RIFF") + le32(body.size - short) + body
+            val sink = ByteArrayAudioSink()
+            assertFailsWith<AudioKodecException>("$short") {
+                AudioKodec.writeTags(file.asAudioSource(), TagBundle(mapOf(TagField.GENRE to listOf("Rock"))), sink)
+            }
+            assertEquals(0, sink.position)
+        }
+    }
+
     @Test
     fun anRf64FileNeedsNoPadByteEither() {
         val data = ByteArray(3003) { it.toByte() }

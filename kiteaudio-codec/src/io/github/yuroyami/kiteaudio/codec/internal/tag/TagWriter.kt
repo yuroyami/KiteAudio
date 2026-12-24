@@ -464,7 +464,8 @@ internal object TagWriter {
                 if (size < 4L) {
                     throw CorruptStreamException("a RIFF size must include its four-byte form type", 4)
                 }
-                size + 8L
+                val stated = size + 8L
+                WaveReader.endWithoutPads(reader, stated).takeIf { it >= 0 } ?: stated
             }
             AudioContainer.RF64 -> {
                 reader.seek(12)

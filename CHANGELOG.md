@@ -198,7 +198,8 @@
   and WebP covers without a type survive an edit.
 - WAV and AIFF files whose odd last chunk has no pad byte decode and can be tagged. `IPRT` with
   `3/12` gives track and total, and a damaged INFO list loses no text
-  and no unread bytes.
+  and no unread bytes. A WAV file whose RIFF size leaves out its pad bytes is read with all its tags
+  and can be tagged.
 - Tag writes check everything before the first byte of output, also when the file starts with an ID3
   tag. A file with many small chunks no longer costs a 64 KiB buffer for each.
 - New: `TagBundle.custom` and `TagEditor.setCustom` hold text under a name of your own in every tag
