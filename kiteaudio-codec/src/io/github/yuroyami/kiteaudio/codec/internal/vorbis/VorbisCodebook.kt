@@ -103,8 +103,9 @@ internal class VorbisCodebook private constructor(
     /**
      * A codeword that matches nothing.
      *
-     * The book's codewords cover every bit pattern, because a book whose tree
-     * has a hole in it is refused when the file is opened. So this cannot come
+     * A book's codewords cover every bit pattern, because a book whose tree
+     * has a hole in it is refused when the file is opened. The one exception
+     * has no codewords, and nothing may read from it. So this cannot come
      * from running out of bits, which reads as zeroes and matches the codeword
      * beginning with zeroes; it means the bitstream is not what it claims.
      */
@@ -365,16 +366,17 @@ internal class VorbisCodebook private constructor(
                     if (lengths[i] > maxLength) maxLength = lengths[i]
                 }
             }
-            if (used == 0) {
-                throw CorruptStreamException("a Vorbis codebook has no usable entries", at)
-            }
 
             // A book with one entry is the one shape the format lets be
             // incomplete, and then only with a one-bit codeword. Every other
             // book has to fill its tree exactly: a hole would leave bit
             // patterns that decode to nothing, and an overlap would leave one
-            // that decodes to two things.
-            val singleEntry = if (used == 1) {
+            // that decodes to two things. A book with no used entry at all is
+            // harmless as long as no packet reads from it, so it is an error
+            // only then, see [unmatched]. The reference decoder plays it too.
+            val singleEntry = if (used == 0) {
+                -1
+            } else if (used == 1) {
                 if (lengths[only] != 1) {
                     throw CorruptStreamException(
                         "a Vorbis codebook has one entry with a ${lengths[only]}-bit codeword, " +

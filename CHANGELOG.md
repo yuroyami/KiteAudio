@@ -213,6 +213,8 @@
   late with a cut end.
 - Seeks in Ogg streams whose packets are larger than a page read a few pages. A seek in 6-channel 24-bit
   FLAC read most of the file. With `allowSlowSeek = false`, a seek that would have to scan is refused.
+- A Vorbis file with a codebook that has no used entry decodes when no packet reads from that codebook. It
+  was refused, and libvorbis plays it.
 
 ## 0.4.0 - 2026-12-05
 
