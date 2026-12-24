@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteaudio.midi
 
-import io.github.yuroyami.kiteaudio.midi.internal.writeVarLen
+import io.github.yuroyami.kiteaudio.midi.internal.ByteSink
+import io.github.yuroyami.kiteaudio.midi.internal.writeMeta
 
 /**
  * An event that only ever appears inside a file. Tempo, time signature, track names and
@@ -15,15 +16,7 @@ public sealed interface MetaEvent : MidiEvent {
     public fun payload(): ByteArray
 
     /** The full encoding: 0xFF, the type, the payload length as a variable-length quantity, the payload. */
-    public fun toBytes(): ByteArray {
-        val body = payload()
-        val out = ArrayList<Byte>(3 + body.size)
-        out.add(0xFF.toByte())
-        out.add(type.toByte())
-        out.writeVarLen(body.size)
-        for (b in body) out.add(b)
-        return out.toByteArray()
-    }
+    public fun toBytes(): ByteArray = ByteSink(16).also { it.writeMeta(this) }.toByteArray()
 
     public companion object {
         /**

@@ -91,4 +91,23 @@ class SmfWriterTest {
         assertEquals(NoteOn(0, 62, 80), read.tracks[0].events[2].event)
         assertEquals(read, KiteMidi.read(KiteMidi.write(read)))
     }
+
+    @Test
+    fun everyEventIsWrittenAsItsOwnBytes() {
+        val messages: List<MidiMessage> = listOf(
+            NoteOff(1, 60, 64), NoteOn(2, 61, 100), PolyPressure(3, 62, 5), ControlChange(4, 7, 127),
+            ProgramChange(5, 12), ChannelPressure(6, 90), PitchBend(7, -8192), PitchBend(8, 0), PitchBend(9, 8191),
+        )
+        val metas = listOf(SetTempo(400_000), KeySignature(-3, true), TextEvent(TextKind.LYRIC, "x".repeat(300)))
+        val file = SmfFile(1, Division.Ppq(96), List(2) {
+            SmfTrack((messages + metas).map { SmfEvent(200, it) })
+        })
+        val body = (messages.map { it.toBytes() } + metas.map { it.toBytes() })
+            .fold(ByteArray(0)) { all, bytes -> all + bytesOf(0x81, 0x48) + bytes } + bytesOf(0, 0xFF, 0x2F, 0)
+        val track = bytesOf(0x4D, 0x54, 0x72, 0x6B, 0, 0, body.size shr 8, body.size) + body
+        assertContentEquals(
+            bytesOf(0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, 0, 96) + track + track,
+            KiteMidi.write(file),
+        )
+    }
 }

@@ -1,7 +1,7 @@
 package io.github.yuroyami.kiteaudio.midi
 
 import io.github.yuroyami.kiteaudio.midi.internal.ByteCursor
-import io.github.yuroyami.kiteaudio.midi.internal.writeVarLen
+import io.github.yuroyami.kiteaudio.midi.internal.ByteSink
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -32,7 +32,7 @@ class VarLenTest {
     @Test
     fun writesTheSpecCanonicalTable() {
         for ((value, expected) in specTable) {
-            val out = ArrayList<Byte>()
+            val out = ByteSink(0)
             out.writeVarLen(value)
             assertContentEquals(expected, out.toByteArray(), "encoding 0x${value.toString(16)}")
         }
@@ -61,11 +61,11 @@ class VarLenTest {
 
     @Test
     fun rejectsANegativeValueOnWrite() {
-        assertFailsWith<IllegalArgumentException> { ArrayList<Byte>().writeVarLen(-1) }
+        assertFailsWith<IllegalArgumentException> { ByteSink(0).writeVarLen(-1) }
     }
 
     @Test
     fun rejectsAValueAboveTheFourByteMaximumOnWrite() {
-        assertFailsWith<IllegalArgumentException> { ArrayList<Byte>().writeVarLen(0x10000000) }
+        assertFailsWith<IllegalArgumentException> { ByteSink(0).writeVarLen(0x10000000) }
     }
 }

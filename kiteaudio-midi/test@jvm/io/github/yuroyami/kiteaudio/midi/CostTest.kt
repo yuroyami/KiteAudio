@@ -25,4 +25,24 @@ class CostTest {
         println("tempo changes to milliseconds, both directions: $times")
         assertTrue(times.getValue(80_000) < 2_000, "80,000 changes took ${times[80_000]} ms")
     }
+
+    @Test
+    fun aWriteAllocatesFewBytesForEachByteOfOutput() {
+        val events = ArrayList<SmfEvent>()
+        for (index in 0 until 200_000) {
+            events += SmfEvent(index % 200, NoteOn(index % 16, 40 + index % 40, 100))
+            events += SmfEvent(1 + index % 90, NoteOff(index % 16, 40 + index % 40, 64))
+        }
+        val file = SmfFile(1, Division.Ppq(480), events.chunked(50_000).map(::SmfTrack))
+        repeat(10) { KiteMidi.write(file) }
+
+        val allocatedBefore = threads.currentThreadAllocatedBytes
+        val timeBefore = threads.currentThreadCpuTime
+        var size = 0
+        repeat(10) { size = KiteMidi.write(file).size }
+        val micros = (threads.currentThreadCpuTime - timeBefore) / 10_000
+        val perByte = (threads.currentThreadAllocatedBytes - allocatedBefore) / 10.0 / size
+        println("wrote $size bytes in $micros us, allocated $perByte bytes for each")
+        assertTrue(perByte < 5.0, "allocated $perByte bytes for each byte of output")
+    }
 }
