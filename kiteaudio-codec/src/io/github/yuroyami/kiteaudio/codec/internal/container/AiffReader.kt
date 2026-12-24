@@ -7,12 +7,14 @@ import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.internal.ParsedStream
+import io.github.yuroyami.kiteaudio.codec.internal.codec.ChannelReorderingCodec
 import io.github.yuroyami.kiteaudio.codec.internal.codec.G711Codec
 import io.github.yuroyami.kiteaudio.codec.internal.codec.ImaAdpcmQuickTimeCodec
 import io.github.yuroyami.kiteaudio.codec.internal.codec.LinearPcmCodec
 import io.github.yuroyami.kiteaudio.codec.internal.codec.PcmLayout
 import io.github.yuroyami.kiteaudio.codec.internal.codec.SampleCodec
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
+import io.github.yuroyami.kiteaudio.core.AudioChannel
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import kotlin.math.pow
@@ -49,6 +51,7 @@ internal object AiffReader {
         var dataOffset = -1L
         var dataBytes = -1L
         var sawAifcVersion = false
+        var speakers: Speakers? = null
 
         val sourceSize = reader.size
         val declaredFormEnd = if (formSize == 0xFFFF_FFFFL) -1L else formSize + 8L
@@ -59,110 +62,124 @@ internal object AiffReader {
         }
 
         while (true) {
-            // Stopping with exactly eight bytes left would skip a final
-            // zero-length chunk, which is what an empty file ends with.
-            if (formEnd in 1 until reader.position + 8) break
-            if (sourceSize in 1 until reader.position + 8) break
-            val chunkId = try {
-                reader.readFourCc()
-            } catch (_: TruncatedStreamException) {
-                break
-            }
-            val chunkStart = reader.position - 4
-            val chunkSize = try {
-                reader.readU32Be()
-            } catch (_: TruncatedStreamException) {
-                break
-            }
-            val bodyStart = reader.position
+            // Behind the audio the walk only looks for the speakers. Damage
+            // there costs them and not the audio.
+            val audioFound = dataOffset >= 0 && common != null
+            try {
+                // Stopping with exactly eight bytes left would skip a final
+                // zero-length chunk, which is what an empty file ends with.
+                if (formEnd in 1 until reader.position + 8) break
+                if (sourceSize in 1 until reader.position + 8) break
+                val chunkId = try {
+                    reader.readFourCc()
+                } catch (_: TruncatedStreamException) {
+                    break
+                }
+                val chunkStart = reader.position - 4
+                val chunkSize = try {
+                    reader.readU32Be()
+                } catch (_: TruncatedStreamException) {
+                    break
+                }
+                val bodyStart = reader.position
 
-            if (chunkSize > Long.MAX_VALUE - bodyStart) {
-                throw CorruptStreamException("chunk '$chunkId' size overflows 64 bits", chunkStart)
-            }
-            val bodyEnd = bodyStart + chunkSize
-            var next = bodyEnd
-            if (chunkSize % 2 == 1L) {
-                if (next == Long.MAX_VALUE) {
+                if (chunkSize > Long.MAX_VALUE - bodyStart) {
+                    throw CorruptStreamException("chunk '$chunkId' size overflows 64 bits", chunkStart)
+                }
+                val bodyEnd = bodyStart + chunkSize
+                var next = bodyEnd
+                if (chunkSize % 2 == 1L) {
+                    if (next == Long.MAX_VALUE) {
+                        throw CorruptStreamException(
+                            "chunk '$chunkId' padding overflows 64 bits",
+                            chunkStart,
+                        )
+                    }
+                    next++
+                }
+                if (next <= chunkStart) {
+                    throw CorruptStreamException("chunk '$chunkId' does not advance", chunkStart)
+                }
+                val pipedAudio = chunkId == "SSND" && common != null && (sourceSize < 0 || next > sourceSize) &&
+                    WaveForm.isPipeSize(chunkSize - 8, WaveForm.AIFF_PIPE_BYTES, common.sampleCodec.blockBytes)
+                if (declaredFormEnd >= 0 && next > declaredFormEnd && !pipedAudio) {
                     throw CorruptStreamException(
-                        "chunk '$chunkId' padding overflows 64 bits",
+                        "AIFF chunk '$chunkId' extends past the end of its enclosing FORM",
                         chunkStart,
                     )
                 }
-                next++
-            }
-            if (next <= chunkStart) {
-                throw CorruptStreamException("chunk '$chunkId' does not advance", chunkStart)
-            }
-            if (declaredFormEnd >= 0 && next > declaredFormEnd) {
-                throw CorruptStreamException(
-                    "AIFF chunk '$chunkId' extends past the end of its enclosing FORM",
-                    chunkStart,
-                )
-            }
 
-            when (chunkId) {
-                "FVER" -> if (isAifc) {
-                    if (sawAifcVersion) {
-                        throw CorruptStreamException(
-                            "an AIFF-C file may contain only one 'FVER' chunk",
-                            chunkStart,
-                        )
+                when (chunkId) {
+                    "FVER" -> if (isAifc) {
+                        if (sawAifcVersion) {
+                            throw CorruptStreamException(
+                                "an AIFF-C file may contain only one 'FVER' chunk",
+                                chunkStart,
+                            )
+                        }
+                        if (chunkSize != 4L || reader.readU32Be() != AIFC_VERSION) {
+                            throw CorruptStreamException(
+                                "the AIFF-C version chunk is invalid",
+                                chunkStart,
+                            )
+                        }
+                        sawAifcVersion = true
                     }
-                    if (chunkSize != 4L || reader.readU32Be() != AIFC_VERSION) {
-                        throw CorruptStreamException(
-                            "the AIFF-C version chunk is invalid",
-                            chunkStart,
-                        )
+                    "COMM" -> {
+                        if (common != null) {
+                            throw CorruptStreamException(
+                                "an AIFF file may contain only one 'COMM' chunk",
+                                chunkStart,
+                            )
+                        }
+                        if (isAifc && !sawAifcVersion) {
+                            throw CorruptStreamException(
+                                "the AIFF-C version chunk must precede its common chunk",
+                                chunkStart,
+                            )
+                        }
+                        common = readCommon(reader, chunkSize, isAifc, options)
                     }
-                    sawAifcVersion = true
+                    "SSND" -> {
+                        if (dataOffset >= 0) {
+                            throw CorruptStreamException(
+                                "an AIFF file may contain only one 'SSND' chunk",
+                                chunkStart,
+                            )
+                        }
+                        if (chunkSize < 8) {
+                            throw CorruptStreamException("an 'SSND' chunk is at least 8 bytes", chunkStart)
+                        }
+                        val offset = reader.readU32Be()
+                        reader.readU32Be() // Block size, only meaningful with offset, and unused here.
+                        if (offset > chunkSize - 8) {
+                            throw CorruptStreamException(
+                                "the AIFF SSND offset $offset runs past its $chunkSize-byte chunk",
+                                chunkStart,
+                            )
+                        }
+                        dataOffset = bodyStart + 8 + offset
+                        dataBytes = if (pipedAudio) -1L else chunkSize - 8 - offset
+                    }
+                    "CHAN" -> if (speakers == null) speakers = readSpeakers(reader, chunkSize)
                 }
-                "COMM" -> {
-                    if (common != null) {
-                        throw CorruptStreamException(
-                            "an AIFF file may contain only one 'COMM' chunk",
-                            chunkStart,
-                        )
-                    }
-                    if (isAifc && !sawAifcVersion) {
-                        throw CorruptStreamException(
-                            "the AIFF-C version chunk must precede its common chunk",
-                            chunkStart,
-                        )
-                    }
-                    common = readCommon(reader, chunkSize, isAifc, options)
-                }
-                "SSND" -> {
-                    if (dataOffset >= 0) {
-                        throw CorruptStreamException(
-                            "an AIFF file may contain only one 'SSND' chunk",
-                            chunkStart,
-                        )
-                    }
-                    if (chunkSize < 8) {
-                        throw CorruptStreamException("an 'SSND' chunk is at least 8 bytes", chunkStart)
-                    }
-                    val offset = reader.readU32Be()
-                    reader.readU32Be() // Block size, only meaningful with offset, and unused here.
-                    if (offset > chunkSize - 8) {
-                        throw CorruptStreamException(
-                            "the AIFF SSND offset $offset runs past its $chunkSize-byte chunk",
-                            chunkStart,
-                        )
-                    }
-                    dataOffset = bodyStart + 8 + offset
-                    dataBytes = chunkSize - 8 - offset
-                }
-            }
 
-            if (chunkId != "SSND" && reader.position > bodyEnd) {
-                throw CorruptStreamException(
-                    "the '$chunkId' parser read past its declared chunk body",
-                    chunkStart,
-                )
+                if (chunkId != "SSND" && reader.position > bodyEnd) {
+                    throw CorruptStreamException(
+                        "the '$chunkId' parser read past its declared chunk body",
+                        chunkStart,
+                    )
+                }
+                reader.seek(next)
+                if (sourceSize in 1..next) break
+                if (dataOffset >= 0 && common != null && (common.audioFormat.channels <= 2 || speakers != null)) break
+            } catch (damage: CorruptStreamException) {
+                if (!audioFound) throw damage
+                break
+            } catch (cut: TruncatedStreamException) {
+                if (!audioFound) throw cut
+                break
             }
-            reader.seek(next)
-            if (sourceSize in 1..next) break
-            if (dataOffset >= 0 && common != null) break
         }
 
         val comm = common ?: throw CorruptStreamException("the file has no 'COMM' chunk", 0)
@@ -180,21 +197,53 @@ internal object AiffReader {
         // truncated file is reported as truncated rather than quietly read as
         // a shorter one. See WaveReader for the same reasoning.
         val payload = if (dataBytes < 0) {
-            if (sourceSize >= 0) (sourceSize - dataOffset).coerceAtLeast(0L) else -1L
+            WaveForm.withoutAlignment(if (sourceSize >= 0) (sourceSize - dataOffset).coerceAtLeast(0L) else -1L, comm.sampleCodec, 2, atEnd = true)
         } else {
             dataBytes
         }
 
+        val (layout, sampleCodec) = arranged(comm, speakers)
         return ParsedStream(
             container = AudioContainer.AIFF,
             codec = comm.codec,
-            sampleCodec = comm.sampleCodec,
-            format = comm.audioFormat,
+            sampleCodec = sampleCodec,
+            format = AudioFormat(comm.audioFormat.sampleRate, layout),
             dataOffset = dataOffset,
             dataBytes = payload,
-            declaredFrames = comm.frames,
+            // sox writes both sizes before it knows them.
+            declaredFrames = comm.frames.takeIf { dataBytes >= 0 },
             bitDepth = comm.storedBitDepth,
         )
+    }
+
+    /**
+     * What a `CHAN` chunk says, which is Apple's channel layout structure as
+     * CAF's `chan` chunk holds it, or null when it is cut short.
+     */
+    private fun readSpeakers(reader: SourceReader, size: Long): Speakers? {
+        if (size < 12) return null
+        return try {
+            Speakers(reader.readU32Be(), reader.readI32Be())
+        } catch (_: TruncatedStreamException) {
+            null
+        }
+    }
+
+    /**
+     * The layout of the channels and the codec that puts them in its order.
+     *
+     * One or two channels need no statement. For more, speakers that are not
+     * stated are unknown, as in CAF: AIFF's own table of channel orders is not
+     * what programs write.
+     */
+    private fun arranged(common: Common, speakers: Speakers?): Pair<ChannelLayout, SampleCodec> {
+        val channels = common.audioFormat.channels
+        if (channels <= 2) return common.audioFormat.channelLayout to common.sampleCodec
+        val stored = speakers?.let { CafReader.storedOrder(it.tag, it.bitmap, channels) }
+        if (stored == null || stored.size != channels) return ChannelLayout.unknown(channels) to common.sampleCodec
+        if (AudioChannel.UNKNOWN in stored) return ChannelLayout.of(stored) to common.sampleCodec
+        val (canonical, codec) = ChannelReorderingCodec.canonicalOrder(common.sampleCodec, stored)
+        return ChannelLayout.of(canonical) to codec
     }
 
     private fun readCommon(
@@ -435,6 +484,8 @@ internal object AiffReader {
         val low = (mantissa ushr 1).toDouble() * 2.0 + (mantissa and 1L).toDouble()
         return sign * low * 2.0.pow(exponent - 16383 - 63)
     }
+
+    private class Speakers(val tag: Long, val bitmap: Int)
 
     private class Common(
         val codec: AudioCodec,

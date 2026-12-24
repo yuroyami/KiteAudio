@@ -496,11 +496,7 @@ internal object Mp4Codecs {
         if (chan.size < 16) throw CorruptStreamException("the 'chan' box is too short", offset)
         val tag = Mp4Box.readU32(chan, 4)
         val bitmap = Mp4Box.readU32(chan, 8).toInt()
-        val named = when ((tag ushr 16).toInt()) {
-            0 -> return null
-            1 -> ChannelLayout.fromWaveMask(bitmap, channels).channels
-            else -> CafReader.storedOrderForTag(tag) ?: return null
-        }
+        val named = CafReader.storedOrder(tag, bitmap, channels) ?: return null
         if (named.size != channels) throw CorruptStreamException("the 'chan' box names ${named.size} channels for $channels-channel audio", offset)
         if (named.filter { it != AudioChannel.UNKNOWN }.toSet().size != named.count { it != AudioChannel.UNKNOWN }) {
             throw CorruptStreamException("the 'chan' box names a speaker twice", offset)

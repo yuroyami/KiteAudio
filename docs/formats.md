@@ -18,6 +18,14 @@ complete support tables and how each format is checked against a reference decod
 | MPEG audio | Layers I, II and III (MP1, MP2 and MP3) on read, with gapless trimming and sample-accurate seeking; MPEG-1 Layer III on write, mono or stereo at 32, 44.1 and 48 kHz, at a constant or variable bitrate, gapless |
 
 RF64 and BW64 are read, and a WAV is written as RF64 automatically when it passes 4 GiB.
+An AIFF cannot pass 4 GiB: an encode whose length was not known stops at the last frame
+that fits, leaves a file that opens, and throws.
+
+A WAV that a recorder never finished, and a WAV or AIFF that sox wrote to a pipe, play to
+the end of the file. In both cases the header has a placeholder where the length belongs.
+
+AIFF states its speakers in a `CHAN` chunk. Three or more channels without one have
+unknown speakers, as in CAF.
 
 On reading, the AIFF-C compression types understood are `NONE`, `twos`, `sowt`, `raw `,
 `in24`, `in32`, `23ni`, `42ni`, `fl32`, `fl64`, `alaw`, `ulaw` and `ima4`. The reversed

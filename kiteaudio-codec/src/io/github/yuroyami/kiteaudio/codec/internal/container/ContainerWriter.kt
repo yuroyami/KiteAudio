@@ -44,6 +44,8 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
 internal object ContainerWriter {
 
     /** The largest value a 32-bit size field can hold. */
+    /** Core Audio's layout tag for speakers given as a bitmap, whose bits are those of a WAV mask. */
+    private const val CHANNEL_BITMAP_TAG = 0x1_0000L
     private const val MAX_32 = 0xFFFF_FFFFL
 
     fun write(
@@ -758,8 +760,12 @@ internal object ContainerWriter {
             compression = compression,
             compressionName = compressionName,
         )
+        // One or two channels need no speakers stated, and programs that see
+        // three or more without a CHAN chunk have to guess.
+        val speakers = format.channelLayout.waveMask.takeIf { format.channels > 2 && it != 0 }
         // Everything after the size field: the form type, the version chunk
-        // when this is AIFF-C, the common chunk, and the sound chunk with its two leading fields. Working it out now means a sink that cannot be
+        // when this is AIFF-C, the common chunk, the speakers, and the sound
+        // chunk with its two leading fields. Working it out now means a sink that cannot be
         // patched still gets a correct header.
         val totalAfterSize = exactDataBytes?.let {
             checkedSum(
@@ -769,6 +775,7 @@ internal object ContainerWriter {
                 8L,
                 commBody.size.toLong(),
                 (commBody.size % 2).toLong(),
+                if (speakers != null) 20L else 0L,
                 metadataBytes,
                 8L,
                 8L,
@@ -798,6 +805,13 @@ internal object ContainerWriter {
         val commAt = writer.position
         writer.writeBytes(commBody)
         if (commBody.size % 2 == 1) writer.writeU8(0)
+        if (speakers != null) {
+            writer.writeFourCc("CHAN")
+            writer.writeU32Be(12)
+            writer.writeU32Be(CHANNEL_BITMAP_TAG)
+            writer.writeU32Be(speakers.toLong())
+            writer.writeU32Be(0) // Channel descriptions.
+        }
 
         for (chunk in textChunks) writer.writeBytes(chunk)
         id3?.let {

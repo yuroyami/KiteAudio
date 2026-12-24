@@ -52,30 +52,28 @@ internal open class BlockStreamDecoder(
     private val framesPerBlock: Int = codec.framesPerBlock
     private val channels: Int = format.channels
 
+    /** The payload's stated length, or else what the source has left, or -1 when neither is known. */
+    private val payloadBytes: Long = when {
+        dataBytes >= 0 -> dataBytes
+        reader.size >= 0 -> (reader.size - dataOffset).coerceAtLeast(0L)
+        else -> -1L
+    }
+
     /**
      * Bytes of a last block the payload ends inside of, when the codec allows
      * its last block to end after its last whole sample; zero otherwise.
      */
-    private val shortTailBytes: Int = if (dataBytes >= 0) {
-        (dataBytes % blockBytes).toInt().takeIf { codec.framesInShortBlock(it) > 0 } ?: 0
+    private val shortTailBytes: Int = if (payloadBytes >= 0) {
+        (payloadBytes % blockBytes).toInt().takeIf { codec.framesInShortBlock(it) > 0 } ?: 0
     } else {
         0
     }
 
     /** Blocks the payload holds, counting a short last block. */
-    private val blockCount: Long = if (dataBytes >= 0) {
-        dataBytes / blockBytes + if (shortTailBytes > 0) 1 else 0
-    } else {
-        val sourceSize = reader.size
-        if (sourceSize < 0) Long.MAX_VALUE else (sourceSize - dataOffset).coerceAtLeast(0L) / blockBytes
-    }
+    private val blockCount: Long =
+        if (payloadBytes >= 0) payloadBytes / blockBytes + (if (shortTailBytes > 0) 1 else 0) else Long.MAX_VALUE
 
-    private val rawCapacityFrames: Long = when {
-        blockCount == Long.MAX_VALUE -> Long.MAX_VALUE
-        blockCount > Long.MAX_VALUE / framesPerBlock -> Long.MAX_VALUE
-        shortTailBytes > 0 -> (blockCount - 1) * framesPerBlock + codec.framesInShortBlock(shortTailBytes)
-        else -> blockCount * framesPerBlock
-    }
+    private val rawCapacityFrames: Long = (if (payloadBytes >= 0) codec.framesIn(payloadBytes) else null) ?: Long.MAX_VALUE
 
     private val capacityFrames: Long = when {
         rawCapacityFrames == Long.MAX_VALUE -> Long.MAX_VALUE
@@ -176,8 +174,7 @@ internal open class BlockStreamDecoder(
     private var intBuffer: IntArray? = null
     private var decodedAny = false
 
-    override val durationFrames: Long?
-        get() = if (totalFrames == Long.MAX_VALUE) null else totalFrames
+    override val durationFrames: Long? get() = info.durationFrames
 
     final override var positionFrames: Long = 0L
         private set

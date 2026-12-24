@@ -18,7 +18,6 @@ import io.github.yuroyami.kiteaudio.codec.internal.codec.PcmLayout
 import io.github.yuroyami.kiteaudio.codec.internal.codec.SampleCodec
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.core.AudioFormat
-import io.github.yuroyami.kiteaudio.core.ChannelLayout
 
 /**
  * Reads RIFF WAVE, and the two ways the format was extended past its limits.
@@ -74,7 +73,8 @@ internal object WaveReader {
         var chunkIndex = 0
 
         val sourceSize = reader.size
-        var declaredRiffEnd = if (isRf64 || declaredRiffSize == 0xFFFF_FFFFL) {
+        // A writer that never came back to the header leaves 0 or -1 here.
+        var declaredRiffEnd = if (isRf64 || declaredRiffSize == 0L || declaredRiffSize == 0xFFFF_FFFFL) {
             -1L
         } else {
             declaredRiffSize + 8L
@@ -99,7 +99,13 @@ internal object WaveReader {
                 // A chunk header is eight bytes. Stopping when exactly eight are
                 // left would skip a final zero-length chunk, and an empty 'data'
                 // chunk is exactly that.
-                if (riffEnd in 1 until reader.position + 8) break
+                if (riffEnd in 1 until reader.position + 8) {
+                    // A form that ends before its audio while the file goes on
+                    // has the size of a file that was never finished.
+                    if (audioFound || isRf64 || declaredRiffEnd < 0 || sourceSize in 0..declaredRiffEnd) break
+                    declaredRiffEnd = -1L
+                    riffEnd = sourceSize
+                }
                 if (sourceSize in 1 until reader.position + 8) break
                 val chunkId = try {
                     reader.readFourCc()
@@ -140,8 +146,8 @@ internal object WaveReader {
                 // body. Physical EOF is left for the decoder so tolerant mode can
                 // salvage a truncated payload, but no chunk may escape the form
                 // boundary stated by the container itself.
-                val unknownDataSize =
-                    !isRf64 && chunkId == "data" && chunkSize == 0xFFFF_FFFFL
+                val unknownDataSize = !isRf64 && chunkId == "data" && dataOffset < 0 &&
+                    isUnknownDataSize(reader, bodyStart, chunkSize, fmt)
                 if (!unknownDataSize && chunkSize > Long.MAX_VALUE - bodyStart) {
                     throw CorruptStreamException("chunk '$chunkId' size overflows 64 bits", chunkStart)
                 }
@@ -160,10 +166,14 @@ internal object WaveReader {
                     throw CorruptStreamException("chunk '$chunkId' does not advance", chunkStart)
                 }
                 if (!unknownDataSize && declaredRiffEnd >= 0 && next > declaredRiffEnd) {
-                    throw CorruptStreamException(
-                        "RIFF chunk '$chunkId' extends past the end of its enclosing form",
-                        chunkStart,
-                    )
+                    if (audioFound || isRf64 || sourceSize in 0..declaredRiffEnd) {
+                        throw CorruptStreamException(
+                            "RIFF chunk '$chunkId' extends past the end of its enclosing form",
+                            chunkStart,
+                        )
+                    }
+                    declaredRiffEnd = -1L
+                    riffEnd = sourceSize
                 }
 
                 when (chunkId) {
@@ -211,7 +221,7 @@ internal object WaveReader {
                     // Only the first payload is the audio.
                     "data" -> if (dataOffset < 0) {
                         dataOffset = bodyStart
-                        dataBytes = chunkSize
+                        dataBytes = if (unknownDataSize) -1L else chunkSize
                     }
                     "fact" -> if (chunkSize >= 4 && factFrames == null) factFrames = reader.readU32Le()
                 }
@@ -247,14 +257,20 @@ internal object WaveReader {
         // exception is the placeholder a program writing to a pipe leaves
         // behind, which means the length was never known.
         val payload = when {
-            dataBytes < 0 -> available
-            dataBytes == 0xFFFF_FFFFL -> available
-            else -> dataBytes
+            dataBytes < 0 -> WaveForm.withoutAlignment(available, format.sampleCodec, alignment = 2, atEnd = true)
+            else -> WaveForm.withoutAlignment(
+                dataBytes, format.sampleCodec, alignment = 2,
+                atEnd = dataOffset + dataBytes == declaredRiffEnd || dataOffset + dataBytes == sourceSize,
+            )
         }
 
-        val declaredFrames = ds64?.sampleCount
-            ?: factFrames
-                ?.takeIf { format.codec != AudioCodec.PCM_INTEGER && format.codec != AudioCodec.PCM_FLOAT }
+        // Only a coding that pads its last block needs a stated count; for the
+        // others the size of the audio is the length. RF64 keeps the count in
+        // ds64, and BW64 has none there: ITU-R BS.2088 has readers ignore it.
+        val counted = if (riffId == "RF64") ds64?.sampleCount ?: factFrames else factFrames
+        val declaredFrames = counted?.takeIf {
+            dataBytes >= 0 && format.sampleCodec.framesPerBlock > 1 && it != 0xFFFF_FFFFL && (it > 0 || payload == 0L)
+        }
 
         return ParsedStream(
             container = if (isRf64) AudioContainer.RF64 else AudioContainer.WAV,
@@ -266,6 +282,28 @@ internal object WaveReader {
             declaredFrames = declaredFrames,
             bitDepth = format.storedBitDepth,
         )
+    }
+
+    /**
+     * True when a `data` size states nothing: -1, the size sox writes to a
+     * pipe when the file is shorter, or 0 in front of bytes that are no other
+     * chunk, which an interrupted recorder leaves.
+     */
+    private fun isUnknownDataSize(reader: SourceReader, bodyStart: Long, size: Long, format: WaveFormat?): Boolean {
+        if (size == 0xFFFF_FFFFL) return true
+        val left = if (reader.size >= 0) reader.size - bodyStart else Long.MAX_VALUE
+        if (size > 0) {
+            return format != null && (reader.size < 0 || size > left) &&
+                WaveForm.isPipeSize(size, WaveForm.WAVE_PIPE_BYTES, format.sampleCodec.blockBytes)
+        }
+        val head = ByteArray(9)
+        reader.seek(bodyStart)
+        val got = reader.readSome(head, 0, head.size)
+        reader.seek(bodyStart)
+        if (got < head.size) return false
+        val named = (0 until 4).all { head[it] in 0x20..0x7E }
+        val following = (4 until 8).fold(0L) { sum, i -> sum or ((head[i].toLong() and 0xFF) shl (8 * (i - 4))) }
+        return !(named && following <= left - 8)
     }
 
     private fun readDs64(
@@ -362,7 +400,6 @@ internal object WaveReader {
                 )
             }
             channelMask = reader.readI32Le()
-            validateChannelMask(channelMask, channels, start)
             val guidTag = reader.readU16Le()
             val guidRest = reader.readBytes(14)
             if (!guidRest.contentEquals(KSDATAFORMAT_SUFFIX)) {
@@ -384,12 +421,7 @@ internal object WaveReader {
             ByteArray(0)
         }
 
-        val layout = if (channelMask != 0) {
-            ChannelLayout.fromWaveMask(channelMask, channels)
-        } else {
-            ChannelLayout.canonical(channels)
-        }
-        val audioFormat = AudioFormat(sampleRate, layout)
+        val audioFormat = AudioFormat(sampleRate, WaveForm.layoutOf(channelMask, channels))
 
         val result = when (formatTag) {
             FORMAT_PCM -> {
@@ -594,23 +626,6 @@ internal object WaveReader {
         }
     }
 
-    private fun validateChannelMask(mask: Int, channels: Int, at: Long) {
-        if (mask == 0) return
-        if (mask and KNOWN_SPEAKER_MASK.inv() != 0) {
-            throw CorruptStreamException(
-                "WAVE channel mask 0x${mask.toUInt().toString(16)} sets reserved speaker bits",
-                at,
-            )
-        }
-        val named = mask.countOneBits()
-        if (named != channels) {
-            throw CorruptStreamException(
-                "WAVE channel mask names $named speakers for $channels channels",
-                at,
-            )
-        }
-    }
-
     private class Ds64(
         val riffSize: Long,
         val dataSize: Long,
@@ -626,6 +641,4 @@ internal object WaveReader {
         val sampleCodec: SampleCodec,
         val storedBitDepth: Int?,
     )
-
-    private const val KNOWN_SPEAKER_MASK = 0x0003_FFFF
 }

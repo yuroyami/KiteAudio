@@ -55,12 +55,6 @@ internal object AuReader {
         if (headerSize < 24) {
             throw CorruptStreamException("an AU header is at least 24 bytes, this one says $headerSize", 4)
         }
-        if (headerSize % 8 != 0L) {
-            throw CorruptStreamException(
-                "an AU data offset must be a multiple of 8, this one is $headerSize",
-                4,
-            )
-        }
 
         val sourceSize = reader.size
         if (sourceSize >= 0 && headerSize > sourceSize) {

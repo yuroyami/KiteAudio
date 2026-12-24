@@ -161,6 +161,8 @@ internal object CafReader {
                 val left = size - reader.position
                 if (left == 0L) break
                 if (left < 12L) {
+                    // sox adds a byte after audio of odd size.
+                    if (description != null && dataOffset >= 0) break
                     throw TruncatedStreamException(
                         "the CAF file ends inside a chunk header",
                         reader.position,
@@ -169,9 +171,16 @@ internal object CafReader {
             } else if (reader.exhausted()) {
                 break
             }
-            val chunkType = reader.readFourCc()
-            val chunkStart = reader.position - 4
-            val chunkSize = reader.readI64Be()
+            val chunkStart = reader.position
+            val chunkType: String
+            val chunkSize: Long
+            try {
+                chunkType = reader.readFourCc()
+                chunkSize = reader.readI64Be()
+            } catch (cut: TruncatedStreamException) {
+                if (description != null && dataOffset >= 0) break
+                throw cut
+            }
             val bodyStart = reader.position
             if (chunkIndex == 0 && chunkType != "desc") {
                 throw CorruptStreamException(
@@ -740,6 +749,17 @@ internal object CafReader {
                     "$expectedBytesPerPacket bytes and $expectedFramesPerPacket frames per packet",
             )
         }
+    }
+
+    /**
+     * The speakers of [channels] channels under a Core Audio channel layout,
+     * in stored order, or null for one that states them another way or that
+     * cannot be mapped without a guess.
+     */
+    fun storedOrder(tag: Long, bitmap: Int, channels: Int): List<AudioChannel>? = when ((tag ushr 16).toInt()) {
+        0 -> null
+        1 -> ChannelLayout.fromWaveMask(bitmap, channels).channels
+        else -> storedOrderForTag(tag)
     }
 
     /**

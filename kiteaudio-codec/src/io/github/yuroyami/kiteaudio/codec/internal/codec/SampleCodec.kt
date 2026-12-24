@@ -43,6 +43,13 @@ internal interface SampleCodec {
      */
     fun framesInShortBlock(bytes: Int): Int = 0
 
+    /** Frames a payload of [bytes] bytes holds, a short last block included, or null past 64 bits. */
+    fun framesIn(bytes: Long): Long? {
+        val blocks = bytes / blockBytes
+        if (blocks >= Long.MAX_VALUE / framesPerBlock) return null
+        return blocks * framesPerBlock + framesInShortBlock((bytes % blockBytes).toInt())
+    }
+
     /** Forgets the state carried from block to block, before decoding from somewhere new. */
     fun reset() = Unit
 

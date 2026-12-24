@@ -272,7 +272,7 @@ class WaveTest {
     }
 
     @Test
-    fun anExtensibleChannelMaskMustMatchTheChannelCount() {
+    fun anExtensibleChannelMaskNeedNotNameEveryChannel() {
         val format = AudioFormat(48_000, ChannelLayout.SURROUND_5_1)
         val file = AudioKodec.encode(
             FloatArray(6),
@@ -288,7 +288,10 @@ class WaveTest {
         file[fmtAt + 30] = 0
         file[fmtAt + 31] = 0
 
-        assertFailsWith<CorruptStreamException> { AudioKodec.probe(file) }
+        assertEquals(
+            ChannelLayout.of(listOf(AudioChannel.FRONT_LEFT) + List(5) { AudioChannel.UNKNOWN }),
+            AudioKodec.probe(file).format.channelLayout,
+        )
     }
 
     @Test

@@ -13,7 +13,6 @@ import io.github.yuroyami.kiteaudio.codec.internal.codec.PcmLayout
 import io.github.yuroyami.kiteaudio.codec.internal.codec.SampleCodec
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.core.AudioFormat
-import io.github.yuroyami.kiteaudio.core.ChannelLayout
 
 /**
  * Reads Sony Wave64.
@@ -46,6 +45,9 @@ internal object Wave64Reader {
         0x00, 0xAA.toByte(), 0x00, 0x38, 0x9B.toByte(), 0x71,
     )
 
+    /** Every chunk starts at a multiple of this. */
+    private const val ALIGNMENT = 8
+
     private const val FORMAT_PCM = 0x0001
     private const val FORMAT_IEEE_FLOAT = 0x0003
     private const val FORMAT_ALAW = 0x0006
@@ -65,7 +67,9 @@ internal object Wave64Reader {
                 16,
             )
         }
-        if (!options.tolerant && reader.size >= 0 && declaredSize > reader.size) {
+        // The last chunk may lack its padding, so a whole file can be up to
+        // seven bytes short of the stated size.
+        if (!options.tolerant && reader.size >= 0 && declaredSize - ALIGNMENT >= reader.size) {
             throw TruncatedStreamException(
                 "the Wave64 header declares $declaredSize bytes but only ${reader.size} exist",
                 16,
@@ -117,7 +121,8 @@ internal object Wave64Reader {
             if (chunkSize > Long.MAX_VALUE - chunkStart) {
                 throw CorruptStreamException("a Wave64 chunk size overflows 64 bits", chunkStart)
             }
-            var next = chunkStart + chunkSize
+            val bodyEnd = chunkStart + chunkSize
+            var next = bodyEnd
             val pad = next % 8
             if (pad != 0L) {
                 val padding = 8 - pad
@@ -132,17 +137,19 @@ internal object Wave64Reader {
             if (next <= chunkStart) {
                 throw CorruptStreamException("a Wave64 chunk does not advance", chunkStart)
             }
-            if (next > formEnd) {
+            if (bodyEnd > formEnd) {
                 throw CorruptStreamException(
                     "a Wave64 chunk extends past the end of its enclosing form",
                     chunkStart,
                 )
             }
-            if (sourceSize >= 0 && next > sourceSize &&
+            if (sourceSize >= 0 && bodyEnd > sourceSize &&
                 (!options.tolerant || !isWave64Guid(guid, "data"))
             ) {
                 throw TruncatedStreamException("a Wave64 chunk extends past end of input", chunkStart)
             }
+            // sox writes no padding after the last chunk.
+            if (next > formEnd) next = formEnd
 
             when {
                 isWave64Guid(guid, "fmt ") -> {
@@ -179,7 +186,10 @@ internal object Wave64Reader {
         val payload = if (dataBytes < 0) {
             if (sourceSize >= 0) (sourceSize - dataOffset).coerceAtLeast(0L) else -1L
         } else {
-            dataBytes
+            WaveForm.withoutAlignment(
+                dataBytes, format.sampleCodec, ALIGNMENT,
+                atEnd = dataOffset + dataBytes == formEnd || dataOffset + dataBytes == sourceSize,
+            )
         }
 
         return ParsedStream(
@@ -253,7 +263,6 @@ internal object Wave64Reader {
                 )
             }
             channelMask = reader.readI32Le()
-            validateChannelMask(channelMask, channels, start)
             formatTag = reader.readU16Le()
             val guidSuffix = reader.readBytes(14)
             if (!guidSuffix.contentEquals(KSDATAFORMAT_SUFFIX)) {
@@ -264,12 +273,7 @@ internal object Wave64Reader {
             }
         }
 
-        val layout = if (channelMask != 0) {
-            ChannelLayout.fromWaveMask(channelMask, channels)
-        } else {
-            ChannelLayout.canonical(channels)
-        }
-        val audioFormat = AudioFormat(sampleRate, layout)
+        val audioFormat = AudioFormat(sampleRate, WaveForm.layoutOf(channelMask, channels))
 
         val result = when (formatTag) {
             FORMAT_PCM -> {
@@ -364,23 +368,4 @@ internal object Wave64Reader {
         val sampleCodec: SampleCodec,
         val storedBitDepth: Int?,
     )
-
-    private fun validateChannelMask(mask: Int, channels: Int, at: Long) {
-        if (mask == 0) return
-        if (mask and KNOWN_SPEAKER_MASK.inv() != 0) {
-            throw CorruptStreamException(
-                "Wave64 channel mask 0x${mask.toUInt().toString(16)} sets reserved speaker bits",
-                at,
-            )
-        }
-        val named = mask.countOneBits()
-        if (named != channels) {
-            throw CorruptStreamException(
-                "Wave64 channel mask names $named speakers for $channels channels",
-                at,
-            )
-        }
-    }
-
-    private const val KNOWN_SPEAKER_MASK = 0x0003_FFFF
 }

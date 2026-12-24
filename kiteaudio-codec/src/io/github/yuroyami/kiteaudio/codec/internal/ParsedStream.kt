@@ -32,29 +32,26 @@ internal class ParsedStream(
     /** Decoded frames at the start that are codec priming rather than audio. */
     val trimStartFrames: Long = 0L,
 ) {
-    /** Frames the payload holds, working it out from its size when needed. */
+    /** Bytes of audio that are there: what the container states, but no more than the source has. */
+    private fun presentBytes(reader: SourceReader): Long {
+        val size = reader.size
+        if (size < 0) return dataBytes
+        val left = (size - dataOffset).coerceAtLeast(0L)
+        return if (dataBytes >= 0) minOf(dataBytes, left) else left
+    }
+
+    /** Frames that can be played, or null when the payload runs to an end nobody knows. */
     fun frameCount(reader: SourceReader): Long? {
-        declaredFrames?.let { return it }
-        val bytes = if (dataBytes >= 0) {
-            dataBytes
-        } else {
-            val size = reader.size
-            if (size < 0) return null
-            (size - dataOffset).coerceAtLeast(0L)
-        }
-        val blocks = bytes / sampleCodec.blockBytes
-        if (blocks > Long.MAX_VALUE / sampleCodec.framesPerBlock) return null
-        return (blocks * sampleCodec.framesPerBlock - trimStartFrames).coerceAtLeast(0L)
+        val bytes = presentBytes(reader)
+        if (bytes < 0) return declaredFrames
+        val coded = sampleCodec.framesIn(bytes) ?: return declaredFrames
+        val held = (coded - trimStartFrames).coerceAtLeast(0L)
+        return declaredFrames?.coerceIn(0L, held) ?: held
     }
 
     fun toInfo(reader: SourceReader): AudioInfo {
         val frames = frameCount(reader)
-        val bytes = if (dataBytes >= 0) {
-            dataBytes
-        } else {
-            val size = reader.size
-            if (size < 0) -1L else (size - dataOffset).coerceAtLeast(0L)
-        }
+        val bytes = presentBytes(reader)
         val bitrate = if (frames != null && frames > 0 && bytes > 0) {
             val seconds = frames.toDouble() / format.sampleRate
             if (seconds > 0) {

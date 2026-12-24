@@ -65,8 +65,9 @@ storage count towards `DecodeOptions.maxAllocationBytes`.
 
 The channel layout of the source is never silently relabeled. WAV PCM and float keep
 any positional layout that follows the speaker-bit order of WAV, including custom mono
-and stereo masks. AIFF and AU store only a channel count, compressed WAV has no mask in
-this writer, and FLAC and Vorbis fix the layout for each channel count. WavPack keeps the
+and stereo masks. AIFF takes the canonical layout of its channel count and states it in a
+`CHAN` chunk from three channels on. AU stores only a channel count, compressed WAV has no
+mask in this writer, and FLAC and Vorbis fix the layout for each channel count. WavPack keeps the
 speakers of a WAV mask in the mask's order, followed by any unassigned channels. Encoding
 refuses a layout that the target cannot represent before it writes any bytes.
 

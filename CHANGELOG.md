@@ -102,6 +102,28 @@
 - `AudioKodec.writeTags` refuses a file it does not recognize when that file carries no tag. It put
   an ID3 tag in front of anything, which broke MP4 files that start with a `styp` box. Those are now
   recognized as MP4.
+- A Wave64 or CAF file that sox wrote with an odd number of audio bytes opens, and so does an AU
+  file whose audio starts at an offset that is not a multiple of 8. Alignment bytes that ffmpeg and
+  sox count as audio in 24-bit and GSM files no longer make a strict decode fail.
+- WAV files whose sizes were never written, or were written by sox to a pipe, play to the end of the
+  file. Sizes of piped sox AIFF files are recognized too.
+- `AudioInfo.durationFrames` and `dataSize` of a WAV, Wave64, AIFF, CAF or AU file that was cut
+  short now give what the file holds and not what its header promises. A strict decode still throws.
+- The frame count that RF64, BW64 and `fact` state is used only for codings with padded blocks, such
+  as ADPCM and GSM, and the field is ignored in BW64. A wrong count no longer shortens PCM, A-law or
+  mu-law.
+- A WAV or Wave64 channel mask that names more or fewer speakers than there are channels, or
+  reserved bits, is read as `ChannelLayout.fromWaveMask` documents instead of being refused.
+- AIFF reads its speakers from the `CHAN` chunk and writes that chunk for three or more channels.
+  Without it, three or more channels are now `UNKNOWN`; they were given the canonical layout before.
+- A last G.726 block that is cut short counts in `durationFrames`, so the length matches what is
+  decoded.
+- DSF and DSDIFF files behind an ID3v2 tag decode from the right place; they gave noise before.
+  Missing DSD bytes are reported instead of being replaced with zeros.
+- An encode to WAV that passes 4 GiB is marked as RF64 at its own start when the sink already held
+  other bytes.
+- An AIFF encode of unknown length stops at the last frame that fits into 4 GiB, before it writes
+  more, and leaves a valid file.
 
 ## 0.4.0 - 2026-12-05
 

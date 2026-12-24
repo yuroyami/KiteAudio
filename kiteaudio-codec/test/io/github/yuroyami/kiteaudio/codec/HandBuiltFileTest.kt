@@ -170,7 +170,10 @@ class HandBuiltFileTest {
 
         val wave = AudioKodec.encode(samples, AudioFormat(44_100, 1), EncodeTarget.wav())
         writeU32Le(wave, 4, readU32Le(wave, 4) - 2L)
-        assertFailsWith<CorruptStreamException> { AudioKodec.probe(wave) }
+        // The file goes on past that size, so it was never brought up to date.
+        assertEquals(3L, AudioKodec.probe(wave).durationFrames)
+        // Without anything behind the form, the audio does escape it.
+        assertFailsWith<CorruptStreamException> { AudioKodec.probe(wave.copyOf(wave.size - 2)) }
 
         val aiff = AudioKodec.encode(samples, AudioFormat(44_100, 1), EncodeTarget.aiff())
         writeU32Be(aiff, 4, readU32Be(aiff, 4) - 2L)
@@ -311,7 +314,7 @@ class HandBuiltFileTest {
         for (packets in intArrayOf(3, -1)) {
             for (bytes in intArrayOf(68, 85)) {
                 val file = buildAiffC("ima4", 22_050, 1, packets, ByteArray(bytes))
-                assertEquals((packets.toLong() and 0xFFFF_FFFFL) * 64, AudioKodec.probe(file).durationFrames)
+                assertEquals(128L, AudioKodec.probe(file).durationFrames)
                 assertFailsWith<TruncatedStreamException> { AudioKodec.open(file).close() }
                 AudioKodec.open(file, tolerant).use { assertEquals(128L, it.durationFrames) }
                 assertEquals(128, AudioKodec.decode(file, tolerant).frames)

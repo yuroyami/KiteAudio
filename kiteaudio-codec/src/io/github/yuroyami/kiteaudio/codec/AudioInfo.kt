@@ -23,6 +23,9 @@ public class AudioInfo(
      * out would mean decoding. A CAF ALAC packet table can count a short final
      * packet as a full one, overstating this value from [AudioKodec.probe].
      * [AudioKodec.open] checks that packet and reports its actual length.
+     * A header of WAV, AIFF, CAF, AU or Wave64 that states more audio than the
+     * file has counts only for what is there; decoding such a file strictly
+     * still raises [TruncatedStreamException].
      */
     public val durationFrames: Long?,
     /**
