@@ -222,7 +222,7 @@ final class io.github.yuroyami.kiteaudio.synth/Lfo { // io.github.yuroyami.kitea
 final class io.github.yuroyami.kiteaudio.synth/LowPassFilter { // io.github.yuroyami.kiteaudio.synth/LowPassFilter|null[0]
     constructor <init>() // io.github.yuroyami.kiteaudio.synth/LowPassFilter.<init>|<init>(){}[0]
 
-    final var bypassed // io.github.yuroyami.kiteaudio.synth/LowPassFilter.bypassed|{}bypassed[0]
+    final val bypassed // io.github.yuroyami.kiteaudio.synth/LowPassFilter.bypassed|{}bypassed[0]
         final fun <get-bypassed>(): kotlin/Boolean // io.github.yuroyami.kiteaudio.synth/LowPassFilter.bypassed.<get-bypassed>|<get-bypassed>(){}[0]
 
     final fun process(kotlin/Float): kotlin/Float // io.github.yuroyami.kiteaudio.synth/LowPassFilter.process|process(kotlin.Float){}[0]
