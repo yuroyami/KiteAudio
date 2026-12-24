@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The mu-law encoder takes the nearest of the 255 values for both signs. Before, negative samples were
+  rounded away from zero, which added an offset and up to 3.6 dB of noise. Both G.711 encoders round
+  floats to 16 bits instead of cutting them off.
 - An MP3 cut out of a longer one keeps its full length: the first frames, whose data stayed behind,
   are silent instead of missing. The same cut in MP4 or Matroska decodes instead of throwing.
 - MP3 seeks start as far back as the bit reservoir reaches, so they are exact at 8 kbit/s too. All

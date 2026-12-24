@@ -95,6 +95,24 @@ class FfmpegOracleTest {
         }
     }
 
+    /** Encodes every 16-bit sample in both encoders. A tie between two values may go either way. */
+    @Test
+    fun theMuLawEncoderIsNeverFurtherOffThanFfmpeg() {
+        val ffmpeg = ffmpeg ?: return skip()
+        val samples = FloatArray(65_536) { (it - 32_768) / 32_768f }
+        val format = AudioFormat(8_000, 1)
+        val source = temp("mulaw_source.wav").also { it.writeBytes(AudioKodec.encode(samples, format, EncodeTarget.wav(16))) }
+        val coded = temp("mulaw_ffmpeg.wav")
+        run(listOf(ffmpeg, "-v", "error", "-y", "-i", source.path, "-c:a", "pcm_mulaw", coded.path))
+        val theirs = AudioKodec.decode(coded.readBytes()).samples
+        val ours = decodeWithFfmpeg(ffmpeg, temp("mulaw_ours.wav").also { it.writeBytes(AudioKodec.encode(samples, format, EncodeTarget.wavMuLaw())) })
+        assertEquals(samples.size, theirs.size)
+        assertEquals(samples.size, ours.size)
+        for (i in samples.indices) {
+            assertTrue(abs(ours[i] - samples[i]) <= abs(theirs[i] - samples[i]), "sample ${i - 32_768}: ${ours[i] * 32_768f}, ffmpeg ${theirs[i] * 32_768f}")
+        }
+    }
+
     @Test
     fun adpcmDecodingMatchesFfmpegSampleForSample() {
         val ffmpeg = ffmpeg ?: return skip()

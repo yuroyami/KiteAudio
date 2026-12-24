@@ -82,8 +82,8 @@ iOS simulator and MinGW x64.
 |---|---|---|---|
 | **PCM integer** | ✅ | ✅ | 8, 16, 24 and 32-bit, little and big-endian, signed and unsigned. 8-bit is unsigned in WAV and signed in AIFF and AU, as each format requires. Exact through `IntPcmAccess` at every depth |
 | **PCM float** | ✅ | ✅ | 32 and 64-bit IEEE 754, little and big-endian |
-| **A-law** | ✅ | ✅ | ITU-T G.711. Bit-identical to ffmpeg in both directions |
-| **mu-law** | ✅ | ✅ | ITU-T G.711. Bit-identical to ffmpeg in both directions |
+| **A-law** | ✅ | ✅ | ITU-T G.711. Decodes bit-identically to ffmpeg |
+| **mu-law** | ✅ | ✅ | ITU-T G.711. Decodes bit-identically to ffmpeg. The encoder takes the value nearest to the 16-bit sample. The Recommendation's encoder differs from that for a few samples at the start of each segment |
 | **IMA ADPCM (WAV)** | ✅ | ✅ | Block header per channel, four-byte groups, low nibble first |
 | **IMA ADPCM (QuickTime `ima4`)** | ✅ | ❌ | 34-byte packets of 64 frames, one packet per channel |
 | **Microsoft ADPCM** | ✅ | ✅ | The seven standard coefficient sets, plus a table that the file carries |

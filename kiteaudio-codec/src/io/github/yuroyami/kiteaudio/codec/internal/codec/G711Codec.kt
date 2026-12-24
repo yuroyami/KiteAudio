@@ -1,5 +1,8 @@
 package io.github.yuroyami.kiteaudio.codec.internal.codec
 
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 /**
  * ITU-T G.711 mu-law and A-law: one byte per sample, logarithmic.
  *
@@ -71,12 +74,7 @@ internal class G711Codec(
         var output = outOffset
         repeat(samples) {
             val v = src[input++]
-            val linear = when {
-                v.isNaN() -> 0
-                v <= -1f -> -32_768
-                v >= 1f -> 32_767
-                else -> (v * 32_768f).toInt().coerceIn(-32_768, 32_767)
-            }
+            val linear = if (v.isNaN()) 0 else (v.toDouble() * 32_768.0).roundToInt().coerceIn(-32_768, 32_767)
             out[output++] = (if (aLaw) encodeALaw(linear) else encodeMuLaw(linear)).toByte()
         }
         return samples
@@ -84,18 +82,13 @@ internal class G711Codec(
 
     internal companion object {
 
-        /** Segment ends for mu-law encoding, in the 14-bit domain. */
-        private val MU_SEGMENT_ENDS = intArrayOf(
-            0x3F, 0x7F, 0xFF, 0x1FF, 0x3FF, 0x7FF, 0xFFF, 0x1FFF,
-        )
-
         /** Segment ends for A-law encoding, in the 13-bit domain. */
         private val A_SEGMENT_ENDS = intArrayOf(
             0x1F, 0x3F, 0x7F, 0xFF, 0x1FF, 0x3FF, 0x7FF, 0xFFF,
         )
 
         private const val MU_BIAS = 0x84
-        private const val MU_CLIP = 8159
+        private const val MU_CLIP = 0x7FFF - MU_BIAS
 
         val MU_LAW_TABLE: IntArray = IntArray(256) { decodeMuLaw(it) }
 
@@ -126,23 +119,25 @@ internal class G711Codec(
             return if (toggled and 0x80 != 0) value else -value
         }
 
-        /** Compresses a signed 16-bit sample to one mu-law byte. */
+        /**
+         * Compresses a signed 16-bit sample to the mu-law byte whose value is
+         * nearest to it.
+         *
+         * The magnitude is taken from all 16 bits, so a sample and its
+         * negative differ in the sign bit alone. A sample halfway between two
+         * values takes the larger one. The Recommendation draws the line
+         * between two segments a little lower, at the start of the upper one,
+         * where the smaller value is still the nearer.
+         */
         fun encodeMuLaw(sample: Int): Int {
-            // mu-law works in a 14-bit domain.
-            var value = sample shr 2
-            val mask: Int
-            if (value < 0) {
-                value = -value
-                mask = 0x7F
-            } else {
-                mask = 0xFF
-            }
-            if (value > MU_CLIP) value = MU_CLIP
-            value += MU_BIAS shr 2
-            val segment = segmentOf(value, MU_SEGMENT_ENDS)
-            if (segment >= 8) return 0x7F xor mask
-            val code = (segment shl 4) or ((value shr (segment + 1)) and 0x0F)
-            return code xor mask
+            val biased = abs(sample).coerceAtMost(MU_CLIP) + MU_BIAS
+            // The biased magnitudes of a segment start at 128 shl segment.
+            val segment = 24 - biased.countLeadingZeroBits()
+            var code = (segment shl 4) or ((biased shr (segment + 3)) and 0x0F)
+            // Steps double from one segment to the next, so the last value of the segment
+            // below stays the nearer one for an eighth of this segment's first step.
+            if (segment > 0 && biased - (128 shl segment) < (1 shl segment)) code--
+            return code xor (if (sample < 0) 0x7F else 0xFF)
         }
 
         /** Compresses a signed 16-bit sample to one A-law byte. */

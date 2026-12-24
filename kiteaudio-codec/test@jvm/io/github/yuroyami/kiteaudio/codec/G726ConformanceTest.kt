@@ -122,7 +122,12 @@ class G726ConformanceTest {
             val negative = sr < 0
             // The Recommendation's magnitude, (65536 - SR) & 32767, which takes -32768 to zero.
             val im = if (negative) -sr and 32767 else sr
-            if (law == MU) return G711Codec.encodeMuLaw(if (negative) -(im shl 2) else im shl 2)
+            if (law == MU) {
+                // The Recommendation decides at the start of a segment, where AudioKodec's encoder takes the nearest value.
+                val biased = im.coerceAtMost(8158) + 33
+                val s = 26 - biased.countLeadingZeroBits()
+                return ((s shl 4) or ((biased shr (s + 1)) and 15)) xor (if (negative) 0x7F else 0xFF)
+            }
             val imag = if (negative) (im + 1) shr 1 else im shr 1
             // A negative magnitude on a decision value belongs to the interval below it, as Table 15 shows.
             val level = if (negative) (imag - 1).coerceAtLeast(0) else imag
