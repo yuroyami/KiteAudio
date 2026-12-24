@@ -215,6 +215,8 @@
   FLAC read most of the file. With `allowSlowSeek = false`, a seek that would have to scan is refused.
 - A Vorbis file with a codebook that has no used entry decodes when no packet reads from that codebook. It
   was refused, and libvorbis plays it.
+- `OpusPacketEncoder` refuses 2.5 ms frames at a constant rate below 8,000 bit/s in its constructor. It
+  accepted them and then failed on every frame.
 
 ## 0.4.0 - 2026-12-05
 

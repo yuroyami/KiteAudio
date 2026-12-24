@@ -49,6 +49,32 @@ class OpusPacketCodecTest {
         }
     }
 
+    /** Every corner of the range that the documentation states either works or is refused by the constructor. */
+    @Test
+    fun everyAcceptedSettingEncodesAFrameThatDecodes() {
+        var refused = 0
+        for (channels in 1..2) for (bitrate in intArrayOf(6_000, 7_999, 8_000, 510_000)) {
+            for (frameSamples in intArrayOf(120, 240, 480, 960)) for (vbr in listOf(true, false)) {
+                val what = "$channels channels, $bitrate bit/s, $frameSamples samples, vbr $vbr"
+                val encoder = try {
+                    OpusPacketEncoder(channels, bitrate, frameSamples, vbr = vbr)
+                } catch (_: IllegalArgumentException) {
+                    assertTrue(!vbr && frameSamples == 120 && bitrate < 8_000, "$what is refused")
+                    refused++
+                    continue
+                }
+                val decoder = OpusPacketDecoder(channels = channels)
+                val packet = ByteArray(OpusPacketEncoder.MAX_PACKET_BYTES)
+                val input = tone(3 * frameSamples * channels, 1_000.0, 48_000)
+                for (frame in 0 until 3) {
+                    val length = encoder.encode(input, frame * frameSamples * channels, packet)
+                    assertEquals(frameSamples, decoder.decode(packet, 0, length, FloatArray(960 * channels)), what)
+                }
+            }
+        }
+        assertEquals(4, refused, "two bit rates in mono and stereo")
+    }
+
     @Test
     fun aBadFrameSizeIsRefused() {
         assertFailsWith<IllegalArgumentException> { OpusPacketEncoder(frameSamples = 1000) }

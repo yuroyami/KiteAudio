@@ -277,7 +277,7 @@ and `conceal` in place of each packet that did not arrive:
 | Option of `OpusPacketEncoder` | Effect |
 |---|---|
 | `channels` | 1 (default) or 2 |
-| `bitrate` | The target in bits per second, 6,000 to 510,000. The default is 32,000 |
+| `bitrate` | The target in bits per second, 6,000 to 510,000. The default is 32,000. With 2.5 ms frames and `vbr = false` the least is 8,000 |
 | `frameSamples` | The samples for each channel in one frame: 120, 240, 480 or 960 (default), which is 2.5, 5, 10 or 20 ms |
 | `complexity` | The analysis effort, from 0 (the least processor time) to 10 (default, the best quality) |
 | `vbr` | `true` (default) lets the packet size follow the sound. `false` gives every packet the same size |

@@ -20,7 +20,8 @@ import io.github.yuroyami.kiteaudio.core.ExperimentalKiteAudioApi
  * ```
  *
  * @param channels the channels in a frame, 1 or 2.
- * @param bitrate the target bit rate in bits per second, from 6,000 to 510,000.
+ * @param bitrate the target bit rate in bits per second, from 6,000 to 510,000. With 2.5 ms frames and
+ * [vbr] false the least is 8,000, because a smaller packet has no room for sound.
  * @param frameSamples the samples per channel in one frame: 120, 240, 480 or 960 (2.5, 5, 10 or 20 ms).
  * @param complexity the analysis effort, from 0 (the least processor time) to 10 (the best quality).
  * @param vbr true lets the packet size follow the signal, with [bitrate] as the average. False gives every
@@ -48,6 +49,9 @@ public class OpusPacketEncoder(
         require(bitrate in 6_000..510_000) { "the Opus bit rate is 6000 to 510000 bit/s, not $bitrate" }
         require(frameSamples == 120 || frameSamples == 240 || frameSamples == 480 || frameSamples == 960) {
             "an Opus frame is 120, 240, 480 or 960 samples here, not $frameSamples"
+        }
+        require(vbr || frameSamples != 120 || bitrate >= 8_000) {
+            "a constant $bitrate bit/s leaves no room for sound in a packet of 120 samples. The least is 8000 bit/s"
         }
         require(complexity in 0..10) { "the Opus complexity is 0 to 10, not $complexity" }
         encoder = OpusEncoder(
