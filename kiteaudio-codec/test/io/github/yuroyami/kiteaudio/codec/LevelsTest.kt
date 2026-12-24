@@ -99,4 +99,22 @@ class LevelsTest {
         assertFailsWith<IllegalArgumentException> { Signals.sine(-1, 1, 48_000, 1.0) }
     }
 
+    @Test
+    fun aSampleThatIsNoNumberScansAsZero() {
+        for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            for (at in 0 until 8) {
+                val samples = floatArrayOf(0.1f, -0.5f, 0.25f, 0.5f, -0.1f, 0f, 0.2f, 0.3f)
+                samples[at] = 0f
+                val expected = Levels.scan(samples, 2)
+                samples[at] = bad
+                val scan = Levels.scan(samples, 2)
+                assertEquals(0.5f, scan.peak, "$bad at $at")
+                assertEquals(expected.peakFrame, scan.peakFrame)
+                assertEquals(expected.peakChannel, scan.peakChannel)
+                assertEquals(expected.rms, scan.rms)
+                assertEquals(0, scan.clippedSamples)
+                assertEquals(-1, scan.firstClippedFrame)
+            }
+        }
+    }
 }

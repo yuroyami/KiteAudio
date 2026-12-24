@@ -128,6 +128,9 @@
 - `Dither.Tpdf` gives the same samples on JavaScript as on every other platform, and no longer shifts loud 24-bit samples up by a quarter step. Dithered 16 and 24-bit output differs from before.
 - `Pcm.remapChannels` fills the given output array also when both layouts are the same.
 - `WaveformReducer.pull` takes time for the buckets that it hands out, not for all that wait.
+- `LoudnessMeter`, `Levels.scan` and `WaveformReducer` count a sample that is NaN or infinite as zero. Before, one such sample made `LoudnessMeter` report silence for the rest of the audio.
+- `LoudnessMeter` weights the back pair of a layout that also has a side pair, such as 7.1, by 1 as BS.1770-5 does. Before, it was 1.41.
+- `LoudnessMeter` refuses sample rates below 4,000 Hz, where its filter does not work. Before, it reported silence or nonsense.
 
 ## 0.4.0 - 2026-12-05
 

@@ -57,6 +57,8 @@ public object Levels {
      * Scans [frameCount] frames of [samples] from frame [from] for the peak,
      * the root mean square, and samples at or beyond [clipLevel], which a
      * fixed-point format would have to clip.
+     *
+     * A sample that is not a finite number counts as zero.
      */
     public fun scan(
         samples: FloatArray,
@@ -75,7 +77,8 @@ public object Levels {
         var i = from * channels
         for (f in from until from + frameCount) {
             for (c in 0 until channels) {
-                val v = samples[i++]
+                val sample = samples[i++]
+                val v = if (sample.isFinite()) sample else 0f
                 val a = abs(v)
                 if (a > peak || peakFrame < 0) {
                     peak = a

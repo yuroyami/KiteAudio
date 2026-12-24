@@ -15,7 +15,8 @@ import kotlin.math.sqrt
  * allocated.
  *
  * The figures for a bucket do not depend on how the audio was split into
- * blocks: one block or many give identical buckets.
+ * blocks: one block or many give identical buckets. A sample that is not a
+ * finite number counts as zero.
  */
 public class WaveformReducer(
     public val channels: Int,
@@ -35,10 +36,10 @@ public class WaveformReducer(
     private var readyMin = FloatArray(0)
     private var readyMax = FloatArray(0)
     private var readyRms = FloatArray(0)
-    private var ready = 0
 
     /** The first bucket not yet pulled, and how many wait from there. */
     private var head = 0
+    private var ready = 0
     private var finished = false
 
     /** How many finished buckets [pull] can take now. */
@@ -60,7 +61,8 @@ public class WaveformReducer(
         var i = offset * channels
         for (f in 0 until frameCount) {
             for (c in 0 until channels) {
-                val v = samples[i++]
+                val sample = samples[i++]
+                val v = if (sample.isFinite()) sample else 0f
                 if (v < min[c]) min[c] = v
                 if (v > max[c]) max[c] = v
                 squares[c] += v.toDouble() * v
@@ -96,16 +98,16 @@ public class WaveformReducer(
         readyMax.copyInto(max, offset * channels, first, first + n)
         readyRms.copyInto(rms, offset * channels, first, first + n)
         ready -= count
+        head = if (ready == 0) 0 else head + count
         return count
     }
-        head = if (ready == 0) 0 else head + count
 
     /** Forgets the stream so far, ready for another. */
     public fun reset() {
         clearBucket()
+        head = 0
         ready = 0
         finished = false
-        head = 0
     }
 
     private fun emit() {

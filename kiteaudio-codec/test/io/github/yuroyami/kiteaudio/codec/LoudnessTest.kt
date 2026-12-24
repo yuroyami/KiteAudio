@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import io.github.yuroyami.kiteaudio.core.AudioChannel
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import kotlin.math.PI
@@ -125,5 +126,59 @@ class LoudnessTest {
         assertEquals(0.9 * 0.70710678, meter.samplePeak(0), 1e-6)
         assertTrue(meter.truePeak(0) > 0.89, "true peak ${meter.truePeak(0)}")
         assertEquals(0.9, meter.truePeak(0), 0.001)
+    }
+
+    @Test
+    fun aSampleThatIsNoNumberCountsAsOneZeroSample() {
+        val rate = 48_000
+        for (at in listOf(0, rate)) {
+            val zeroed = tone(rate, 1, 10.0, -12.0, f = 997.0).also { it[at] = 0f }
+            val expected = LoudnessMeter(rate, 1).apply { add(zeroed); finish() }
+            assertTrue(expected.integratedLoudness > -16.0)
+            for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+                val damaged = zeroed.copyOf().also { it[at] = bad }
+                val meter = LoudnessMeter(rate, 1)
+                // Blocks that start inside the array, so the offset counts.
+                for (from in damaged.indices step 5_000) meter.add(damaged, from, minOf(5_000, damaged.size - from))
+                meter.finish()
+                assertEquals(expected.integratedLoudness, meter.integratedLoudness, 1e-9, "$bad at $at")
+                assertEquals(expected.momentaryLoudness, meter.momentaryLoudness, 1e-9)
+                assertEquals(expected.samplePeak(0), meter.samplePeak(0))
+                assertEquals(expected.truePeak(0), meter.truePeak(0))
+                assertEquals(expected.replayGain()!!.trackGainDb!!, meter.replayGain()!!.trackGainDb!!, 1e-9)
+                assertEquals(bad, damaged[at], "the caller's array changed")
+            }
+        }
+    }
+
+    @Test
+    fun theBackPairWeighsAsMuchAsTheFrontWhenTheLayoutHasASidePair() {
+        // BS.1770-5, Annex 3, table 4: 1.41 from 60 to 120 degrees, where the side pair stands, and 1 behind that.
+        fun lufs(layout: ChannelLayout, vararg only: AudioChannel): Double {
+            val n = layout.count
+            val mono = tone(48_000, 1, 2.0, -20.0)
+            val meter = LoudnessMeter(48_000, layout, measureTruePeak = false)
+            meter.add(FloatArray(mono.size * n) { if (layout.channels[it % n] in only) mono[it / n] else 0f })
+            return meter.integratedLoudness
+        }
+        val wide = ChannelLayout.SURROUND_7_1
+        assertEquals(-19.99, lufs(wide, AudioChannel.FRONT_LEFT, AudioChannel.FRONT_RIGHT), 0.01)
+        assertEquals(-18.50, lufs(wide, AudioChannel.SIDE_LEFT, AudioChannel.SIDE_RIGHT), 0.01)
+        assertEquals(-19.99, lufs(wide, AudioChannel.BACK_LEFT, AudioChannel.BACK_RIGHT), 0.01)
+        // With no side pair, the back pair is the pair of surrounds at 110 degrees.
+        assertEquals(-18.50, lufs(ChannelLayout.SURROUND_5_1, AudioChannel.BACK_LEFT, AudioChannel.BACK_RIGHT), 0.01)
+    }
+
+    @Test
+    fun aRateTooLowForTheFilterIsRefused() {
+        for (rate in listOf(0, 16, 1_000, 3_363, 3_999)) {
+            assertFailsWith<IllegalArgumentException>("$rate Hz") { LoudnessMeter(rate, 1) }
+        }
+        // One eighth of the lowest rate is 500 Hz, where the K-weighting is within a unit of flat.
+        val meter = LoudnessMeter(4_000, 1)
+        meter.add(tone(4_000, 1, 20.0, -20.0, f = 500.0))
+        meter.finish()
+        assertEquals(-23.0 - 0.69, meter.integratedLoudness, 1.0)
+        assertEquals(-23.0 - 0.69, meter.momentaryLoudness, 1.0)
     }
 }

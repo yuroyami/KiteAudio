@@ -18,7 +18,8 @@ import kotlin.math.tan
  * The measurement is a translation of libebur128 1.2.6, in its double
  * precision, with every gating block kept rather than its histogram, so the
  * integrated loudness and the loudness range are exact rather than rounded to
- * a tenth of a unit. The one departure is the true peak: libebur128 brings
+ * a tenth of a unit. It departs from it in two places. One is the weight of
+ * the back pair, below. The other is the true peak: libebur128 brings
  * its own 49-tap interpolator, where this meter oversamples with the sinc
  * filter of AudioKodec's [Resampler], four times below 96 kHz and twice
  * below 192 kHz, as libebur128 does. It uses speexdsp's quality 7 for that,
@@ -27,9 +28,18 @@ import kotlin.math.tan
  * quality 10's, where quality 6 fell 0.014 dB short and quality 3, a filter
  * as short as the example in BS.1770's Annex 2, 0.55 dB.
  *
- * Channels are weighted by their position in [layout]: the side and back
- * surrounds by 1.41, the low-frequency channel not at all, and every other
- * channel, unknown positions included, by 1.
+ * Channels are weighted by their position in [layout], as BS.1770-5 weights
+ * them: the surrounds by 1.41, the low-frequency channel not at all, and every
+ * other channel, unknown positions included, by 1. The surrounds are the side
+ * pair, or the back pair in a layout with no side pair, such as 5.1. In a
+ * layout with both, such as 7.1, the back pair stands more than 120 degrees
+ * from the front and weighs 1, where libebur128 weighs it 1.41.
+ *
+ * A sample that is not a finite number counts as zero, so one damaged sample
+ * does not change the figures for the rest of the audio.
+ *
+ * [sampleRate] is at least 4,000 Hz. The pre-filter of BS.1770 has a corner at
+ * 1,682 Hz, which has to lie below half the sample rate.
  *
  * Memory grows by one number per 100 ms of audio, for the gating blocks,
  * and by one per second for the loudness range; everything else is
@@ -51,10 +61,13 @@ public class LoudnessMeter(
         this(sampleRate, ChannelLayout.canonical(channels), measureTruePeak)
 
     private val channels = layout.count
+    private val hasSides = AudioChannel.SIDE_LEFT in layout.channels || AudioChannel.SIDE_RIGHT in layout.channels
     private val weights = DoubleArray(channels) { c ->
         when (layout.channels[c]) {
             AudioChannel.LOW_FREQUENCY -> 0.0
-            AudioChannel.SIDE_LEFT, AudioChannel.SIDE_RIGHT, AudioChannel.BACK_LEFT, AudioChannel.BACK_RIGHT -> 1.41
+            // BS.1770-5, Annex 3, table 4: 1.41 from 60 to 120 degrees, and 1 behind that.
+            AudioChannel.SIDE_LEFT, AudioChannel.SIDE_RIGHT -> 1.41
+            AudioChannel.BACK_LEFT, AudioChannel.BACK_RIGHT -> if (hasSides) 1.0 else 1.41
             else -> 1.0
         }
     }
@@ -79,10 +92,11 @@ public class LoudnessMeter(
     private val truePeaks = DoubleArray(channels)
     private val oversampler: Resampler?
     private val oversampled: FloatArray
+    private var cleaned = FloatArray(0)
     private var finished = false
 
     init {
-        require(sampleRate in 16..MAX_RATE) { "sampleRate must be in 16..$MAX_RATE, was $sampleRate" }
+        require(sampleRate in MIN_RATE..MAX_RATE) { "sampleRate must be in $MIN_RATE..$MAX_RATE, was $sampleRate" }
         require(channels <= MAX_CHANNELS) { "a loudness meter takes at most $MAX_CHANNELS channels, not $channels" }
         samplesIn100ms = (sampleRate + 5) / 10
         var frames = (sampleRate.toLong() * WINDOW_MS / 1000).toInt()
@@ -140,12 +154,18 @@ public class LoudnessMeter(
         require(offset.toLong() + frameCount <= samples.size.toLong() / channels) {
             "samples holds ${samples.size / channels} frames, short of ${offset.toLong() + frameCount}"
         }
-        peaks(samples, offset, frameCount)
+        var source = samples
         var at = offset
+        if (!samplePeaks(samples, offset, frameCount)) {
+            // The filters have memory, so a value that is no number would stay in them.
+            source = zeroNonFinite(samples, offset, frameCount)
+            at = 0
+        }
+        truePeaks(source, at, frameCount)
         var frames = frameCount
         while (frames > 0) {
             if (frames >= neededFrames) {
-                filter(samples, at, neededFrames)
+                filter(source, at, neededFrames)
                 at += neededFrames
                 frames -= neededFrames
                 audioIndex += neededFrames * channels
@@ -159,7 +179,7 @@ public class LoudnessMeter(
                 neededFrames = samplesIn100ms
                 if (audioIndex == audioFrames * channels) audioIndex = 0
             } else {
-                filter(samples, at, frames)
+                filter(source, at, frames)
                 audioIndex += frames * channels
                 shortTermCounter += frames
                 neededFrames -= frames
@@ -267,14 +287,33 @@ public class LoudnessMeter(
         return if (energy <= 0.0) Double.NEGATIVE_INFINITY else energyToLoudness(energy)
     }
 
-    private fun peaks(samples: FloatArray, offset: Int, frameCount: Int) {
+    /** Updates the sample peaks, and returns false when a sample is not a finite number. */
+    private fun samplePeaks(samples: FloatArray, offset: Int, frameCount: Int): Boolean {
+        var finite = true
         var i = offset * channels
         for (f in 0 until frameCount) {
             for (c in 0 until channels) {
                 val value = abs(samples[i++].toDouble())
-                if (value > samplePeaks[c]) samplePeaks[c] = value
+                if (value > samplePeaks[c]) {
+                    if (value == Double.POSITIVE_INFINITY) finite = false else samplePeaks[c] = value
+                } else if (value.isNaN()) {
+                    finite = false
+                }
             }
         }
+        return finite
+    }
+
+    /** A copy of the range, from index 0, with zero for every sample that is not a finite number. */
+    private fun zeroNonFinite(samples: FloatArray, offset: Int, frameCount: Int): FloatArray {
+        val count = frameCount * channels
+        if (cleaned.size < count) cleaned = FloatArray(count)
+        val base = offset * channels
+        for (i in 0 until count) cleaned[i] = samples[base + i].let { if (it.isFinite()) it else 0f }
+        return cleaned
+    }
+
+    private fun truePeaks(samples: FloatArray, offset: Int, frameCount: Int) {
         val resampler = oversampler ?: return
         var at = offset
         var left = frameCount
@@ -350,6 +389,7 @@ public class LoudnessMeter(
     }
 
     public companion object {
+        private const val MIN_RATE = 4_000
         private const val MAX_RATE = 2_822_400
         private const val MAX_CHANNELS = 64
         private const val WINDOW_MS = 3_000

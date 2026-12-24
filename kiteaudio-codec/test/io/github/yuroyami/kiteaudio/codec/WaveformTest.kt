@@ -107,6 +107,20 @@ class WaveformTest {
     }
 
     @Test
+    fun aSampleThatIsNoNumberCountsAsZero() {
+        val samples = floatArrayOf(
+            Float.NaN, Float.NaN, // a bucket of nothing else
+            Float.POSITIVE_INFINITY, 0.5f,
+            -0.5f, Float.NEGATIVE_INFINITY,
+        )
+        val (min, max, rms) = reduce(samples, 1, 2, listOf(samples.size))
+        val half = sqrt(0.125).toFloat()
+        assertContentEquals(floatArrayOf(0f, 0f, -0.5f), min)
+        assertContentEquals(floatArrayOf(0f, 0.5f, 0f), max)
+        assertContentEquals(floatArrayOf(0f, half, half), rms)
+    }
+
+    @Test
     fun smallPullsBetweenPushesGiveEveryBucketInOrder() {
         val random = Random(3)
         val reducer = WaveformReducer(2, 1)
