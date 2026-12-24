@@ -22,6 +22,10 @@
 - `DecodeOptions(tolerant = true)`: a seek passes over damage in the frames before its target.
 - `DecodeOptions(tolerant = true)`: a damaged AAC block that reads as spectral band replication or a
   coupling channel ends the stream like other damage. Before, it threw `UnsupportedFeatureException`.
+- A reserved value in a FLAC frame throws `CorruptStreamException`, or ends a tolerant decode after the
+  frames before it. Before, one flipped bit could throw `UnsupportedFeatureException` in both modes.
+- `DecodeOptions(tolerant = true)`: a damaged packet that runs out of bits, or a damaged frame header in
+  Matroska, no longer loses the audio before it. Strict mode reports the packet's place in the file.
 - `DecodeOptions(tolerant = true)`: a True Audio or Monkey's Audio file cut off inside its first frame
   throws, as FLAC and WavPack do. Before, it opened as an empty file.
 - The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js` and

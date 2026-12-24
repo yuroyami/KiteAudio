@@ -12,6 +12,7 @@ import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.PacketCodec
 import io.github.yuroyami.kiteaudio.codec.internal.PacketIndex
 import io.github.yuroyami.kiteaudio.codec.internal.PacketStreamDecoder
+import io.github.yuroyami.kiteaudio.codec.internal.asPacketDamage
 import io.github.yuroyami.kiteaudio.codec.internal.io.Inflate
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock
@@ -139,8 +140,11 @@ internal object MatroskaContainer {
                 if (size > largestRestored) largestRestored = size
                 try {
                     counter.samples(head, head.size, size)
-                } catch (failure: CorruptStreamException) {
-                    throw failure.movedTo(reader.absoluteOffset(frames.offsets[i]))
+                } catch (failure: AudioKodecException) {
+                    val damage = failure.asPacketDamage() ?: throw failure
+                    if (!options.tolerant || i == 0) throw damage.movedTo(reader.absoluteOffset(frames.offsets[i]))
+                    count = i
+                    break
                 }
             }
             // What the last Block discards is trimmed off the whole below.

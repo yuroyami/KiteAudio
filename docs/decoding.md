@@ -208,7 +208,9 @@ A truncated file throws by default. To salvage what is there instead:
 For FLAC, tolerant decoding stops at the first damaged frame after valid
 output, including inconsistent frame numbering or a frame extending beyond
 the declared sample total. Float and integer reads retain the same complete
-prefix. Damage before any valid output still throws.
+prefix. Damage before any valid output still throws. A reserved value inside a
+frame counts as damage, and so does a packet in Ogg, MP4 or Matroska that is
+shorter than the frame it holds.
 
 MPEG Layers I, II and III also stop tolerant playback after the last complete
 frame when decoding encounters damaged frame contents. Later frames are not

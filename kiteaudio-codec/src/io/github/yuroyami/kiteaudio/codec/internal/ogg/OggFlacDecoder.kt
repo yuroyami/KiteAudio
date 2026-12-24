@@ -5,6 +5,7 @@ import io.github.yuroyami.kiteaudio.codec.AudioContainer
 import io.github.yuroyami.kiteaudio.codec.AudioDecoder
 import io.github.yuroyami.kiteaudio.codec.AudioFrame
 import io.github.yuroyami.kiteaudio.codec.AudioInfo
+import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.IntAudioFrame
@@ -12,6 +13,7 @@ import io.github.yuroyami.kiteaudio.codec.IntPcmAccess
 import io.github.yuroyami.kiteaudio.codec.Pcm
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
+import io.github.yuroyami.kiteaudio.codec.internal.asPacketDamage
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacFrameReader
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacMetadata
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
@@ -179,15 +181,12 @@ internal class OggFlacDecoder(
             if (sync and 0xFFFC != 0xFFF8) continue
 
             val frame = try {
-                frames.decodePacket(packet.bytes, packet.length, parsed.audioStartOffset)
-            } catch (e: TruncatedStreamException) {
+                frames.decodePacket(packet.bytes, packet.length, packet.startOffset)
+            } catch (e: AudioKodecException) {
+                val damage = e.asPacketDamage() ?: throw e
                 exhausted = true
                 if (options.tolerant && decodedAny) return null
-                throw e
-            } catch (e: CorruptStreamException) {
-                exhausted = true
-                if (options.tolerant && decodedAny) return null
-                throw e
+                throw damage.movedTo(packet.startOffset)
             } ?: continue
 
             // A seek lands on a page boundary, and a page holds several frames,

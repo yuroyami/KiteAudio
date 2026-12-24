@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteaudio.codec.internal
 import io.github.yuroyami.kiteaudio.codec.AudioDecoder
 import io.github.yuroyami.kiteaudio.codec.AudioFrame
 import io.github.yuroyami.kiteaudio.codec.AudioInfo
+import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.IntAudioFrame
@@ -112,6 +113,17 @@ internal interface PacketCodec {
      * codec whose packets differ in ways their bytes do not state.
      */
     fun beginPacket(index: Int) = Unit
+}
+
+/**
+ * The damage a failure to read a whole packet stands for, or null when the
+ * packet is not at fault. A codec that wants more bits than the packet holds
+ * has met damage, since nothing of the packet is missing.
+ */
+internal fun AudioKodecException.asPacketDamage(): CorruptStreamException? = when (this) {
+    is CorruptStreamException -> this
+    is TruncatedStreamException -> CorruptStreamException("a packet runs out of bits", -1L, this)
+    else -> null
 }
 
 /**
@@ -276,7 +288,8 @@ internal open class PacketStreamDecoder(
                 pendingSkip -= unavailable
             }
             return produced
-        } catch (failure: CorruptStreamException) {
+        } catch (failure: AudioKodecException) {
+            val damage = failure.asPacketDamage() ?: throw failure
             val unheard = index.starts[nextPacket] - index.starts[nextPacket - 1]
             if (options.tolerant && unheard in 1..pendingSkip) {
                 // Damage in the run-up is not damage in what was asked for.
@@ -287,7 +300,7 @@ internal open class PacketStreamDecoder(
             ended = true
             if (options.tolerant && decodedAny) return null
             val at = reader.absoluteOffset(index.offsets[nextPacket - 1])
-            throw failure.movedTo(at)
+            throw damage.movedTo(at)
         }
     }
 

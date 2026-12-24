@@ -4,7 +4,6 @@ import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
-import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.AudioSourceException
 import io.github.yuroyami.kiteaudio.codec.internal.bits.BitReaderMsb
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
@@ -556,10 +555,10 @@ internal class FlacFrameReader(
                 restoreLpcLong(out, blockSize, order, coefficients, shift)
             }
 
-            else -> throw UnsupportedFeatureException(
-                "FLAC subframe type $type",
-                "this file uses subframe type $type, which the format reserves",
-            )
+            // No published version of the format gives a reserved value a
+            // meaning. The frame cannot be read as far as its checksum, and
+            // damage is far likelier than a feature.
+            else -> throw CorruptStreamException("a subframe has the reserved type $type", at)
         }
 
         if (wastedBits > 0) {
@@ -609,10 +608,7 @@ internal class FlacFrameReader(
     ) {
         val method = reading.readBits(2)
         if (method > 1) {
-            throw UnsupportedFeatureException(
-                "FLAC residual coding method $method",
-                "this file uses residual coding method $method, which the format reserves",
-            )
+            throw CorruptStreamException("a subframe has the reserved residual coding method $method", at)
         }
         val parameterBits = if (method == 0) 4 else 5
         val escapeValue = if (method == 0) 0x0F else 0x1F
