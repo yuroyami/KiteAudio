@@ -20,7 +20,8 @@ internal class WavPackBits {
     private var data: ByteArray = ByteArray(0)
     private var position = 0
     private var end = 0
-    private var register = 0L
+    /** The next [count] bits, lowest first, with zeros above them. An `Int`, since a `Long` is slow on JavaScript. */
+    private var register = 0
     private var count = 0
 
     /** Whether a bitstream was given for this block. */
@@ -41,35 +42,28 @@ internal class WavPackBits {
     }
 
     private fun load() {
-        val byte = if (position < end) data[position++].toLong() and 0xFF else 0L
+        val byte = if (position < end) data[position++].toInt() and 0xFF else 0
         register = register or (byte shl count)
         count += 8
     }
 
     fun bit(): Int {
         if (count == 0) load()
-        val bit = (register and 1L).toInt()
+        val bit = register and 1
         register = register ushr 1
         count--
         return bit
     }
 
-    /** The next [n] bits, 0 to 32, without consuming them. */
-    fun peek(n: Int): Long {
-        while (count < n) load()
-        return register and ((1L shl n) - 1)
-    }
-
-    fun skip(n: Int) {
-        register = register ushr n
-        count -= n
-    }
-
     /** Reads [n] bits, 0 to 32, as an unsigned value in the low bits of an Int. */
     fun bits(n: Int): Int {
-        val value = peek(n)
-        skip(n)
-        return value.toInt()
+        // The register holds 25 bits at least when it has been filled.
+        if (n > 24) return bits(16) or (bits(n - 16) shl 16)
+        while (count < n) load()
+        val value = register and ((1 shl n) - 1)
+        register = register ushr n
+        count -= n
+        return value
     }
 }
 
@@ -444,7 +438,7 @@ internal class WavPackStream {
      */
     fun unpack(out: IntArray, sampleCount: Int, expectedCrc: Int) {
         val magnitude = (flags and MAG_MASK) ushr MAG_LSB
-        var muteLimit = ((1L shl magnitude) + 2).toInt()
+        var muteLimit = (1 shl magnitude) + 2
         if (flags and HYBRID_FLAG != 0) muteLimit = muteLimit * 2 + 128
         var crc = -1
         var m = 0
@@ -460,7 +454,7 @@ internal class WavPackStream {
             }
             for (t in 0 until termCount) decorrMonoPass(passes[t], out, sampleCount)
             for (i in 0 until sampleCount) {
-                if (kotlin.math.abs(out[i].toLong()) > muteLimit) throw CorruptStreamException("a WavPack block decodes past its stated magnitude")
+                if (out[i] > muteLimit || out[i] < -muteLimit) throw CorruptStreamException("a WavPack block decodes past its stated magnitude")
                 crc = crc * 3 + out[i]
             }
         } else {
@@ -489,7 +483,9 @@ internal class WavPackStream {
             // The reference checks every eighth sample pair against the stated magnitude.
             var i = 0
             while (i < sampleCount) {
-                if (kotlin.math.abs(out[2 * i].toLong()) > muteLimit || kotlin.math.abs(out[2 * i + 1].toLong()) > muteLimit) {
+                val left = out[2 * i]
+                val right = out[2 * i + 1]
+                if (left > muteLimit || left < -muteLimit || right > muteLimit || right < -muteLimit) {
                     throw CorruptStreamException("a WavPack block decodes past its stated magnitude")
                 }
                 i += 8
@@ -656,16 +652,16 @@ internal class WavPackStream {
 
     // The entropy decoder, `read_words.c`.
 
+    // The three medians move by a 128th, a 64th and a 32nd.
+
     private fun getMedian(c: Int, k: Int): Int = (median[c][k] ushr 4) + 1
 
     private fun incMedian(c: Int, k: Int) {
-        val divisor = DIVISORS[k]
-        median[c][k] += Integer32.divideUnsigned(median[c][k] + divisor, divisor) * 5
+        median[c][k] += ((median[c][k] + (128 shr k)) ushr (7 - k)) * 5
     }
 
     private fun decMedian(c: Int, k: Int) {
-        val divisor = DIVISORS[k]
-        median[c][k] -= Integer32.divideUnsigned(median[c][k] + divisor - 2, divisor) * 2
+        median[c][k] -= ((median[c][k] + (128 shr k) - 2) ushr (7 - k)) * 2
     }
 
     /** Reads an Elias gamma style count of up to 32 bits, or returns -1 when 33 ones mark the end. */
@@ -900,18 +896,11 @@ internal class WavPackStream {
      */
     private fun readCode(maxCode: Int): Int {
         if (Integer32.compareUnsigned(maxCode, 2) < 0) return if (maxCode != 0) wvBits.bit() else 0
-        val max = maxCode.toLong() and 0xFFFF_FFFFL
-        var bitCount = 64 - max.countLeadingZeroBits()
-        val extras = ((1L shl bitCount) - max - 1) and 0xFFFF_FFFFL
-        val window = wvBits.peek(bitCount)
-        var code = window and ((1L shl (bitCount - 1)) - 1)
-        if (code >= extras) {
-            code = (code shl 1) - extras + ((window ushr (bitCount - 1)) and 1L)
-        } else {
-            bitCount--
-        }
-        wvBits.skip(bitCount)
-        return code.toInt()
+        val zeros = maxCode.countLeadingZeroBits()
+        // How many of the codes one bit short are values of their own.
+        val extras = maxCode xor (-1 ushr zeros)
+        val code = wvBits.bits(31 - zeros)
+        return if (code >= extras) (code shl 1) - extras + wvBits.bit() else code
     }
 
     // The final steps, `fixup_samples` and `float_values`.
@@ -928,7 +917,6 @@ internal class WavPackStream {
             var zeros = int32Zeros and 0x1F
             var ones = int32Ones and 0x1F
             var dups = int32Dups and 0x1F
-            val mask = ((1L shl sentBits) - 1).toInt()
             if (wvxBits.isOpen) {
                 val maxWidth = int32MaxWidth
                 for (i in 0 until count) {
@@ -939,13 +927,13 @@ internal class WavPackStream {
                             val width = (32 - positive.countLeadingZeroBits()) + sentBits
                             var toRead = sentBits
                             if (width <= maxWidth || (width - maxWidth).let { toRead -= it; toRead > 0 }) {
-                                val data = wvxBits.bits(toRead) and ((1L shl toRead) - 1).toInt()
+                                val data = wvxBits.bits(toRead)
                                 value = ((value shl toRead) or data) shl (sentBits - toRead)
                             } else {
                                 value = value shl sentBits
                             }
                         } else {
-                            value = (value shl sentBits) or (wvxBits.bits(sentBits) and mask)
+                            value = (value shl sentBits) or wvxBits.bits(sentBits)
                         }
                     }
                     value = extendLowBits(value, zeros, ones, dups)
@@ -1150,7 +1138,6 @@ internal class WavPackStream {
         private const val SLO = 1 shl (SLS - 1)
         private const val LIMIT_ONES = 16
         private const val WORD_EOF = Int.MIN_VALUE
-        private val DIVISORS = intArrayOf(128, 64, 32)
 
         fun applyWeight(weight: Int, sample: Int): Int =
             if (sample != sample.toShort().toInt()) {
@@ -1235,7 +1222,7 @@ internal class WavPackStream {
 internal object Integer32 {
     fun compareUnsigned(a: Int, b: Int): Int = (a xor Int.MIN_VALUE).compareTo(b xor Int.MIN_VALUE)
 
-    fun divideUnsigned(a: Int, b: Int): Int = ((a.toLong() and 0xFFFF_FFFFL) / (b.toLong() and 0xFFFF_FFFFL)).toInt()
+    fun divideUnsigned(a: Int, b: Int): Int = if (a >= 0 && b > 0) a / b else ((a.toLong() and 0xFFFF_FFFFL) / (b.toLong() and 0xFFFF_FFFFL)).toInt()
 
     fun bitCount(value: Int): Int = value.countOneBits()
 }

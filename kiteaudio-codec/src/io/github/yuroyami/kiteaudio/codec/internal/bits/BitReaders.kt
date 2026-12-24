@@ -160,6 +160,44 @@ internal class BitReaderMsb(
         throw TruncatedStreamException("ran out of bits after $bitLength")
     }
 
+    /**
+     * Reads signed Rice codes with [parameter] low bits, 0 to 30, into [out]
+     * from [from] until [to]: FLAC's residuals, which fold the sign into the
+     * lowest bit.
+     *
+     * Returns false at a value of more than 31 bits, with the position unspecified.
+     */
+    fun readRice(parameter: Int, out: IntArray, from: Int, to: Int): Boolean {
+        val lastWindow = offset + length - 4
+        val largestQuotient = Int.MAX_VALUE ushr parameter
+        var position = bitPosition
+        for (i in from until to) {
+            val first = offset + (position ushr 3)
+            if (first <= lastWindow) {
+                // The 25 bits or more from here on, at the top of a word.
+                val window = (((data[first].toInt() and 0xFF) shl 24) or ((data[first + 1].toInt() and 0xFF) shl 16) or
+                    ((data[first + 2].toInt() and 0xFF) shl 8) or (data[first + 3].toInt() and 0xFF)) shl (position and 7)
+                val quotient = window.countLeadingZeroBits()
+                val used = quotient + 1 + parameter
+                if (used <= 25) {
+                    // Shifted down, the word is the low bits with the one that ends the quotient above them.
+                    val folded = ((quotient - 1) shl parameter) + (window ushr (32 - used))
+                    out[i] = (folded ushr 1) xor -(folded and 1)
+                    position += used
+                    continue
+                }
+            }
+            bitPosition = position
+            val quotient = readUnary()
+            if (quotient > largestQuotient) return false
+            val folded = (quotient shl parameter) or readBits(parameter)
+            out[i] = (folded ushr 1) xor -(folded and 1)
+            position = bitPosition
+        }
+        bitPosition = position
+        return true
+    }
+
     /** Moves to the next byte boundary. Returns the bits skipped. */
     fun alignToByte(): Int {
         val skew = bitPosition and 7

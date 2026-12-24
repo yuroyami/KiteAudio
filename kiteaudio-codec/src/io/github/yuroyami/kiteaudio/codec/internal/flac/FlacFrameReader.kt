@@ -7,8 +7,20 @@ import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.AudioSourceException
 import io.github.yuroyami.kiteaudio.codec.internal.bits.BitReaderMsb
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
+import kotlin.math.abs
+import kotlin.math.floor
 
 private const val INITIAL_FRAME_BYTES = 256
+
+/** The deepest samples whose side channel, sums and residuals `Int`s hold. */
+private const val MAX_NARROW_BITS = 24
+
+/**
+ * True on JavaScript, where every step of a `Long` is a call and a `Double`
+ * is the fast wide number. Elsewhere it is the other way around. JavaScript
+ * gives itself away by keeping a `Float` in double precision.
+ */
+private val LONGS_ARE_OBJECTS: Boolean = floatArrayOf(16_777_216f, 1f).let { val sum = it[0] + it[1]; sum != it[0] }
 
 /**
  * Decodes FLAC frames into integer samples.
@@ -99,11 +111,12 @@ internal class FlacFrameReader(
     )
 
     /**
-     * Predictor residuals can be wider than the samples they reconstruct.
+     * Room for samples of more than 24 bits, and for the rare subframe whose
+     * residuals are too wide for the `Int` path.
      *
      * A 32-bit sample following the opposite integer extreme already needs a
      * 33-bit order-one residual, and a higher-order predictor can be wider
-     * still. Keeping every subframe in `Long` until reconstruction is complete
+     * still. Keeping such a subframe in `Long` until reconstruction is complete
      * avoids turning a valid residual into a wrapped `Int`.
      */
     private var longChannelBuffers: Array<LongArray> = emptyArray()
@@ -128,6 +141,12 @@ internal class FlacFrameReader(
             "allocating wide FLAC predictor buffers",
         )
         return Array(channels) { LongArray(blockSize) }
+    }
+
+    private fun ensureLongChannelBuffers(channels: Int, blockSize: Int) {
+        if (longChannelBuffers.size < channels || longChannelBuffers[0].size < blockSize) {
+            longChannelBuffers = allocateLongChannelBuffers(channels, blockSize)
+        }
     }
 
     private fun initialBufferSize(): Int {
@@ -220,12 +239,9 @@ internal class FlacFrameReader(
             channelBuffers = allocateChannelBuffers(channels, header.blockSize)
         }
 
-        if (longChannelBuffers.size < channels ||
-            longChannelBuffers.isEmpty() ||
-            longChannelBuffers[0].size < header.blockSize
-        ) {
-            longChannelBuffers = allocateLongChannelBuffers(channels, header.blockSize)
-        }
+        // On JavaScript a Long is an object, so the common depths stay away from it.
+        val narrow = header.bitsPerSample <= MAX_NARROW_BITS
+        if (!narrow) ensureLongChannelBuffers(channels, header.blockSize)
 
         while (progress.channels < channels) {
             val channel = progress.channels
@@ -237,13 +253,15 @@ internal class FlacFrameReader(
                 StereoMode.INDEPENDENT -> 0
             }
             val subframeBits = header.bitsPerSample + extra
-            readSubframeLong(
-                reading,
-                longChannelBuffers[channel],
-                header.blockSize,
-                subframeBits,
-                at,
-            )
+            if (!narrow) {
+                readSubframeLong(reading, longChannelBuffers[channel], header.blockSize, subframeBits, at)
+            } else if (!readSubframe(reading, channelBuffers[channel], header.blockSize, subframeBits, at)) {
+                // A residual here takes more than 31 bits, which only a contrived stream has.
+                reading.seekBits(progress.bits)
+                ensureLongChannelBuffers(channels, header.blockSize)
+                readSubframeLong(reading, longChannelBuffers[channel], header.blockSize, subframeBits, at)
+                for (i in 0 until header.blockSize) channelBuffers[channel][i] = longChannelBuffers[channel][i].toInt()
+            }
             progress.channels++
             progress.bits = reading.bitPosition
         }
@@ -262,14 +280,11 @@ internal class FlacFrameReader(
             )
         }
 
-        undecorrelateLong(
-            header.stereoMode,
-            longChannelBuffers,
-            channelBuffers,
-            header.blockSize,
-            header.bitsPerSample,
-            at,
-        )
+        if (narrow) {
+            undecorrelate(header.stereoMode, channelBuffers, header.blockSize, header.bitsPerSample, at)
+        } else {
+            undecorrelateLong(header.stereoMode, longChannelBuffers, channelBuffers, header.blockSize, header.bitsPerSample, at)
+        }
 
         return Frame(
             channels = channelBuffers,
@@ -523,6 +538,117 @@ internal class FlacFrameReader(
     }
 
     /**
+     * Reads a subframe of at most 25 bits, a 24-bit side channel, in `Int`s.
+     *
+     * Returns false when a residual needs more than 31 bits. Below that, a
+     * residual and a prediction add up without wrapping back into the range of
+     * a sample, so the first sample out of range is always seen.
+     */
+    private fun readSubframe(
+        reading: BitReaderMsb,
+        out: IntArray,
+        blockSize: Int,
+        bitsPerSample: Int,
+        at: Long,
+    ): Boolean {
+        val type = readSubframeType(reading, at)
+        val wastedBits = readWastedBits(reading)
+        val effectiveBits = effectiveBits(bitsPerSample, wastedBits, at)
+
+        when {
+            type == 0 -> out.fill(reading.readSignedBits(effectiveBits), 0, blockSize)
+
+            type == 1 -> for (i in 0 until blockSize) out[i] = reading.readSignedBits(effectiveBits)
+
+            type < 32 -> {
+                val order = type - 8
+                checkPredictorOrder(order, blockSize, at)
+                for (i in 0 until order) out[i] = reading.readSignedBits(effectiveBits)
+                if (!readResidual(reading, out, blockSize, order, at)) return false
+                restoreFixed(out, blockSize, order)
+            }
+
+            else -> {
+                val order = type - 31
+                checkPredictorOrder(order, blockSize, at)
+                for (i in 0 until order) out[i] = reading.readSignedBits(effectiveBits)
+                val predictor = readPredictor(reading, order, at)
+                if (!readResidual(reading, out, blockSize, order, at)) return false
+                // The largest sum the predictor can reach decides what must hold it.
+                val narrow = predictor.magnitude.toDouble() * (1 shl (effectiveBits - 1)) <= Int.MAX_VALUE
+                when {
+                    narrow -> restoreLpc(out, blockSize, order, predictor.coefficients, predictor.shift)
+                    LONGS_ARE_OBJECTS -> restoreLpcDouble(out, blockSize, order, predictor.coefficients, predictor.shift)
+                    !restoreLpcLong(out, blockSize, order, predictor.coefficients, predictor.shift) ->
+                        throw outOfRange(bitsPerSample, wastedBits, at)
+                }
+            }
+        }
+
+        if (!fits(out, blockSize, effectiveBits)) throw outOfRange(bitsPerSample, wastedBits, at)
+        if (wastedBits > 0) for (i in 0 until blockSize) out[i] = out[i] shl wastedBits
+        return true
+    }
+
+    /** A constant, verbatim, fixed or linear subframe's type: 0, 1, 8 to 12 or 32 to 63. */
+    private fun readSubframeType(reading: BitReaderMsb, at: Long): Int {
+        if (reading.readBits(1) != 0) {
+            throw CorruptStreamException("a reserved subframe bit is set", at)
+        }
+        val type = reading.readBits(6)
+        // No published version of the format gives a reserved value a
+        // meaning. The frame cannot be read as far as its checksum, and
+        // damage is far likelier than a feature.
+        if (type in 2..7 || type in 13..31) throw CorruptStreamException("a subframe has the reserved type $type", at)
+        return type
+    }
+
+    private fun readWastedBits(reading: BitReaderMsb): Int = if (reading.readBits(1) == 1) reading.readUnary() + 1 else 0
+
+    private fun effectiveBits(bitsPerSample: Int, wastedBits: Int, at: Long): Int {
+        val effectiveBits = bitsPerSample - wastedBits
+        if (effectiveBits !in 1..33) {
+            throw CorruptStreamException(
+                "a subframe claims $wastedBits wasted bits of $bitsPerSample", at,
+            )
+        }
+        return effectiveBits
+    }
+
+    private class Predictor(val coefficients: IntArray, val shift: Int) {
+        /** What the prediction can be at most, in units of the largest sample. */
+        val magnitude: Int = coefficients.sumOf { abs(it) }
+    }
+
+    private fun readPredictor(reading: BitReaderMsb, order: Int, at: Long): Predictor {
+        val precision = reading.readBits(4) + 1
+        if (precision == 16) {
+            throw CorruptStreamException("the predictor precision code is invalid", at)
+        }
+        val shift = reading.readSignedBits(5)
+        if (shift < 0) {
+            throw CorruptStreamException("a negative predictor shift is not allowed", at)
+        }
+        return Predictor(IntArray(order) { reading.readSignedBits(precision) }, shift)
+    }
+
+    private fun fits(samples: IntArray, blockSize: Int, bits: Int): Boolean {
+        val half = 1 shl (bits - 1)
+        var beyond = 0
+        for (i in 0 until blockSize) beyond = beyond or ((samples[i] + half) ushr bits)
+        return beyond == 0
+    }
+
+    private fun outOfRange(bitsPerSample: Int, wastedBits: Int, at: Long): CorruptStreamException = CorruptStreamException(
+        if (wastedBits > 0) {
+            "a FLAC subframe sample overflows when its wasted bits are restored"
+        } else {
+            "a FLAC side-channel sample does not fit in $bitsPerSample bits"
+        },
+        at,
+    )
+
+    /**
      * The 32-bit stereo mappings carry a 33-bit side channel, and predictor
      * residuals can be wider than their reconstructed PCM samples. Keep the
      * complete subframe in `Long`s; public integer PCM remains 32-bit.
@@ -534,18 +660,9 @@ internal class FlacFrameReader(
         bitsPerSample: Int,
         at: Long,
     ) {
-        if (reading.readBits(1) != 0) {
-            throw CorruptStreamException("a reserved subframe bit is set", at)
-        }
-        val type = reading.readBits(6)
-        val hasWastedBits = reading.readBits(1) == 1
-        val wastedBits = if (hasWastedBits) reading.readUnary() + 1 else 0
-        val effectiveBits = bitsPerSample - wastedBits
-        if (effectiveBits !in 1..33) {
-            throw CorruptStreamException(
-                "a subframe claims $wastedBits wasted bits of $bitsPerSample", at,
-            )
-        }
+        val type = readSubframeType(reading, at)
+        val wastedBits = readWastedBits(reading)
+        val effectiveBits = effectiveBits(bitsPerSample, wastedBits, at)
 
         when {
             type == 0 -> {
@@ -559,7 +676,7 @@ internal class FlacFrameReader(
                 }
             }
 
-            type in 8..12 -> {
+            type < 32 -> {
                 val order = type - 8
                 checkPredictorOrder(order, blockSize, at)
                 for (i in 0 until order) {
@@ -569,53 +686,24 @@ internal class FlacFrameReader(
                 restoreFixedLong(out, blockSize, order)
             }
 
-            type in 32..63 -> {
-                val order = (type and 0x1F) + 1
+            else -> {
+                val order = type - 31
                 checkPredictorOrder(order, blockSize, at)
                 for (i in 0 until order) {
                     out[i] = reading.readSignedBitsLong(effectiveBits)
                 }
-                val precision = reading.readBits(4) + 1
-                if (precision == 16) {
-                    throw CorruptStreamException("the predictor precision code is invalid", at)
-                }
-                val shift = reading.readSignedBits(5)
-                if (shift < 0) {
-                    throw CorruptStreamException("a negative predictor shift is not allowed", at)
-                }
-                val coefficients = IntArray(order) { reading.readSignedBits(precision) }
+                val predictor = readPredictor(reading, order, at)
                 readResidualLong(reading, out, blockSize, order, at)
-                restoreLpcLong(out, blockSize, order, coefficients, shift)
-            }
-
-            // No published version of the format gives a reserved value a
-            // meaning. The frame cannot be read as far as its checksum, and
-            // damage is far likelier than a feature.
-            else -> throw CorruptStreamException("a subframe has the reserved type $type", at)
-        }
-
-        if (wastedBits > 0) {
-            val minimumBeforeShift = -(1L shl (bitsPerSample - wastedBits - 1))
-            val maximumBeforeShift = (1L shl (bitsPerSample - wastedBits - 1)) - 1L
-            for (i in 0 until blockSize) {
-                if (out[i] !in minimumBeforeShift..maximumBeforeShift) {
-                    throw CorruptStreamException(
-                        "a FLAC subframe sample overflows when its wasted bits are restored",
-                        at,
-                    )
-                }
-                out[i] = out[i] shl wastedBits
+                restoreLpcLong(out, blockSize, order, predictor.coefficients, predictor.shift)
             }
         }
-        val minimum = -(1L shl (bitsPerSample - 1))
-        val maximum = (1L shl (bitsPerSample - 1)) - 1
+
+        val minimum = -(1L shl (effectiveBits - 1))
+        val maximum = (1L shl (effectiveBits - 1)) - 1L
         for (i in 0 until blockSize) {
-            if (out[i] !in minimum..maximum) {
-                throw CorruptStreamException(
-                    "a FLAC side-channel sample does not fit in $bitsPerSample bits", at,
-                )
-            }
+            if (out[i] !in minimum..maximum) throw outOfRange(bitsPerSample, wastedBits, at)
         }
+        if (wastedBits > 0) for (i in 0 until blockSize) out[i] = out[i] shl wastedBits
     }
 
     /**
@@ -632,19 +720,17 @@ internal class FlacFrameReader(
         }
     }
 
-    private fun readResidualLong(
-        reading: BitReaderMsb,
-        out: LongArray,
-        blockSize: Int,
-        predictorOrder: Int,
-        at: Long,
-    ) {
+    /** How a subframe's residual is coded, which stands before the residual itself. */
+    private class ResidualCoding(val parameterBits: Int, val partitions: Int, val partitionSize: Int) {
+        /** The parameter that says a partition is stored plainly. */
+        val escapeValue: Int = (1 shl parameterBits) - 1
+    }
+
+    private fun readResidualCoding(reading: BitReaderMsb, blockSize: Int, predictorOrder: Int, at: Long): ResidualCoding {
         val method = reading.readBits(2)
         if (method > 1) {
             throw CorruptStreamException("a subframe has the reserved residual coding method $method", at)
         }
-        val parameterBits = if (method == 0) 4 else 5
-        val escapeValue = if (method == 0) 0x0F else 0x1F
         val partitionOrder = reading.readBits(4)
         val partitions = 1 shl partitionOrder
         if (blockSize % partitions != 0) {
@@ -658,12 +744,50 @@ internal class FlacFrameReader(
                 "the first partition is shorter than the predictor order", at,
             )
         }
+        return ResidualCoding(if (method == 0) 4 else 5, partitions, partitionSize)
+    }
 
+    /** Reads the residual behind the warm-up samples in [out], or returns false when part of it needs more than 31 bits. */
+    private fun readResidual(
+        reading: BitReaderMsb,
+        out: IntArray,
+        blockSize: Int,
+        predictorOrder: Int,
+        at: Long,
+    ): Boolean {
+        val coding = readResidualCoding(reading, blockSize, predictorOrder, at)
         var position = predictorOrder
-        for (partition in 0 until partitions) {
-            val count = if (partition == 0) partitionSize - predictorOrder else partitionSize
-            val parameter = reading.readBits(parameterBits)
-            if (parameter == escapeValue) {
+        for (partition in 0 until coding.partitions) {
+            val end = (partition + 1) * coding.partitionSize
+            val parameter = reading.readBits(coding.parameterBits)
+            if (parameter == coding.escapeValue) {
+                val width = reading.readBits(5)
+                if (width == 0) {
+                    out.fill(0, position, end)
+                } else {
+                    for (i in position until end) out[i] = reading.readSignedBits(width)
+                }
+            } else if (!reading.readRice(parameter, out, position, end)) {
+                return false
+            }
+            position = end
+        }
+        return true
+    }
+
+    private fun readResidualLong(
+        reading: BitReaderMsb,
+        out: LongArray,
+        blockSize: Int,
+        predictorOrder: Int,
+        at: Long,
+    ) {
+        val coding = readResidualCoding(reading, blockSize, predictorOrder, at)
+        var position = predictorOrder
+        for (partition in 0 until coding.partitions) {
+            val count = if (partition == 0) coding.partitionSize - predictorOrder else coding.partitionSize
+            val parameter = reading.readBits(coding.parameterBits)
+            if (parameter == coding.escapeValue) {
                 val width = reading.readBits(5)
                 if (width == 0) {
                     for (i in 0 until count) out[position++] = 0
@@ -689,6 +813,51 @@ internal class FlacFrameReader(
                 }
             }
         }
+    }
+
+    private fun restoreFixed(out: IntArray, blockSize: Int, order: Int) {
+        when (order) {
+            0 -> Unit
+            1 -> for (i in 1 until blockSize) out[i] += out[i - 1]
+            2 -> for (i in 2 until blockSize) out[i] += 2 * out[i - 1] - out[i - 2]
+            3 -> for (i in 3 until blockSize) out[i] += 3 * (out[i - 1] - out[i - 2]) + out[i - 3]
+            else -> for (i in 4 until blockSize) out[i] += 4 * (out[i - 1] + out[i - 3]) - 6 * out[i - 2] - out[i - 4]
+        }
+    }
+
+    private fun restoreLpc(out: IntArray, blockSize: Int, order: Int, coefficients: IntArray, shift: Int) {
+        for (i in order until blockSize) {
+            var sum = 0
+            for (j in 0 until order) sum += coefficients[j] * out[i - 1 - j]
+            out[i] += sum shr shift
+        }
+    }
+
+    /**
+     * The same where the sum outgrows an `Int`. It stays far below 2^53, so a
+     * `Double` holds it exactly. A prediction past the range of an `Int` stops
+     * at its end, which leaves the sample out of range too.
+     */
+    private fun restoreLpcDouble(out: IntArray, blockSize: Int, order: Int, coefficients: IntArray, shift: Int) {
+        val scale = 1.0 / (1 shl shift)
+        for (i in order until blockSize) {
+            var sum = 0.0
+            for (j in 0 until order) sum += coefficients[j].toDouble() * out[i - 1 - j]
+            out[i] += floor(sum * scale).toInt()
+        }
+    }
+
+    /** The same in 64-bit integers. Returns false when a sample does not even fit an `Int`. */
+    private fun restoreLpcLong(out: IntArray, blockSize: Int, order: Int, coefficients: IntArray, shift: Int): Boolean {
+        var beyond = 0L
+        for (i in order until blockSize) {
+            var sum = 0L
+            for (j in 0 until order) sum += coefficients[j].toLong() * out[i - 1 - j]
+            val sample = out[i] + (sum shr shift)
+            out[i] = sample.toInt()
+            beyond = beyond or (sample - out[i])
+        }
+        return beyond == 0L
     }
 
     private fun restoreFixedLong(out: LongArray, blockSize: Int, order: Int) {
@@ -731,6 +900,32 @@ internal class FlacFrameReader(
      * the encoder dropped, which is what the shift and the low bit of the side
      * channel are doing.
      */
+    private fun undecorrelate(mode: StereoMode, channels: Array<IntArray>, blockSize: Int, bitsPerSample: Int, at: Long) {
+        if (mode == StereoMode.INDEPENDENT) return // Each subframe is checked against the depth already.
+        val first = channels[0]
+        val second = channels[1]
+        when (mode) {
+            StereoMode.LEFT_SIDE -> for (i in 0 until blockSize) second[i] = first[i] - second[i]
+            StereoMode.RIGHT_SIDE -> for (i in 0 until blockSize) first[i] += second[i]
+            else -> for (i in 0 until blockSize) {
+                val side = second[i]
+                // The encoder threw away the low bit of the mid channel,
+                // and the low bit of the side channel is what tells the
+                // decoder what it was.
+                val mid = (first[i] shl 1) or (side and 1)
+                first[i] = (mid + side) shr 1
+                second[i] = (mid - side) shr 1
+            }
+        }
+        for (channel in 0..1) {
+            if (!fits(channels[channel], blockSize, bitsPerSample)) {
+                val side = if (channel == 0) "left" else "right"
+                throw CorruptStreamException("a decorrelated FLAC $side-channel sample does not fit in $bitsPerSample bits", at)
+            }
+        }
+    }
+
+    /** The same for samples of more than 24 bits, whose side channel does not fit an `Int`. */
     private fun undecorrelateLong(
         mode: StereoMode,
         encoded: Array<LongArray>,
@@ -802,9 +997,6 @@ internal class FlacFrameReader(
                 val right = channels[1]
                 for (i in 0 until blockSize) {
                     val s = encodedSide[i]
-                    // The encoder threw away the low bit of the mid channel,
-                    // and the low bit of the side channel is what tells the
-                    // decoder what it was.
                     val m = (encodedMid[i] shl 1) or (s and 1L)
                     left[i] = checkedInt(
                         (m + s) shr 1,

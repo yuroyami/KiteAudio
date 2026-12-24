@@ -16,6 +16,8 @@
 - MP3 and MP2 decode 1.6 to 1.9 times as fast as before on the JVM.
 - Native FLAC decodes 1.4 to 2 times as fast on the JVM: a frame decodes in one attempt instead of six to
   eight.
+- On JavaScript, FLAC up to 24 bits decodes about 20 times as fast, and WavPack and True Audio about 5
+  times. On the JVM all three are up to 1.4 times as fast.
 - The MP3 encoder is about a fifth faster, with the same output.
 - The MP3 encoder keeps samples past full scale, as the Vorbis and Opus encoders do. Before, it clipped
   them.

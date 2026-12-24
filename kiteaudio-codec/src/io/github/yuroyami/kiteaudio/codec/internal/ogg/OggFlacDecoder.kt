@@ -110,11 +110,9 @@ internal class OggFlacDecoder(
         val samples = usable * channels
         val out = floatBufferOf(samples)
         val scale = (1.0 / scaleOf(block.frame.bitsPerSample)).toFloat()
-        var index = 0
-        for (frame in block.from until block.from + usable) {
-            for (channel in 0 until channels) {
-                out[index++] = block.frame.channels[channel][frame] * scale
-            }
+        for (channel in 0 until channels) {
+            val decoded = block.frame.channels[channel]
+            for (i in 0 until usable) out[i * channels + channel] = decoded[block.from + i] * scale
         }
         val start = positionFrames
         positionFrames += usable
@@ -132,11 +130,9 @@ internal class OggFlacDecoder(
         val usable = block.usableFrames
         val samples = usable * channels
         val out = intBufferOf(samples)
-        var index = 0
-        for (frame in block.from until block.from + usable) {
-            for (channel in 0 until channels) {
-                out[index++] = block.frame.channels[channel][frame]
-            }
+        for (channel in 0 until channels) {
+            val decoded = block.frame.channels[channel]
+            for (i in 0 until usable) out[i * channels + channel] = decoded[block.from + i]
         }
         val start = positionFrames
         positionFrames += usable

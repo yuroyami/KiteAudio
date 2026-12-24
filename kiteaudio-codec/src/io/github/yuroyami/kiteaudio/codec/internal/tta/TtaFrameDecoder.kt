@@ -101,8 +101,8 @@ internal class TtaFrameDecoder(private val channels: Int, private val bitsPerSam
 
                 value = filters[c].apply(value)
 
-                // The fixed first-order prediction, ((uint64) x << k) - x) >> k kept to 32 bits.
-                value += ((last[c].toLong() * ((1L shl predictorShift) - 1)) shr predictorShift).toInt()
+                // The fixed first-order prediction, ((uint64) x << k) - x) >> k, written without 64-bit steps.
+                value += last[c] + (-last[c] shr predictorShift)
                 last[c] = value
                 // Not yet a sample: before the decorrelation is undone, a channel
                 // holds a difference, which can be twice full scale.
@@ -119,8 +119,7 @@ internal class TtaFrameDecoder(private val channels: Int, private val bitsPerSam
                     throw CorruptStreamException("a True Audio frame decodes to a sample its depth cannot hold")
                 }
             }
-            cache.copyInto(out, at)
-            at += channels
+            for (c in 0 until channels) out[at++] = cache[c]
         }
     }
 
@@ -150,15 +149,15 @@ internal class TtaFrameDecoder(private val channels: Int, private val bitsPerSam
     /** `GET_BINARY`: [bits] bits, least significant first. */
     private fun readBits(bits: Int): Int {
         if (bits > 32) throw CorruptStreamException("a True Audio frame's Rice parameter grows past 32 bits")
-        var cacheValue = bitCache.toLong() and 0xFFFFFFFFL
+        // Fewer than eight bits are left over from the last code, so an Int has room for 24 more.
+        if (bits > 24) return readBits(16) or (readBits(bits - 16) shl 16)
         while (bitCount < bits) {
-            cacheValue = cacheValue or (nextByte().toLong() shl bitCount)
+            bitCache = bitCache or (nextByte() shl bitCount)
             bitCount += 8
         }
-        val value = (cacheValue and ((1L shl bits) - 1)).toInt()
-        cacheValue = cacheValue ushr bits
+        val value = bitCache and ((1 shl bits) - 1)
+        bitCache = bitCache ushr bits
         bitCount -= bits
-        bitCache = (cacheValue and ((1L shl bitCount) - 1)).toInt()
         return value
     }
 
@@ -203,8 +202,10 @@ internal class TtaFrameDecoder(private val channels: Int, private val bitsPerSam
             dl[6] = dl[7] - dl[6]
             dl[5] = dl[6] - dl[5]
 
-            dl.copyInto(dl, 0, 1, ORDER + 1)
-            dx.copyInto(dx, 0, 1, ORDER + 1)
+            for (i in 0 until ORDER) {
+                dl[i] = dl[i + 1]
+                dx[i] = dx[i + 1]
+            }
             return output
         }
     }
