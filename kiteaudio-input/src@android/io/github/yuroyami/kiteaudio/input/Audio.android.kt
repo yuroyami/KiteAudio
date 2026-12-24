@@ -17,8 +17,8 @@ import io.github.yuroyami.kiteaudio.input.internal.OverrunMeter
 import io.github.yuroyami.kiteaudio.input.internal.SAMPLE_RATE
 import io.github.yuroyami.kiteaudio.input.internal.requireFrameSamples
 
-/** The samples of one read from the record: 20 ms. */
-private const val READ_SAMPLES = 960
+/** The samples that the record keeps at least while nothing reads them: 80 ms. */
+private const val RECORD_SAMPLES = 3_840
 
 /** The calls that [AndroidAudioInput] makes on the platform. Tests drive the input with a fake. */
 internal interface AndroidPcmRecord {
@@ -135,8 +135,9 @@ internal class AndroidAudioInput(
     private fun pump(current: Generation, callback: AudioCaptureCallback) {
         try {
             val _ = runCatching { record.raiseWorkerPriority() }
-            val assembler = FrameAssembler(frameSamples) { pcm, frames -> callback.captured(pcm, frames) }
-            val samples = ShortArray(READ_SAMPLES)
+            val assembler = FrameAssembler(frameSamples, { current.active }) { pcm, frames -> callback.captured(pcm, frames) }
+            // One frame for each read, so a short frame reaches the callback as soon as it is recorded.
+            val samples = ShortArray(frameSamples)
             val overruns = OverrunMeter(record.bufferSizeInFrames, System::nanoTime)
             var noProgress = 0
             if (current.active) deliverInputEvent(onEvent, AudioInputEvent.Started(record.processing))
@@ -210,9 +211,9 @@ private fun openPlatformRecord(source: AudioInputSource): AndroidPcmRecord {
         AudioInputSource.Raw -> MediaRecorder.AudioSource.MIC
     }
     val notOpen = "The microphone did not open. Is RECORD_AUDIO granted?"
-    // The record keeps 4 reads of 20 ms at least, so a short pause of the worker loses no sound.
+    // The record keeps 80 ms at least, so a short pause of the worker loses no sound.
     val record = try {
-        AudioRecord(androidSource, SAMPLE_RATE, channel, encoding, maxOf(minBytes, 4 * READ_SAMPLES * 2))
+        AudioRecord(androidSource, SAMPLE_RATE, channel, encoding, maxOf(minBytes, RECORD_SAMPLES * 2))
     } catch (problem: Exception) {
         throw IllegalStateException(notOpen, problem)
     }

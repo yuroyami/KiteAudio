@@ -109,7 +109,8 @@ public interface AudioInput {
      * Ends the stream. The input sends [AudioInputEvent.Stopped] once.
      *
      * [isRunning] is false when this function returns. The samples of a frame that is not full yet are
-     * dropped. Safe from any thread, also from the capture callback. Safe when already stopped.
+     * dropped. Safe from any thread, also from the capture callback, which then gets no more frames. Safe when
+     * already stopped.
      */
     public fun stop()
 

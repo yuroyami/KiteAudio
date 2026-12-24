@@ -23,7 +23,7 @@ class FrameAssemblerTest {
     fun unevenBuffersComeOutAsExactFrames() {
         val ramp = FloatArray(1920) { it * 1e-5f }
         val frames = Frames()
-        val assembler = FrameAssembler(960, frames.sink)
+        val assembler = FrameAssembler(960, sink = frames.sink)
         assembler.push(ramp, 0, 500)
         assembler.push(ramp, 500, 500)
         assembler.push(ramp, 1000, 920)
@@ -35,7 +35,7 @@ class FrameAssemblerTest {
     @Test
     fun aPartialFrameWaits() {
         val frames = Frames()
-        val assembler = FrameAssembler(960, frames.sink)
+        val assembler = FrameAssembler(960, sink = frames.sink)
         assembler.push(FloatArray(959), 0, 959)
         assertEquals(0, frames.counts.size)
         assembler.push(FloatArray(1), 0, 1)
@@ -45,7 +45,7 @@ class FrameAssemblerTest {
     @Test
     fun resetDropsThePartialFrame() {
         val frames = Frames()
-        val assembler = FrameAssembler(960, frames.sink)
+        val assembler = FrameAssembler(960, sink = frames.sink)
         assembler.push(FloatArray(500) { 1f }, 0, 500)
         assembler.reset()
         val after = FloatArray(960) { 0.25f + it * 1e-5f }
@@ -57,7 +57,7 @@ class FrameAssemblerTest {
     @Test
     fun pcm16IsScaledToFloat() {
         val frames = Frames()
-        val assembler = FrameAssembler(120, frames.sink)
+        val assembler = FrameAssembler(120, sink = frames.sink)
         val samples = ShortArray(120)
         samples[0] = Short.MIN_VALUE
         samples[1] = 16384
@@ -66,6 +66,19 @@ class FrameAssemblerTest {
         assertEquals(-1.0f, frames.list[0][0])
         assertEquals(0.5f, frames.list[0][1])
         assertEquals(0f, frames.list[0][2])
+    }
+
+    @Test
+    fun aSinkThatEndsTheStreamGetsNoMoreFrames() {
+        var active = true
+        var calls = 0
+        val assembler = FrameAssembler(120, { active }) { _, _ ->
+            calls++
+            active = false
+        }
+        assembler.push(FloatArray(960), 0, 960)
+        assembler.pushPcm16(ShortArray(960), 0, 960)
+        assertEquals(1, calls)
     }
 
     @Test

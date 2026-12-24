@@ -13,8 +13,15 @@ internal fun requireFrameSamples(frameSamples: Int) {
  * A platform delivers the sound in buffers of its own size. The assembler keeps the samples that do not
  * fill a frame yet, and calls [sink] once for each full frame, in order. The array that [sink] receives is
  * reused for the next frame. The assembler allocates nothing after its creation and is not thread safe.
+ *
+ * [isActive] is asked before each frame. Once it is false, the rest of the buffer is dropped, so a callback
+ * that stops the stream gets no more frames.
  */
-internal class FrameAssembler(private val frameSamples: Int, private val sink: (FloatArray, Int) -> Unit) {
+internal class FrameAssembler(
+    private val frameSamples: Int,
+    private val isActive: () -> Boolean = { true },
+    private val sink: (FloatArray, Int) -> Unit,
+) {
     private val frame: FloatArray
     private var filled = 0
 
@@ -32,7 +39,7 @@ internal class FrameAssembler(private val frameSamples: Int, private val sink: (
             samples.copyInto(frame, filled, at, at + take)
             at += take
             filled += take
-            if (filled == frameSamples) emit()
+            if (filled == frameSamples && !emit()) return
         }
     }
 
@@ -45,7 +52,7 @@ internal class FrameAssembler(private val frameSamples: Int, private val sink: (
             for (i in 0 until take) frame[filled + i] = samples[at + i] / 32768f
             at += take
             filled += take
-            if (filled == frameSamples) emit()
+            if (filled == frameSamples && !emit()) return
         }
     }
 
@@ -54,9 +61,11 @@ internal class FrameAssembler(private val frameSamples: Int, private val sink: (
         filled = 0
     }
 
-    // The frame is marked empty first, so a reset from inside the sink holds.
-    private fun emit() {
+    // The frame is marked empty first, so a reset from inside the sink holds. Returns false after a stop.
+    private fun emit(): Boolean {
         filled = 0
+        if (!isActive()) return false
         sink(frame, frameSamples)
+        return true
     }
 }

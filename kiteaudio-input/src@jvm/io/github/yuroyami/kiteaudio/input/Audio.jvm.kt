@@ -10,8 +10,8 @@ import javax.sound.sampled.DataLine
 import javax.sound.sampled.TargetDataLine
 import javax.sound.sampled.AudioFormat as JavaAudioFormat
 
-/** The samples of one read from the line: 20 ms. */
-private const val READ_SAMPLES = 960
+/** The samples that the line keeps while nothing reads them: 80 ms. */
+private const val LINE_SAMPLES = 3_840
 
 /** 48 kHz, 16-bit, mono, signed, little endian. */
 private val LINE_FORMAT = JavaAudioFormat(SAMPLE_RATE.toFloat(), 16, 1, true, false)
@@ -72,9 +72,10 @@ internal class JvmAudioInput(
 
     private fun pump(current: Generation, callback: AudioCaptureCallback) {
         try {
-            val assembler = FrameAssembler(frameSamples) { pcm, frames -> callback.captured(pcm, frames) }
-            val bytes = ByteArray(READ_SAMPLES * 2)
-            val samples = ShortArray(READ_SAMPLES)
+            val assembler = FrameAssembler(frameSamples, { current.active }) { pcm, frames -> callback.captured(pcm, frames) }
+            // One frame for each read, so a short frame reaches the callback as soon as it is recorded.
+            val bytes = ByteArray(frameSamples * 2)
+            val samples = ShortArray(frameSamples)
             val overruns = OverrunMeter(line.bufferSize / 2, System::nanoTime)
             // Java Sound has no voice processing, so the source changes nothing.
             if (current.active) deliverInputEvent(onEvent, AudioInputEvent.Started(VoiceProcessing(false, false, false)))
@@ -158,8 +159,8 @@ public actual fun openAudioInput(
         throw UnsupportedOperationException("Java Sound offers no input line for 48 kHz mono 16-bit PCM")
     }
     val line = AudioSystem.getLine(LINE_INFO) as TargetDataLine
-    // The line keeps 4 reads of 20 ms, so a short pause of the worker loses no sound.
-    line.open(LINE_FORMAT, 4 * READ_SAMPLES * 2)
+    // The line keeps more than one frame, so a short pause of the worker loses no sound.
+    line.open(LINE_FORMAT, LINE_SAMPLES * 2)
     return JvmAudioInput(frameSamples, line, onEvent)
 }
 

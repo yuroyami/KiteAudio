@@ -166,7 +166,7 @@ internal class IosAudioInput(
         val converter = AVAudioConverter(fromFormat = hardware, toFormat = target)
         val converted = AVAudioPCMBuffer(pCMFormat = target, frameCapacity = CONVERTED_CAPACITY.toUInt())
         val scratch = FloatArray(CONVERTED_CAPACITY)
-        val assembler = FrameAssembler(frameSamples) { pcm, frames -> callback.captured(pcm, frames) }
+        val assembler = FrameAssembler(frameSamples, { current.active.load() }) { pcm, frames -> callback.captured(pcm, frames) }
         // The tap asks for buffers of 20 ms. The system can choose another size.
         node.installTapOnBus(0u, (hardware.sampleRate / 50).toUInt(), hardware) { buffer, _ ->
             if (buffer != null && current.active.load() && current.announced.load()) {

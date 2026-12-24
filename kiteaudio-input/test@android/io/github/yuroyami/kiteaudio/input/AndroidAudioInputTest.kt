@@ -6,6 +6,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.LockSupport
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -17,7 +18,7 @@ import kotlin.test.assertTrue
 class AndroidAudioInputTest {
 
     /**
-     * A record that delivers silence in real time, 20 ms for each read of 960 samples.
+     * A record that delivers silence in real time: a read returns when its samples were recorded.
      * After [fullReads] reads it returns the error code of a dead `AudioRecord`.
      */
     private class FakeRecord(
@@ -29,9 +30,12 @@ class AndroidAudioInputTest {
         @Volatile var released = false
         val preferred = CopyOnWriteArrayList<String>()
         private val reads = AtomicInteger()
+        val largestRead = AtomicInteger()
+        private var recordedTo = 0L
         override val bufferSizeInFrames: Int = 3840
         override fun startRecording(): Boolean {
             recording = starts
+            recordedTo = System.nanoTime()
             return starts
         }
         override fun stop() { recording = false }
@@ -41,8 +45,9 @@ class AndroidAudioInputTest {
         }
         override fun read(data: ShortArray, offset: Int, count: Int): Int {
             if (reads.incrementAndGet() > fullReads) return -6
-            var waited = 0
-            while (recording && waited++ < 20) Thread.sleep(1)
+            largestRead.accumulateAndGet(count, ::maxOf)
+            recordedTo = maxOf(recordedTo, System.nanoTime() - 80_000_000L) + count * 1_000_000_000L / 48_000
+            while (recording && System.nanoTime() < recordedTo) LockSupport.parkNanos(recordedTo - System.nanoTime())
             return if (recording) count else 0
         }
         override fun raiseWorkerPriority() {}
@@ -81,6 +86,7 @@ class AndroidAudioInputTest {
             input.stop()
             assertFalse(input.isRunning)
             assertFalse(record.recording)
+            assertEquals(frameSamples, record.largestRead.get(), "one frame for each read")
             assertTrue(sizes.all { it == frameSamples }, "$frameSamples: $sizes")
             assertEquals(AudioInputEvent.Started(VoiceProcessing(true, true, false)), events.list.first())
             assertEquals(AudioInputEvent.Stopped, events.list.last())
@@ -117,6 +123,21 @@ class AndroidAudioInputTest {
         input.close()
         assertEquals(2, events.list.count { it is AudioInputEvent.Started })
         assertEquals(2, events.list.count { it is AudioInputEvent.Stopped })
+    }
+
+    @Test
+    fun aCallbackThatStopsTheInputGetsNoMoreFrames() {
+        val events = Events()
+        val calls = AtomicInteger()
+        lateinit var input: AudioInput
+        input = AndroidAudioInput(120, FakeRecord(), events.observer)
+        input.start { _, _ ->
+            calls.incrementAndGet()
+            input.stop()
+        }
+        assertTrue(events.stopped.await(2, TimeUnit.SECONDS), "Stopped arrives: ${events.list}")
+        input.close()
+        assertEquals(1, calls.get())
     }
 
     @Test

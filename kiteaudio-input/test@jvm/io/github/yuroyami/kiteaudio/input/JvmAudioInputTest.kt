@@ -6,6 +6,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.LockSupport
 import javax.sound.sampled.TargetDataLine
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,26 +24,31 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 class JvmAudioInputTest {
 
     /**
-     * A line that delivers silence in real time, 20 ms for each read of 960 samples.
+     * A line that delivers silence in real time: a read returns when its samples were recorded.
      * After [fullReads] reads it returns no bytes, as a line does that the system stopped.
      */
     private class FakeLine(private val fullReads: Int = Int.MAX_VALUE) {
         @Volatile private var running = false
         private val reads = AtomicInteger()
+        val largestRead = AtomicInteger()
+        private var recordedTo = 0L
 
         val line: TargetDataLine = Proxy.newProxyInstance(
             TargetDataLine::class.java.classLoader, arrayOf(TargetDataLine::class.java),
         ) { proxy, method, arguments ->
             when (method.name) {
-                "start" -> { running = true; null }
+                "start" -> { running = true; recordedTo = System.nanoTime(); null }
                 "stop", "close" -> { running = false; null }
                 "flush" -> null
                 "isOpen" -> true
                 "getBufferSize" -> 4 * 960 * 2
                 "read" -> if (reads.incrementAndGet() > fullReads) 0 else {
-                    var waited = 0
-                    while (running && waited++ < 20) Thread.sleep(1)
-                    if (running) arguments[2] as Int else 0
+                    val bytes = arguments[2] as Int
+                    largestRead.accumulateAndGet(bytes / 2, ::maxOf)
+                    // The line keeps 80 ms. Older sound is gone.
+                    recordedTo = maxOf(recordedTo, System.nanoTime() - 80_000_000L) + bytes / 2 * 1_000_000_000L / 48_000
+                    while (running && System.nanoTime() < recordedTo) LockSupport.parkNanos(recordedTo - System.nanoTime())
+                    if (running) bytes else 0
                 }
                 "hashCode" -> System.identityHashCode(proxy)
                 "equals" -> proxy === arguments[0]
@@ -148,6 +154,43 @@ class JvmAudioInputTest {
             input.close()
             assertTrue(sizes.all { it == frameSamples }, "$frameSamples: $sizes")
         }
+    }
+
+    @Test
+    fun aShortFrameIsReadAsSoonAsItIsRecorded() {
+        for (frameSamples in intArrayOf(120, 240, 480, 960)) {
+            val fake = FakeLine()
+            val times = LongArray(41)
+            val calls = AtomicInteger()
+            val enough = CountDownLatch(times.size)
+            val input = JvmAudioInput(frameSamples, fake.line) {}
+            input.start { _, _ ->
+                val call = calls.getAndIncrement()
+                if (call < times.size) times[call] = System.nanoTime()
+                enough.countDown()
+            }
+            assertTrue(enough.await(5, TimeUnit.SECONDS), "${times.size} frames of $frameSamples samples")
+            input.close()
+            assertEquals(frameSamples, fake.largestRead.get())
+            // The frames come one by one. In bursts of 20 ms, the median gap of a short frame is about 0.
+            val gaps = List(times.size - 1) { times[it + 1] - times[it] }.sorted()
+            assertTrue(gaps[gaps.size / 2] > frameSamples * 1_000_000_000L / 48_000 / 2, "$frameSamples: $gaps")
+        }
+    }
+
+    @Test
+    fun aCallbackThatStopsTheInputGetsNoMoreFrames() {
+        val events = Events()
+        val calls = AtomicInteger()
+        lateinit var input: AudioInput
+        input = JvmAudioInput(120, FakeLine().line, events.observer)
+        input.start { _, _ ->
+            calls.incrementAndGet()
+            input.stop()
+        }
+        assertTrue(events.stopped.await(2, TimeUnit.SECONDS), "Stopped arrives: ${events.list}")
+        input.close()
+        assertEquals(1, calls.get())
     }
 
     @Test

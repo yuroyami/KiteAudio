@@ -180,7 +180,8 @@ microphone hears sound.
   callback from the tap block of `AVAudioEngine`.
 - The event observer can run on the capture thread. Move UI work to the UI thread.
 - `stop()` ends the stream and sends `Stopped` once. `isRunning` is false when `stop()` returns. It is
-  safe from any thread, also from the callback, and safe when the stream is already stopped.
+  safe from any thread, also from the callback, and safe when the stream is already stopped. A callback
+  that calls `stop()` gets no more frames.
 - `start()` on a running input does nothing. `start()` while the previous stream is still stopping
   throws `IllegalStateException`. Call `start()` again after `Stopped` arrives.
 - `close()` stops the stream and frees the microphone for good. It is safe to call more than once.
@@ -205,6 +206,7 @@ microphone hears sound.
 | --- | --- |
 | Format | Mono, 48 kHz, Float32 only. There is no stereo capture and no other sample rate. |
 | Frame size | 120, 240, 480 or 960 samples. Another size throws `IllegalArgumentException` before the microphone opens. |
+| Frame timing | The JVM and Android read one frame at a time. A sound card or a device that delivers longer periods than the frame still gives a few frames at once. |
 | iOS timing | An `AVAudioEngine` tap can deliver about 100 ms per buffer. Then frames arrive in bursts. A consumer that needs a steady pace keeps a buffer of its own. |
 | Devices | Android can choose a device with `preferDevice`. The JVM and iOS record from the default input. There is no list of input devices. |
 | Recovery | No automatic recovery. After `DeviceLost`, the app calls `start()` again. |

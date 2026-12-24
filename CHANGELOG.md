@@ -20,6 +20,8 @@
   of a `Long` stops at `Long.MAX_VALUE` instead of turning negative.
 - `KiteMidi.write` writes into one growing array. It allocates a tenth of the memory and runs about
   five times faster.
+- `kiteaudio-input` reads one frame at a time on the JVM and Android, so frames of 2.5, 5 and 10 ms no
+  longer arrive in bursts every 20 ms. A capture callback that calls `stop()` gets no more frames.
 
 ## 0.4.0 - 2026-12-05
 
