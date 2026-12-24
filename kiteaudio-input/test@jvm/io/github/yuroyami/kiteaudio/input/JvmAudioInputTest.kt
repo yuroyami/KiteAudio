@@ -28,8 +28,9 @@ class JvmAudioInputTest {
      * A line that records silence in real time and behaves as the direct lines of the JDK do. It keeps 80 ms.
      * A read that misses bytes sleeps for a quarter of that and looks again. After [fullReads] reads it returns no
      * bytes, as a line does that the system stopped. With [tellsAvailable] false, it never says what it holds.
+     * It begins to record [silentMillis] after its start.
      */
-    private class FakeLine(private val fullReads: Int = Int.MAX_VALUE, private val tellsAvailable: Boolean = true) {
+    private class FakeLine(private val fullReads: Int = Int.MAX_VALUE, private val tellsAvailable: Boolean = true, private val silentMillis: Int = 0) {
         @Volatile private var running = false
         private val reads = AtomicInteger()
         val largestRead = AtomicInteger()
@@ -37,7 +38,7 @@ class JvmAudioInputTest {
         private var readTo = 0L
 
         private fun held(): Int {
-            val arrived = (System.nanoTime() - startedAt) * 48_000 / 1_000_000_000
+            val arrived = maxOf(0L, (System.nanoTime() - startedAt) * 48_000 / 1_000_000_000)
             readTo = maxOf(readTo, arrived - 3840)
             return (arrived - readTo).toInt()
         }
@@ -61,7 +62,7 @@ class JvmAudioInputTest {
             TargetDataLine::class.java.classLoader, arrayOf(TargetDataLine::class.java),
         ) { proxy, method, arguments ->
             when (method.name) {
-                "start" -> { startedAt = System.nanoTime(); readTo = 0; running = true; null }
+                "start" -> { startedAt = System.nanoTime() + silentMillis * 1_000_000L; readTo = 0; running = true; null }
                 "available" -> if (running && tellsAvailable) held() * 2 else 0
                 "stop", "close" -> { running = false; null }
                 "flush" -> null
@@ -200,8 +201,8 @@ class JvmAudioInputTest {
 
     @Test
     fun aShortFrameIsReadAsSoonAsItIsRecorded() {
-        for (frameSamples in intArrayOf(120, 240, 480, 960)) {
-            val fake = FakeLine()
+        for (silentMillis in intArrayOf(0, 100)) for (frameSamples in intArrayOf(120, 240, 480, 960)) {
+            val fake = FakeLine(silentMillis = silentMillis)
             val times = LongArray(41)
             val calls = AtomicInteger()
             val enough = CountDownLatch(times.size)

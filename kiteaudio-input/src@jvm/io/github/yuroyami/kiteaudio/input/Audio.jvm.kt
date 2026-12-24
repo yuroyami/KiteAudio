@@ -110,6 +110,8 @@ internal class JvmAudioInput(
                 if (dropped > 0) deliverInputEvent(onEvent, AudioInputEvent.Overrun(dropped))
                 overruns.readStarts()
                 val count = try {
+                    // A line that was slow to begin says what it holds once its sound comes.
+                    if (!polls) polls = line.available() > 0
                     if (polls) polls = awaitBytes(current, bytes.size) || everAvailable
                     line.read(bytes, 0, bytes.size)
                 } catch (problem: Exception) {
