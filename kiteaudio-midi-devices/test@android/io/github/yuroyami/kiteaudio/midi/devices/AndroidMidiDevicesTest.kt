@@ -75,6 +75,22 @@ class AndroidMidiDevicesTest {
     }
 
     @Test
+    fun aCallbackThatThrowsIsLoggedAndTheNextNoteArrives() = runBlocking {
+        val devices = AndroidMidiDevices(midi, scope)
+        val heard = CopyOnWriteArrayList<Any>()
+        devices.openInput(keys.port(MidiDirection.INPUT)) {
+            if (it.message == NoteOn(0, 60, 100)) error("expected test failure")
+            heard += it.message
+        }
+        val receiver = assertNotNull(keys.receiver)
+        receiver(byteArrayOf(0x90.toByte(), 60, 100, 62, 100), 0, 5, 0L)
+        receiver(byteArrayOf(64, 100), 0, 2, 0L)
+        assertEquals(listOf<Any>(NoteOn(0, 62, 100), NoteOn(0, 64, 100)), heard.toList())
+        assertEquals(listOf("expected test failure"), midi.logged.map { it.message })
+        devices.close()
+    }
+
+    @Test
     fun closeFailsAnOpenInFlightAndClosesTheLateDevice() = runBlocking {
         midi.holdsAnswers = true
         val devices = AndroidMidiDevices(midi, scope)

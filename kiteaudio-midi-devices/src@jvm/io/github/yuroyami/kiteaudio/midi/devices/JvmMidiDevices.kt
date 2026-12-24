@@ -22,6 +22,8 @@ import javax.sound.midi.Synthesizer
 import javax.sound.midi.Transmitter
 import javax.sound.midi.MidiMessage as JavaxMidiMessage
 
+private val logger: System.Logger = System.getLogger("io.github.yuroyami.kiteaudio.midi.devices")
+
 /** How long to wait between two readings of the device list. */
 private const val POLL_INTERVAL_MILLIS: Long = 1000L
 
@@ -296,7 +298,7 @@ internal class JvmMidiDevices(
         override val port: MidiPort,
         private val device: OpenDevice,
         private val transmitter: Transmitter,
-        onMessage: (TimedMidiMessage) -> Unit,
+        private val onMessage: (TimedMidiMessage) -> Unit,
     ) : MidiInput, AutoCloseable {
 
         private val parserLock = Any()
@@ -308,7 +310,16 @@ internal class JvmMidiDevices(
         // javax hands over whole messages, so no reassembly is needed here. The bytes go
         // through the parser anyway, so every platform reaches a MidiMessage the same way.
         private val parser = MidiStreamParser { message ->
-            if (!shut && !device.lost) onMessage(TimedMidiMessage(message, arrivedAtNanos))
+            if (!shut && !device.lost) deliver(TimedMidiMessage(message, arrivedAtNanos))
+        }
+
+        // The JDK's sequencer plays a tick again when a receiver throws, so nothing may leave send.
+        private fun deliver(message: TimedMidiMessage) {
+            try {
+                onMessage(message)
+            } catch (error: Throwable) {
+                logger.log(System.Logger.Level.WARNING, "MIDI callback failed; message dropped", error)
+            }
         }
 
         init {

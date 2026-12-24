@@ -9,6 +9,7 @@ import android.media.midi.MidiReceiver
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Log
 import java.util.concurrent.Executor
 
 /** Takes the device that an open gives, or null when the open failed. */
@@ -31,6 +32,9 @@ internal interface AndroidMidi {
 
     /** Opens a Bluetooth device. The answer can come after [stop]. */
     fun openBluetooth(device: BluetoothDevice, answer: OpenAnswer)
+
+    /** Writes an exception from the application's callback to the log. */
+    fun logCallbackFailure(error: Throwable)
 
     /** Ends [watch] and its thread. */
     fun stop()
@@ -116,6 +120,10 @@ private class FrameworkMidi(private val manager: MidiManager) : AndroidMidi {
 
     override fun openBluetooth(device: BluetoothDevice, answer: OpenAnswer) {
         manager.openBluetoothDevice(device, { opened -> answer(opened?.let(::link)) }, answerHandler)
+    }
+
+    override fun logCallbackFailure(error: Throwable) {
+        Log.w("KiteAudio", "MIDI callback failed; message dropped", error)
     }
 
     override fun stop() {

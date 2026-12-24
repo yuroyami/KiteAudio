@@ -13,6 +13,7 @@ internal class FakeAndroidMidi : AndroidMidi {
     @Volatile var holdsAnswers = false
     @Volatile var onChange: (() -> Unit)? = null
     @Volatile var stopped = false
+    val logged = CopyOnWriteArrayList<Throwable>()
 
     /** Runs in [ports] after the list was read. */
     @Volatile var afterReading: () -> Unit = {}
@@ -27,6 +28,7 @@ internal class FakeAndroidMidi : AndroidMidi {
     override fun post(action: () -> Unit) { if (!stopped) action() }
     override fun ports(): List<PortRef> = attached.flatMap { it.ports }.also { afterReading() }
     override fun openBluetooth(device: BluetoothDevice, answer: OpenAnswer) = answerWith(device(99))(answer)
+    override fun logCallbackFailure(error: Throwable) { logged += error }
     override fun stop() {
         stopped = true
         onChange = null

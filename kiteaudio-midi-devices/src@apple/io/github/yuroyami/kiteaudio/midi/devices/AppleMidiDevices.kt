@@ -81,7 +81,7 @@ import platform.Foundation.CFBridgingRetain
  * changed, so that work does not sit on CoreMIDI's own notification thread. Nothing else here
  * needs it, and this never cancels it. A dedicated thread services the client notification
  * run loop. Close disables delivery immediately and defers native disposal until callbacks
- * return. Callback failures are logged and the affected packet is discarded.
+ * return. An exception from a message callback is logged and costs that one message.
  *
  * @throws MidiPortException when CoreMIDI refuses this process a client or an output port.
  */
@@ -377,7 +377,10 @@ private class AppleMidiInput(
     private var packetNanos: Long = 0
 
     private val parserLock = NSRecursiveLock()
-    private val parser = MidiStreamParser { message -> if (!closed.value) onMessage(TimedMidiMessage(message, packetNanos)) }
+    private val parser = MidiStreamParser { message ->
+        // Contained for each message, so a failure does not cost the rest of the packet.
+        if (!closed.value) containNativeCallbackFailure { onMessage(TimedMidiMessage(message, packetNanos)) }
+    }
 
     private val selfRef = StableRef.create(this)
     private val closed = MutableStateFlow(false)
@@ -411,10 +414,7 @@ private class AppleMidiInput(
                 val bytes = ByteArray(length)
                 val data = current.data
                 for (i in 0 until length) bytes[i] = data[i].toByte()
-                try { parser.feed(bytes) } catch (error: Throwable) {
-                    parser.reset()
-                    throw error
-                }
+                parser.feed(bytes)
             }
             packet = MIDIPacketNext(packet)
             remaining--
@@ -532,7 +532,7 @@ private inline fun <T> NSRecursiveLock.locked(block: () -> T): T {
 
 private inline fun containNativeCallbackFailure(block: () -> Unit) {
     try { block() } catch (error: Throwable) {
-        try { println("KiteAudio MIDI callback failed; packet dropped: $error") } catch (_: Throwable) { }
+        try { println("KiteAudio MIDI callback failed; message dropped: $error") } catch (_: Throwable) { }
     }
 }
 

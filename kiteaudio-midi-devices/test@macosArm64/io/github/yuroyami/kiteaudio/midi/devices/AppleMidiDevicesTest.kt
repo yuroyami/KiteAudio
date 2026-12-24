@@ -126,6 +126,34 @@ class AppleMidiDevicesTest {
     }
 
     @Test
+    fun aCallbackThatThrowsLosesOnlyThatMessage() = runBlocking {
+        val scope = scope()
+        val devices = appleMidiDevices(scope)
+        val helper = VirtualSource("KiteAudio throwing callback source")
+        val received = MutableStateFlow<List<TimedMidiMessage>>(emptyList())
+        try {
+            devices.refresh()
+            val port = assertNotNull(devices.ports.value.firstOrNull {
+                it.direction == MidiDirection.INPUT && it.name.contains(helper.name)
+            })
+            val input = devices.openInput(port) { message ->
+                if (message.message == NoteOn(0, 60, 100)) error("expected test failure")
+                received.update { it + message }
+            }
+            // Both notes are in one packet, so the second one shows that the packet is read to its end.
+            helper.send(NoteOn(0, 60, 100).toBytes() + NoteOn(0, 62, 100).toBytes())
+            helper.send(NoteOn(0, 64, 100).toBytes())
+            val arrived = withTimeout(5_000) { received.first { it.size == 2 } }
+            assertEquals(listOf(NoteOn(0, 62, 100), NoteOn(0, 64, 100)), arrived.map { it.message })
+            input.close()
+        } finally {
+            helper.dispose()
+            devices.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun aVirtualSourceIsFoundAndItsMessagesArrive() = runBlocking {
         val scope = scope()
         val devices = appleMidiDevices(scope)

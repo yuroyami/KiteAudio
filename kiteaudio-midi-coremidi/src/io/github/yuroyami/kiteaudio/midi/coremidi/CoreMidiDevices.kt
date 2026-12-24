@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
  * CoreMIDI on the JVM. Ports appear and disappear the moment macOS says so; no polling.
  *
  * Call [coreMidiAvailable] first. On another platform, or under a JDK older than 22, this throws.
- * Callback failures are logged and the affected packet is dropped. Close disables delivery
+ * An exception from a message callback is logged and costs that one message. Close disables delivery
  * immediately; native port/client cleanup runs on a dedicated thread after callbacks return.
  */
 public fun coreMidiDevices(scope: CoroutineScope, clientName: String = "KiteAudio"): MidiDevices = CoreMidiDevices(scope, clientName)
@@ -226,7 +226,10 @@ internal class CoreMidiInput(
     private val portRef: Int
     private val parserLock = Any()
     private var arrivedAtNanos = 0L
-    private val parser = MidiStreamParser { message -> if (open.get()) onMessage(TimedMidiMessage(message, arrivedAtNanos)) }
+    private val parser = MidiStreamParser { message ->
+        // Contained for each message, so a failure does not cost the rest of the packet.
+        if (open.get()) containCallbackFailure { onMessage(TimedMidiMessage(message, arrivedAtNanos)) }
+    }
     private val open = AtomicBoolean(true)
 
     init {
@@ -255,10 +258,7 @@ internal class CoreMidiInput(
                 synchronized(parserLock) {
                     if (open.get()) {
                         arrivedAtNanos = if (ticks == 0L) System.nanoTime() else (ticks.toULong().toDouble() * timebase).toLong()
-                        try { parser.feed(bytes) } catch (error: Throwable) {
-                            parser.reset()
-                            throw error
-                        }
+                        parser.feed(bytes)
                     }
                 }
             }
@@ -324,10 +324,10 @@ internal class CoreMidiOutput(private val owner: CoreMidiDevices, override val p
     }
 }
 
-/** All upcalls contain application/decoder failures; the affected packet is dropped and logged. */
+/** All upcalls contain application and decoder failures, and log them. */
 internal inline fun containCallbackFailure(block: () -> Unit) {
     try { block() } catch (error: Throwable) {
-        try { System.getLogger("io.github.yuroyami.kiteaudio.midi.coremidi").log(System.Logger.Level.WARNING, "MIDI callback failed; packet dropped", error) }
+        try { System.getLogger("io.github.yuroyami.kiteaudio.midi.coremidi").log(System.Logger.Level.WARNING, "MIDI callback failed; message dropped", error) }
         catch (_: Throwable) { /* Nothing may escape a foreign-function upcall. */ }
     }
 }

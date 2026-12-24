@@ -107,14 +107,16 @@ public class AndroidMidiDevices internal constructor(
      * Opens [port] for reading and calls [onMessage] for every message that arrives.
      *
      * Each open input gets its own [MidiStreamParser], so a message split across two reads is
-     * still delivered whole. [onMessage] runs on the framework's reader thread.
+     * still delivered whole. [onMessage] runs on the framework's reader thread. An exception from
+     * it is logged and costs that one message.
      *
      * @throws MidiPortException when the port is gone, busy, or not an input.
      */
     override suspend fun openInput(port: MidiPort, onMessage: (TimedMidiMessage) -> Unit): MidiInput {
+        val service = midi ?: throw noMidi()
         val ref = resolve(port, MidiDirection.INPUT)
         val device = awaitOpen("MIDI device ${ref.deviceId}") { answer -> ref.open(answer) }
-        val feed = AndroidMidiFeed(onMessage)
+        val feed = AndroidMidiFeed(onMessage, service::logCallbackFailure)
         val connection = device.openPort(port, "reading") { openForReading(ref.portNumber, feed::onBytes) }
         val input = AndroidMidiInput(port, device, connection, feed, ::forget)
         remember(input)
@@ -281,7 +283,10 @@ private inline fun <T : Any> AndroidMidiLink.openPort(port: MidiPort, use: Strin
 }
 
 /** Feeds what the framework delivers into a parser and passes on whole messages. */
-private class AndroidMidiFeed(onMessage: (TimedMidiMessage) -> Unit) {
+private class AndroidMidiFeed(
+    private val onMessage: (TimedMidiMessage) -> Unit,
+    private val logFailure: (Throwable) -> Unit,
+) {
 
     private val lock = Any()
     private var arrival: Long = 0L
@@ -289,7 +294,16 @@ private class AndroidMidiFeed(onMessage: (TimedMidiMessage) -> Unit) {
     // Guarded by lock. The dispatcher can still call onBytes after disconnect returns.
     private var shut = false
     private val parser = MidiStreamParser { message ->
-        if (!shut) onMessage(TimedMidiMessage(message, arrival))
+        if (!shut) deliver(TimedMidiMessage(message, arrival))
+    }
+
+    // An exception that leaves onBytes ends the framework's reader thread, and with it the app.
+    private fun deliver(message: TimedMidiMessage) {
+        try {
+            onMessage(message)
+        } catch (error: Throwable) {
+            logFailure(error)
+        }
     }
 
     fun onBytes(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {

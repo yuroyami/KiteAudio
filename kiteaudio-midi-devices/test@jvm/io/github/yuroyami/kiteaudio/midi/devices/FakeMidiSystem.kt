@@ -53,7 +53,9 @@ internal class FakeTransmitter : Transmitter {
     override fun getReceiver(): Receiver? = target
     override fun close() = Unit
 
-    fun playNoteOn(key: Int) {
-        target?.send(ShortMessage(ShortMessage.NOTE_ON, 0, key, 100), -1L)
+    fun playNoteOn(key: Int) = play(ShortMessage(ShortMessage.NOTE_ON, 0, key, 100))
+
+    fun play(message: MidiMessage) {
+        target?.send(message, -1L)
     }
 }

@@ -7,6 +7,7 @@ import io.github.yuroyami.kiteaudio.midi.devices.MidiTransport
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import io.github.yuroyami.kiteaudio.midi.devices.MidiInput
@@ -165,6 +166,33 @@ class CoreMidiDevicesTest {
             val input = devices.openInput(port) { timed -> (timed.message as? NoteOn)?.let { heard.complete(it) } }
             virtual.send(byteArrayOf(0x90.toByte(), 60, 100))
             assertEquals(NoteOn(0, 60, 100), withTimeout(5_000L) { heard.await() })
+            input.close()
+        } finally {
+            virtual.close()
+            devices.close()
+        }
+    }
+
+    @Test
+    fun aCallbackThatThrowsLosesOnlyThatMessage() = runBlocking(Dispatchers.Default) {
+        assumeTrue(coreMidiAvailable(), "CoreMIDI is not available on this machine")
+        val devices = coreMidiDevices(this)
+        val virtual = VirtualSource("KiteAudio FFM throwing callback source")
+        try {
+            devices.refresh()
+            val port = devices.ports.value.first {
+                it.name == "KiteAudio FFM throwing callback source" && it.direction == MidiDirection.INPUT
+            }
+            val heard = CopyOnWriteArrayList<Any>()
+            val input = devices.openInput(port) { timed ->
+                if (timed.message == NoteOn(0, 60, 100)) error("expected test failure")
+                heard += timed.message
+            }
+            // Both notes are in one packet, so the second one shows that the packet is read to its end.
+            virtual.send(NoteOn(0, 60, 100).toBytes() + NoteOn(0, 62, 100).toBytes())
+            virtual.send(NoteOn(0, 64, 100).toBytes())
+            withTimeout(5_000L) { while (heard.size < 2) delay(10L) }
+            assertEquals(listOf<Any>(NoteOn(0, 62, 100), NoteOn(0, 64, 100)), heard.toList())
             input.close()
         } finally {
             virtual.close()

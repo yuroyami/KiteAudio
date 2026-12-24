@@ -31,6 +31,8 @@
   out with key and velocity swapped.
 - Android MIDI: `close()` fails an open that is still in flight, a closed object leaves memory while
   its scope lives on, and a note no longer lands inside a long SysEx from another thread.
+- MIDI inputs on every backend log an exception from the message callback and go on with the next
+  message. On Android it ended the app, and on the JVM the sequencer played its tick twice.
 
 ## 0.4.0 - 2026-12-05
 

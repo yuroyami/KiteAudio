@@ -237,9 +237,8 @@ try {
 
 `openInput(inputPort) { timedMessage -> ... }` delivers `TimedMidiMessage` values with a
 platform timestamp in nanoseconds. Keep that callback short, avoid blocking and handle
-application errors inside it. Dispatch UI work to the UI thread. Native Apple and macOS JVM
-FFM callback boundaries contain failures, log them and discard the affected packet; parser state
-is reset before another packet is accepted.
+application errors inside it. Dispatch UI work to the UI thread. On every backend, an exception from
+the callback is logged and costs that one message; the next message arrives as usual.
 
 Close each input and output, then call `devices.close()` when the session ends. The
 Android backend closes on completion of the supplied scope's `Job`; cancellation of

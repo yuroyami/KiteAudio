@@ -70,6 +70,9 @@ public interface MidiDevices {
     /**
      * Opens [port] for reading and calls [onMessage] for each message that arrives.
      *
+     * An exception from [onMessage] does not reach the platform. It is logged and costs that one
+     * message, and the next message arrives as usual.
+     *
      * @throws MidiPortException when the port cannot be opened.
      */
     @Throws(MidiPortException::class, CancellationException::class)
