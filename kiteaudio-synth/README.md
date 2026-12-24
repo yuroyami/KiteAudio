@@ -96,9 +96,11 @@ fun inspectFont(bytes: ByteArray): SoundFont {
 is eager: every sample gets its own array, even when file ranges overlap. Keep file loading,
 SF3 decoding and font preparation away from the audio callback.
 
-Programs, channels and MIDI keys use zero-based numeric MIDI values. A melodic channel reads its
-bank from CC 0; CC 32 is stored but does not contribute to bank lookup. If a bank lacks the requested
-program, lookup tries bank 0 and then the lowest bank/program preset.
+Programs, channels and MIDI keys use zero-based numeric MIDI values. Every call that takes a channel
+throws `IllegalArgumentException` for a number outside 0 to 15. A melodic channel reads its bank from
+CC 0; CC 32 is stored but does not contribute to bank lookup. A bank select waits for the next program
+change: until then, notes keep the old bank. If a bank lacks the requested program, lookup tries
+bank 0 and then the lowest bank/program preset.
 
 ```kotlin
 synth.controlChange(channel = 0, controller = 0, value = 1)
@@ -160,9 +162,9 @@ Channel 9 starts as percussion. Percussion channels use bank 128; a missing kit 
 table affect subsequently started melodic notes. Held notes keep that tuning; pitch bend and RPN
 channel tuning still move them.
 
-`allNotesOff(channel)` releases notes and clears pedals. `allSoundOff()` immediately stops every
-voice, clears the shared effects and empties the event queue. `allSoundOff(channel)` stops that
-channel's voices; the effects are shared, so it does not remove only that channel's existing tail.
+`allNotesOff(channel)` releases notes and clears pedals. CC 123 to 127 do the same.
+`allSoundOff()` immediately stops every voice, clears the shared effects and empties the event
+queue. `allSoundOff(channel)` stops that channel's voices; the effects are shared, so it does not remove only that channel's existing tail.
 
 ### Adjust the output
 

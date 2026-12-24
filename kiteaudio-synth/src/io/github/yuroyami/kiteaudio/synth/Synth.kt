@@ -23,6 +23,9 @@ import kotlin.native.HiddenFromObjC
  * zones play the note, both sides start together at the right side's pitch, each with its own level
  * and pan. Any other link plays each zone as its own voice, at its own pitch.
  *
+ * **Channels count from 0 to 15.** Every call that takes a channel throws an
+ * [IllegalArgumentException] for any other number. Channel 9, the drums, is the one that musicians call 10.
+ *
  * **Nothing here talks to a MIDI library.** Messages arrive as their raw status and data bytes,
  * which every source can produce, so this stays a library about sound rather than about MIDI.
  */
@@ -153,11 +156,21 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
      */
     public val tuningCents: DoubleArray = DoubleArray(128)
 
+    /** The state of [channel], for the public calls. */
+    private fun stateOf(channel: Int): ChannelState = channels[checked(channel)]
+
+    private fun checked(channel: Int): Int {
+        require(channel in 0..15) { "a MIDI channel is 0 to 15, got $channel" }
+        return channel
+    }
+
     private class ChannelState(var percussion: Boolean) {
         /** The last value of every controller. Bank select is 0 and 32; the rest mean what MIDI says. */
         val controllers = IntArray(128)
         val bank: Int get() = controllers[0]
         var program = 0
+        /** The bank that the last program change took. A bank select on its own changes no sound. */
+        var programBank = 0
         var sustain = false
         var sostenuto = false
         var pitchBend = 0            // -8192 to 8191
@@ -206,29 +219,33 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
      * Makes a channel play drum kits from bank 128, or stop doing so. Channel 9 starts as one, as
      * General MIDI says. Like every setting here, change it between renders.
      */
+    @Throws(IllegalArgumentException::class)
     public fun setPercussion(channel: Int, percussion: Boolean) {
-        channels[channel].percussion = percussion
+        stateOf(channel).percussion = percussion
     }
 
-    public fun isPercussion(channel: Int): Boolean = channels[channel].percussion
+    public fun isPercussion(channel: Int): Boolean = stateOf(channel).percussion
 
-    /** The bank a program change on this channel reads, as the last bank select left it. */
-    public fun bankOn(channel: Int): Int = channels[channel].bank
+    /**
+     * The bank that the next program change on this channel takes, as the last bank select left it.
+     * Until that program change, notes keep the bank of the last one. [presetOn] says what they play.
+     */
+    public fun bankOn(channel: Int): Int = stateOf(channel).bank
 
-    public fun programOn(channel: Int): Int = channels[channel].program
+    public fun programOn(channel: Int): Int = stateOf(channel).program
 
     /** What a note on this channel would play now, or null on a percussion channel with no kit. */
-    public fun presetOn(channel: Int): Preset? = presetFor(channels[channel])?.source
+    public fun presetOn(channel: Int): Preset? = presetFor(stateOf(channel))?.source
 
     /** The last value a controller was set to on this channel, 0 to 127. */
-    public fun controller(channel: Int, controller: Int): Int = channels[channel].controllers[controller]
+    public fun controller(channel: Int, controller: Int): Int = stateOf(channel).controllers[controller]
 
     /** How far a full pitch bend reaches, as RPN 0 last set it. Two semitones until then. */
-    public fun bendRangeSemitones(channel: Int): Double = channels[channel].bendRangeSemitones
+    public fun bendRangeSemitones(channel: Int): Double = stateOf(channel).bendRangeSemitones
 
-    public fun channelPressure(channel: Int): Int = channels[channel].channelPressure
+    public fun channelPressure(channel: Int): Int = stateOf(channel).channelPressure
 
-    public fun polyPressure(channel: Int, key: Int): Int = channels[channel].polyPressure[key]
+    public fun polyPressure(channel: Int, key: Int): Int = stateOf(channel).polyPressure[key]
 
     // ------------------------------------------------------------------ queueing
 
@@ -261,34 +278,34 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
     }
 
     /** Starts a note. A velocity of zero is a release, as it is everywhere else in MIDI. */
-    @Throws(IllegalStateException::class)
+    @Throws(IllegalStateException::class, IllegalArgumentException::class)
     public fun noteOn(channel: Int, key: Int, velocity: Int, atFrame: Int = 0) {
-        enqueue(0x90 or (channel and 0x0F), key, velocity, atFrame)
+        enqueue(0x90 or checked(channel), key, velocity, atFrame)
     }
 
     /** Ends a note. */
-    @Throws(IllegalStateException::class)
+    @Throws(IllegalStateException::class, IllegalArgumentException::class)
     public fun noteOff(channel: Int, key: Int, atFrame: Int = 0) {
-        enqueue(0x80 or (channel and 0x0F), key, 0, atFrame)
+        enqueue(0x80 or checked(channel), key, 0, atFrame)
     }
 
     /** A control change: sustain is 64, volume 7, expression 11. */
-    @Throws(IllegalStateException::class)
+    @Throws(IllegalStateException::class, IllegalArgumentException::class)
     public fun controlChange(channel: Int, controller: Int, value: Int, atFrame: Int = 0) {
-        enqueue(0xB0 or (channel and 0x0F), controller, value, atFrame)
+        enqueue(0xB0 or checked(channel), controller, value, atFrame)
     }
 
     /** Chooses the sound for a channel. */
-    @Throws(IllegalStateException::class)
+    @Throws(IllegalStateException::class, IllegalArgumentException::class)
     public fun programChange(channel: Int, program: Int, atFrame: Int = 0) {
-        enqueue(0xC0 or (channel and 0x0F), program, 0, atFrame)
+        enqueue(0xC0 or checked(channel), program, 0, atFrame)
     }
 
     /** Bends the pitch. The value runs from -8192 to 8191, with zero in the middle. */
-    @Throws(IllegalStateException::class)
+    @Throws(IllegalStateException::class, IllegalArgumentException::class)
     public fun pitchBend(channel: Int, value: Int, atFrame: Int = 0) {
         val shifted = (value + 8192).coerceIn(0, 16383)
-        enqueue(0xE0 or (channel and 0x0F), shifted and 0x7F, (shifted shr 7) and 0x7F, atFrame)
+        enqueue(0xE0 or checked(channel), shifted and 0x7F, (shifted shr 7) and 0x7F, atFrame)
     }
 
     // ------------------------------------------------------------------ rendering
@@ -392,7 +409,10 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
             0x80 -> stopNote(channel, data1)
             0x90 -> if (data2 == 0) stopNote(channel, data1) else startNote(channel, data1, data2)
             0xB0 -> control(channel, data1, data2)
-            0xC0 -> channels[channel].program = data1 and 0x7F
+            0xC0 -> channels[channel].let {
+                it.program = data1 and 0x7F
+                it.programBank = it.bank
+            }
             0xA0 -> if (data1 in 0..127) {
                 channels[channel].polyPressure[data1] = data2 and 0x7F
                 remodulate(channel) { it.key == data1 && it.watchesPolyPressure }
@@ -467,7 +487,7 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
     private fun presetFor(state: ChannelState): PreparedPreset? = if (state.percussion) {
         preparedFont.preset(PERCUSSION_BANK, state.program) ?: preparedFont.preset(PERCUSSION_BANK, 0)
     } else {
-        preparedFont.preset(state.bank, state.program)
+        preparedFont.preset(state.programBank, state.program)
             ?: preparedFont.preset(0, state.program)
             ?: preparedFont.fallback
     }
@@ -511,7 +531,8 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
         when (controller) {
             120 -> return allSoundOff(channel)
             121 -> return resetControllers(channel)
-            123 -> return allNotesOff(channel)
+            // Omni off, omni on, mono on and poly on: MIDI makes each of them an All Notes Off too.
+            123, 124, 125, 126, 127 -> return allNotesOff(channel)
         }
         state.controllers[controller] = amount
         when (controller) {
@@ -675,17 +696,19 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
     }
 
     /** Stops everything on one channel at once. */
+    @Throws(IllegalArgumentException::class)
     public fun allSoundOff(channel: Int) {
+        val state = stateOf(channel)
         for (voice in voices) if (voice.channel == channel) voice.kill()
-        val state = channels[channel]
         state.heldByPedal.fill(false)
         state.heldBySostenuto.fill(false)
         state.keyDown.fill(false)
     }
 
     /** Releases every note on a channel, letting them fade rather than cutting them. */
+    @Throws(IllegalArgumentException::class)
     public fun allNotesOff(channel: Int) {
-        val state = channels[channel]
+        val state = stateOf(channel)
         state.sustain = false
         state.sostenuto = false
         state.controllers[64] = 0
@@ -699,7 +722,9 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
     }
 
     /** Puts a channel's controllers, pedals, bend and tuning back where they started. Program and bank stay. */
+    @Throws(IllegalArgumentException::class)
     public fun reset(channel: Int) {
+        checked(channel)
         releasePedalledNotes(channel)
         // The sends are a mix, not a performance: a reset leaves the room and the chorus where they were.
         val room = channels[channel].controllers[91]

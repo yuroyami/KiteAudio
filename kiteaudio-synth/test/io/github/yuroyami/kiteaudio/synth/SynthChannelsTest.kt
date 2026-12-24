@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteaudio.synth
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -48,6 +49,7 @@ class SynthChannelsTest {
         assertEquals(5, synth.programOn(0))
         assertEquals("Rhodes Bright", synth.presetOn(0)!!.name)
         synth.controlChange(0, 0, 7)
+        synth.programChange(0, 5)
         synth.settle()
         assertEquals("Rhodes", synth.presetOn(0)!!.name)
         synth.programChange(0, 77)
@@ -291,5 +293,74 @@ class SynthChannelsTest {
         synth.settle()
         synth.allSoundOff()
         assertEquals(0, synth.controller(1, 64))
+    }
+
+    @Test
+    fun aBankSelectWaitsForTheProgramChange() {
+        val synth = gmSynth()
+        synth.programChange(0, 5)
+        synth.controlChange(0, 0, 1)
+        synth.settle()
+        assertEquals(1, synth.bankOn(0))
+        assertEquals("Rhodes", synth.presetOn(0)!!.name, "no program change came after the bank select")
+        val waiting = synth.play(0, 60)
+        assertContentEquals(gmSynth().apply { programChange(0, 5) }.play(0, 60), waiting)
+
+        synth.allSoundOff()
+        synth.programChange(0, 5)
+        synth.settle()
+        assertEquals("Rhodes Bright", synth.presetOn(0)!!.name)
+        assertFalse(waiting.contentEquals(synth.play(0, 60)), "the note still plays bank 0")
+        // A reset keeps the sound that the last program change picked.
+        synth.controlChange(0, 0, 0)
+        synth.controlChange(0, 121, 0)
+        synth.settle()
+        synth.reset(0)
+        assertEquals("Rhodes Bright", synth.presetOn(0)!!.name)
+    }
+
+    @Test
+    fun allNotesOffAndTheFourModeMessagesReleaseHeldNotes() {
+        for (controller in 123..127) {
+            val synth = gmSynth()
+            synth.noteOn(0, 60, 100)
+            synth.noteOn(1, 64, 100)
+            synth.render(out, 64)
+            synth.controlChange(0, controller, 0)
+            synth.render(out, 256)
+            assertEquals(listOf(64), synth.soundingKeys, "controller $controller")
+        }
+    }
+
+    @Test
+    fun aChannelOutsideZeroToFifteenIsRefusedByEveryCall() {
+        val synth = gmSynth()
+        val calls = mapOf<String, (Int) -> Unit>(
+            "setPercussion" to { synth.setPercussion(it, true) },
+            "isPercussion" to { synth.isPercussion(it) },
+            "bankOn" to { synth.bankOn(it) },
+            "programOn" to { synth.programOn(it) },
+            "presetOn" to { synth.presetOn(it) },
+            "controller" to { synth.controller(it, 7) },
+            "bendRangeSemitones" to { synth.bendRangeSemitones(it) },
+            "channelPressure" to { synth.channelPressure(it) },
+            "polyPressure" to { synth.polyPressure(it, 60) },
+            "noteOn" to { synth.noteOn(it, 60, 100) },
+            "noteOff" to { synth.noteOff(it, 60) },
+            "controlChange" to { synth.controlChange(it, 7, 0) },
+            "programChange" to { synth.programChange(it, 5) },
+            "pitchBend" to { synth.pitchBend(it, 0) },
+            "allSoundOff" to { synth.allSoundOff(it) },
+            "allNotesOff" to { synth.allNotesOff(it) },
+            "reset" to { synth.reset(it) },
+        )
+        for ((name, call) in calls) {
+            for (channel in listOf(-1, 16)) {
+                val error = assertFailsWith<IllegalArgumentException>("$name($channel)") { call(channel) }
+                assertTrue("$channel" in error.message.orEmpty(), "$name: ${error.message}")
+            }
+            call(0)
+            call(15)
+        }
     }
 }

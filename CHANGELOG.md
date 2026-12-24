@@ -61,6 +61,12 @@
 - The sample player no longer reports that it still plays while it tells its listener that playback stopped.
 - The sample viewer prints a summary of a file with no frames instead of an error.
 - Synth: the low-pass filter no longer clicks when a sweep crosses 13500 cents, where it turns off.
+- Synth: a bank select (CC 0) waits for the next program change, as MIDI says. Before, it changed the
+  instrument of the next note at once.
+- Synth: controllers 124 to 127, the omni and mono messages, release all notes like controller 123.
+- Breaking: every `Synth` call that takes a channel throws `IllegalArgumentException` for a number
+  outside 0 to 15. `noteOn(16, ...)` played on channel 0. In Swift, `setPercussion`, `reset` and the
+  one-channel `allSoundOff` and `allNotesOff` now need `try`.
 
 ## 0.4.0 - 2026-12-05
 
