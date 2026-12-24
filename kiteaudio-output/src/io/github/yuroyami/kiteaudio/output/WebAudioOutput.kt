@@ -522,6 +522,8 @@ internal class WebAudioOutput<H : Any>(
         if (!current.active || current.started) return
         current.started = true
         deliverAudioEvent(onEvent, AudioOutputEvent.Started(format, latency))
+        // The observer may have closed the output, and nothing would stop a timer that starts after that.
+        if (!current.active) return
         if (buffers) {
             current.nextTime = api.currentTime(context) + blockSeconds
             current.timer = api.startTimer(maxOf(1, (blockSeconds * 1000).toInt())) { schedule(current) }

@@ -36,6 +36,7 @@
 - JVM MIDI: `close()` empties `ports`, as on the other backends.
 - JVM MIDI: a SysEx that `javax.sound.midi` delivers in several parts arrives as one complete
   message instead of a cut one.
+- `kiteaudio-output` in a browser: `close()` from the `Started` event no longer leaves a page timer running.
 
 ## 0.4.0 - 2026-12-05
 

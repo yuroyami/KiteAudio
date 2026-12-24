@@ -151,6 +151,24 @@ class WebAudioOutputTest {
     }
 
     @Test
+    fun aCloseFromStartedLeavesNoTimerAndNoBlock() {
+        for (technique in listOf(BrowserTechnique.Buffers, BrowserTechnique.Worklet)) {
+            events.clear()
+            lateinit var output: AudioOutput
+            output = openBrowserOutput(web, format, 256, technique) { event ->
+                events += event
+                if (event is AudioOutputEvent.Started) output.close()
+            }
+            output.start(counting)
+            web.play()
+            assertIs<AudioOutputEvent.Started>(events.first())
+            assertEquals(listOf<AudioOutputEvent>(AudioOutputEvent.Stopped), events.drop(1))
+            assertTrue(web.timers.isEmpty(), "$technique left a timer running")
+            assertTrue(web.posted.isEmpty() && web.played.isEmpty() && rendered == 0, "$technique rendered after the close")
+        }
+    }
+
+    @Test
     fun aReturnedBlockIsRenderedAgainInPlaceAndItsSilenceReported() {
         open().start(counting)
         web.play()
