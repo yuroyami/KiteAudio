@@ -344,6 +344,12 @@ silence, at the end. An empty source is the one exception to the exact length: A
 decoder reads a stated length of zero as unknown, so it decodes a few dozen samples of
 silence.
 
+### Samples past full scale
+
+Samples above 1 or below -1 are coded as they are, and come back that way from a decoder that
+returns floats. A NaN is coded as silence, and samples are limited to 65536, which only an
+infinity or a stream that is not audio reaches.
+
 ### How it works
 
 Each granule of 576 samples goes through the stages Annex C of the standard describes:

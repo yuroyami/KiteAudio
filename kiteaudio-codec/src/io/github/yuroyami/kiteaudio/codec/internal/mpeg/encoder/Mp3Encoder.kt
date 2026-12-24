@@ -201,7 +201,8 @@ internal class Mp3Encoder(
             buffer.copyInto(buffer, 0, 576, BUFFER)
             for (i in 0 until 576) {
                 val value = if (i < frames) readBuffer[i * channels + channel] else 0f
-                buffer[BUFFER - 576 + i] = if (value.isNaN()) 0.0 else value.toDouble().coerceIn(-1.0, 1.0)
+                // Float audio may pass full scale, and Layer III holds that. Only what no scale explains is cut.
+                buffer[BUFFER - 576 + i] = if (value.isNaN()) 0.0 else value.toDouble().coerceIn(-LARGEST_SAMPLE, LARGEST_SAMPLE)
             }
         }
     }
@@ -890,6 +891,9 @@ internal class Mp3Encoder(
          */
         private const val PSYCHO_CENTRE = BUFFER - 576 - 240
         private const val MAX_GRANULE_BITS = 4095
+
+        /** The input's limit, 96 dB above full scale. The coarsest step still codes a spectrum this loud. */
+        private const val LARGEST_SAMPLE = 65_536.0
         private const val DEMAND_SCALE = 2.0
         private const val DEMAND_SMOOTHING = 0.1
         private const val SAVE_DIVISOR = 16

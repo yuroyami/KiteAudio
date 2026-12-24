@@ -61,6 +61,28 @@ class Mp3EncodeTest {
     }
 
     @Test
+    fun samplesPastFullScaleKeepTheirLevel() {
+        for (target in listOf(EncodeTarget.mp3(192_000), EncodeTarget.mp3Vbr(0))) for (amplitude in listOf(2.0, 60_000.0)) {
+            val input = FloatArray(48_000) { (amplitude * sin(it * 2 * PI * 440 / 48_000)).toFloat() }
+            val decoded = AudioKodec.decode(AudioKodec.encode(input, AudioFormat(48_000, 1), target)).samples
+            val peak = decoded.maxOf { abs(it) }
+            assertTrue(abs(peak / amplitude - 1) < 0.05, "$target: a peak of $peak for $amplitude")
+            assertTrue(snr(input, decoded) > 40, "$target: SNR ${snr(input, decoded)} dB at $amplitude")
+        }
+    }
+
+    @Test
+    fun samplesThatAreNotNumbersLeaveAPlayableFile() {
+        val input = tone(12_000, 2, 48_000)
+        for ((at, value) in listOf(100 to Float.NaN, 5_000 to Float.POSITIVE_INFINITY, 5_001 to Float.NEGATIVE_INFINITY, 9_000 to Float.MAX_VALUE)) input[at] = value
+        for (target in listOf(EncodeTarget.mp3(128_000), EncodeTarget.mp3Vbr())) {
+            val decoded = AudioKodec.decode(AudioKodec.encode(input, AudioFormat(48_000, 2), target))
+            assertEquals(12_000, decoded.frames)
+            assertTrue(decoded.samples.all { it.isFinite() })
+        }
+    }
+
+    @Test
     fun theCheapestHuffmanTableIsFoundInOnePass() {
         val random = Random(3)
         val lengths = Mp3HuffmanTables.TABLE_LENGTHS

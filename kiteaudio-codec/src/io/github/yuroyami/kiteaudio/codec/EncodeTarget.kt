@@ -347,7 +347,8 @@ public class EncodeTarget private constructor(
          * patched at the end when the sink can be patched, and computed in
          * advance when the source states its frame count; with neither, only
          * the delay at the start is trimmed. Tags go into an ID3v2.4 tag at
-         * the front. Integer sources are refused; pass float PCM. See
+         * the front. Integer sources are refused; pass float PCM. Samples
+         * past full scale keep their level, and a NaN becomes silence. See
          * `docs/encoding.md` for what each bitrate measured.
          */
         public fun mp3(bitrate: Int = 192_000, jointStereo: Boolean = true): EncodeTarget {
