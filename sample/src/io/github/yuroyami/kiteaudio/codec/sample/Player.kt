@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec.sample
 
 import io.github.yuroyami.kiteaudio.codec.AudioDecoder
+import java.util.concurrent.atomic.AtomicReference
 import javax.sound.sampled.AudioFormat as SoundFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
@@ -83,7 +84,7 @@ internal interface PlaybackListener {
  * not played yet and closes the decoder and the output.
  */
 internal class Player(private val device: OutputDevice) {
-    @Volatile private var current: Session? = null
+    private val current = AtomicReference<Session?>(null)
 
     private class Session {
         @Volatile var stopped = false
@@ -91,7 +92,8 @@ internal class Player(private val device: OutputDevice) {
         lateinit var thread: Thread
     }
 
-    val isPlaying: Boolean get() = current?.thread?.isAlive == true
+    /** True from [play] until the playback ends or [stop] is called. It is false again when [PlaybackListener.stopped] is called. */
+    val isPlaying: Boolean get() = current.get() != null
 
     /**
      * Stops whatever is playing and plays the decoder that [open] returns,
@@ -101,14 +103,13 @@ internal class Player(private val device: OutputDevice) {
         stop()
         val session = Session()
         session.thread = Thread({ run(session, open, listener, startFrame) }, "AudioKodec playback").apply { isDaemon = true }
-        current = session
+        current.set(session)
         session.thread.start()
     }
 
     /** Stops playback, if any, without waiting for the thread to finish. */
     fun stop() {
-        val session = current ?: return
-        current = null
+        val session = current.getAndSet(null) ?: return
         session.stopped = true
         try {
             session.output?.discard()
@@ -137,7 +138,8 @@ internal class Player(private val device: OutputDevice) {
         } catch (failure: Exception) {
             problem = readableProblem(failure, null)
         }
+        // First, so a listener that asks isPlaying hears only about a newer playback.
+        current.compareAndSet(session, null)
         listener.stopped(reachedEnd && !session.stopped, problem)
-        if (current === session) current = null
     }
 }

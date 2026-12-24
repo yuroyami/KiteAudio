@@ -58,6 +58,7 @@
   corrupt free-format MPEG recording.
 - Binary files with sync-shaped words at equal distances are no longer reported as MPEG audio. MPEG
   frames that do not start the file need more evidence before they are accepted.
+- The sample player no longer reports that it still plays while it tells its listener that playback stopped (#189).
 
 ## 0.4.0 - 2026-12-05
 

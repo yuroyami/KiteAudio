@@ -9,6 +9,7 @@ import io.github.yuroyami.kiteaudio.codec.AudioCodec
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import org.junit.Assume.assumeTrue
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -225,6 +226,25 @@ class ViewerTest {
         assertEquals(48_000 * 2 * 2, device.written)
         assertTrue(device.drained)
         assertTrue(device.closed)
+    }
+
+    @Test
+    fun thePlayerIsNotPlayingWhenTheListenerHearsThatItStopped() {
+        val playing = CopyOnWriteArrayList<Boolean>()
+        val player = Player(RecordingDevice(accept = { _, _ -> true }))
+        val file = ViewerFixtures.library().first { it.label == "FLAC" }.file
+        repeat(3) {
+            val ended = CountDownLatch(1)
+            player.play({ openDecoder(file) }, object : PlaybackListener {
+                override fun started(plan: OutputPlan) { playing += player.isPlaying }
+                override fun stopped(reachedEnd: Boolean, problem: String?) {
+                    playing += player.isPlaying
+                    ended.countDown()
+                }
+            })
+            assertTrue(ended.await(30, TimeUnit.SECONDS))
+        }
+        assertEquals(listOf(true, false, true, false, true, false), playing.toList())
     }
 
     @Test
