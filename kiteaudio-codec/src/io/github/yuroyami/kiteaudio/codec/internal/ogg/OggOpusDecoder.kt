@@ -187,10 +187,6 @@ internal class OggOpusDecoder(
         require(frameIndex >= 0) { "frameIndex must not be negative, was $frameIndex" }
         val total = durationFrames
         val target = if (total != null) frameIndex.coerceAtMost(total) else frameIndex
-        exhausted = false
-        decoder.reset()
-        positionFrames = target
-
         val runUpTarget = target + granuleBase - PRE_ROLL
         val landing = if (runUpTarget <= parsed.startGranule) {
             null
@@ -204,6 +200,10 @@ internal class OggOpusDecoder(
                 options = options,
             )
         }
+        // Nothing of the decoder changes before this: a refused seek leaves it where it was.
+        exhausted = false
+        decoder.reset()
+        positionFrames = target
         if (landing == null || landing.pageOffset <= parsed.audioStartOffset) {
             packets = ogg.packets(stream.serialNumber, parsed.audioStartOffset, parsed.streamEndOffset)
             pendingDiscard = stream.preSkip + target

@@ -286,12 +286,6 @@ internal class VorbisDecoder(
         require(frameIndex >= 0) { "frameIndex must not be negative, was $frameIndex" }
         val total = durationFrames
         val target = if (total != null) frameIndex.coerceAtMost(total) else frameIndex
-        exhausted = false
-        synthesis.reset()
-
-        awaitingAnchor = false
-        seekTarget = target
-
         val landing = if (target == 0L) {
             null
         } else {
@@ -306,6 +300,12 @@ internal class VorbisDecoder(
                 requireWholePacket = true,
             )
         }
+
+        // Nothing of the decoder changes before this: a refused seek leaves it where it was.
+        exhausted = false
+        synthesis.reset()
+        awaitingAnchor = false
+        seekTarget = target
 
         // A target inside the first page has no page before it to be measured
         // from, so it is reached by decoding from the beginning and counting.

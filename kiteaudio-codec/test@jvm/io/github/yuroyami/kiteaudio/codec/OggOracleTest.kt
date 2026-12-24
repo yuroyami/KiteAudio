@@ -184,7 +184,10 @@ class OggOracleTest {
             if (header || index == pages.lastIndex) page else page.also { it.fill(-1, 6, 14) }.let(OggPageTools::fix)
         })
         AudioKodec.open(unstated, DecodeOptions(allowSlowSeek = false)).use { decoder ->
+            val before = assertNotNull(decoder.nextFrame()).frameCount.toLong()
             assertFailsWith<UnsupportedFeatureException> { decoder.seek(frames / 2L) }
+            assertEquals(before, decoder.positionFrames, "the position after a refused seek")
+            assertEquals(before, assertNotNull(decoder.nextFrame()).positionFrames)
         }
         AudioKodec.open(unstated).use { decoder ->
             assertEquals(frames / 2L, decoder.seek(frames / 2L))

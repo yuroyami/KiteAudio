@@ -212,9 +212,8 @@ internal class OggFlacDecoder(
         require(frameIndex >= 0) { "frameIndex must not be negative, was $frameIndex" }
         val total = durationFrames
         val target = if (total != null) frameIndex.coerceAtMost(total) else frameIndex
-        exhausted = false
-
         if (target == 0L) {
+            exhausted = false
             packets = ogg.packets(stream.serialNumber, parsed.audioStartOffset, parsed.streamEndOffset)
             pendingSkip = 0L
             positionFrames = 0
@@ -230,6 +229,8 @@ internal class OggFlacDecoder(
             options = options,
             granuleOffset = parsed.startGranule,
         )
+        // Nothing of the decoder changes before this: a refused seek leaves it where it was.
+        exhausted = false
         packets = landing.packetsAfter(ogg, stream.serialNumber, parsed.streamEndOffset)
         pendingSkip = (target - landing.startFrame).coerceAtLeast(0L)
         positionFrames = target
