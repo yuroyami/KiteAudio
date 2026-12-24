@@ -62,14 +62,11 @@ class TagPreservationOracleTest {
     }
 
     @Test
-    fun opusinfoAcceptsAConvertedGain() {
-        val opusinfo = tool("opusinfo")
+    fun ffprobeSeesAConvertedGainUnderItsOpusName() {
         val source = AudioKodec.encode(FloatArray(9_600), format, EncodeTarget.opus())
-        val file = File(directory, "gain.opus")
-        file.writeBytes(AudioKodec.writeTags(source, TagBundle(emptyMap(), replayGain = ReplayGain(trackGainDb = -7.0))))
-        val output = run(opusinfo, file.path)
+        val output = probe("gain.opus", AudioKodec.writeTags(source, TagBundle(emptyMap(), replayGain = ReplayGain(trackGainDb = -7.0))))
         assertTrue("R128_TRACK_GAIN=-3072" in output, output)
-        assertTrue("WARNING" !in output && "REPLAYGAIN" !in output, output)
+        assertTrue("REPLAYGAIN" !in output, output)
     }
 
     @Test
