@@ -1,7 +1,11 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
+import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggPageWriter
+import io.github.yuroyami.kiteaudio.codec.internal.ogg.OggReader
 import io.github.yuroyami.kiteaudio.codec.internal.tag.Base64
 import io.github.yuroyami.kiteaudio.codec.tag.TagField
+import io.github.yuroyami.kiteaudio.core.AudioFormat
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -158,6 +162,51 @@ class MatroskaTest {
         }
     }
 
+    @Test
+    fun opusProjectionDecodesAsItDoesFromOgg() {
+        // One coupled stream, whose two coded channels a matrix mixes into two components, RFC 8486.
+        val source = AudioKodec.encode(TestSignals.sine(9_600, 2), AudioFormat(48_000, 2), EncodeTarget.opus())
+        val options = DecodeOptions.DEFAULT
+        val packets = ArrayList<ByteArray>()
+        val reader = OggReader(SourceReader(source.asAudioSource(), options), options).packets(OggPageWriter.DEFAULT_SERIAL, 0)
+        while (true) packets.add((reader.next() ?: break).let { it.bytes.copyOf(it.length) })
+        val matrix = intArrayOf(16_384, 8_192, -8_192, 24_000)
+        val head = packets[0].copyOf(29).also { bytes ->
+            bytes[18] = 3
+            bytes[19] = 1
+            bytes[20] = 1
+            for (i in matrix.indices) {
+                bytes[21 + 2 * i] = matrix[i].toByte()
+                bytes[22 + 2 * i] = (matrix[i] shr 8).toByte()
+            }
+        }
+        val preSkip = (head[10].toInt() and 0xFF) or ((head[11].toInt() and 0xFF) shl 8)
+        val audio = packets.drop(2)
+        val sink = ByteArrayAudioSink()
+        val ogg = OggPageWriter(sink)
+        ogg.writePacket(head, 0, flush = true)
+        ogg.writePacket(packets[1], 0, flush = true)
+        audio.forEachIndexed { i, packet -> ogg.writePacket(packet, (i + 1) * 960L, endOfStream = i == audio.lastIndex) }
+
+        fun mka(private: ByteArray) = matroska(
+            track = element(
+                TRACK_ENTRY,
+                uint(TRACK_NUMBER, 1), uint(TRACK_UID, 77), uint(TRACK_TYPE, 2), text(CODEC_ID, "A_OPUS"),
+                element(CODEC_PRIVATE, private), uint(CODEC_DELAY, preSkip * 1_000_000_000L / 48_000),
+                element(AUDIO, float(SAMPLING_FREQUENCY, 48_000.0), uint(CHANNELS, 2)),
+            ),
+            blocks = audio.map { listOf(it) },
+        )
+        val expected = AudioKodec.decode(sink.toByteArray())
+        val decoded = AudioKodec.decode(mka(head))
+        assertEquals(expected.format, decoded.format)
+        assertEquals(audio.size * 960 - preSkip, decoded.frames)
+        assertContentEquals(expected.samples, decoded.samples)
+        for (length in 21 until head.size) {
+            assertFailsWith<CorruptStreamException>("CodecPrivate of $length bytes") { AudioKodec.open(mka(head.copyOf(length))) }
+        }
+    }
+
     internal fun hostileFixture(): ByteArray = matroska(track = pcmTrack(), blocks = List(2) { listOf(pcm(it * 8, 8)) }, lacing = Lacing.NONE)
 
     // Building files.
@@ -282,6 +331,8 @@ class MatroskaTest {
         const val TRACK_UID = 0x73C5L
         const val TRACK_TYPE = 0x83L
         const val CODEC_ID = 0x86L
+        const val CODEC_PRIVATE = 0x63A2L
+        const val CODEC_DELAY = 0x56AAL
         const val AUDIO = 0xE1L
         const val SAMPLING_FREQUENCY = 0xB5L
         const val CHANNELS = 0x9FL

@@ -50,6 +50,8 @@
 - `kiteaudio-output` on Android: `latency` keeps its last value after `close()`. Before, it threw.
 - `kiteaudio-output` on the JVM: an open that finds no line for the format, also on a machine with no sound
   device, sends `Failed` and throws `LineUnavailableException`. Before, it threw `IllegalArgumentException`.
+- Opus in Matroska with channel mapping family 3, ambisonics by projection, now decodes. It was
+  refused.
 
 ## 0.4.0 - 2026-12-05
 

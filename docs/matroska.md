@@ -20,7 +20,7 @@ println(tags.chapters)
 
 | Codec ID | Decoded as |
 |---|---|
-| `A_OPUS` | Opus, from its `OpusHead` in CodecPrivate, any channel mapping |
+| `A_OPUS` | Opus, from its `OpusHead` in CodecPrivate, any channel mapping, projection's demixing matrix included |
 | `A_VORBIS` | Vorbis, from the three Xiph-laced headers in CodecPrivate |
 | `A_FLAC` | FLAC, from the `fLaC` stream and STREAMINFO in CodecPrivate |
 | `A_MPEG/L1`, `A_MPEG/L2`, `A_MPEG/L3` | MPEG audio, each frame counted from its own header |

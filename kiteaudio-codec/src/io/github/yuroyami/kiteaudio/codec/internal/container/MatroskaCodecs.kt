@@ -83,14 +83,9 @@ internal object MatroskaCodecs {
         val family = head[18].toInt() and 0xFF
         if (channels == 0) throw CorruptStreamException("an OpusHead cannot declare zero channels")
         options.checkStreamShape(48_000, channels)
-        if (family == 3) {
-            throw UnsupportedFeatureException(
-                "Opus projection in Matroska",
-                "this Matroska file codes ambisonics by projection, which AudioKodec decodes only from Ogg",
-            )
-        }
         val streams: Int
         val coupled: Int
+        // Which coded channel each output channel comes from, or for projection, family 3, the demixing matrix.
         val mapping: IntArray
         if (family == 0) {
             if (channels > 2) throw CorruptStreamException("Opus channel mapping family 0 carries one or two channels, not $channels")
@@ -98,12 +93,19 @@ internal object MatroskaCodecs {
             coupled = channels - 1
             mapping = IntArray(channels) { it }
         } else {
-            if (head.size < 21 + channels) throw CorruptStreamException("the OpusHead channel mapping is cut short")
+            if (head.size < if (family == 3) 21 else 21 + channels) throw CorruptStreamException("the OpusHead channel mapping is cut short")
             streams = head[19].toInt() and 0xFF
             coupled = head[20].toInt() and 0xFF
-            mapping = IntArray(channels) { head[21 + it].toInt() and 0xFF }
+            mapping = if (family == 3) {
+                val entries = channels * (streams + coupled)
+                if (head.size < 21 + 2 * entries) throw CorruptStreamException("the OpusHead demixing matrix is cut short")
+                if (channels > streams + coupled) throw CorruptStreamException("Opus projection cannot make $channels channels from ${streams + coupled} coded ones")
+                IntArray(entries) { (head[21 + 2 * it].toInt() and 0xFF) or (head[22 + 2 * it].toInt() shl 8) }
+            } else {
+                IntArray(channels) { head[21 + it].toInt() and 0xFF }
+            }
         }
-        if (!OpusMultistreamDecoder.validStreamCounts(streams, coupled) || mapping.any { it != OpusMultistreamDecoder.SILENT && it >= streams + coupled }) {
+        if (!OpusMultistreamDecoder.validStreamCounts(streams, coupled) || family != 3 && mapping.any { it != OpusMultistreamDecoder.SILENT && it >= streams + coupled }) {
             throw CorruptStreamException("the OpusHead describes an impossible channel layout")
         }
         val order = if (family == 1 && channels <= 8) VorbisDecoder.orderFor(channels) else IntArray(channels) { it }
@@ -117,7 +119,12 @@ internal object MatroskaCodecs {
             AudioCodec.OPUS, "Opus", format, null,
             counter = { FrameCounter { bytes, length, _ -> opusSamples(bytes, length) } },
             decoder = { _ ->
-                Mp4Codecs.OpusPackets(format, OpusMultistreamDecoder.withMapping(48_000, channels, streams, coupled, mapping).also { it.gain = gain }, order)
+                val inner = if (family == 3) {
+                    OpusMultistreamDecoder.withDemixingMatrix(48_000, channels, streams, coupled, mapping)
+                } else {
+                    OpusMultistreamDecoder.withMapping(48_000, channels, streams, coupled, mapping)
+                }
+                Mp4Codecs.OpusPackets(format, inner.also { it.gain = gain }, order)
             },
             headerBytes = 2,
         )
