@@ -147,7 +147,8 @@ internal class Ac3Stream(
 
         /**
          * Walks complete syncframes from [from] that share [shape], crossing
-         * junk and embedded tags the way the MPEG and ADTS readers do.
+         * junk and embedded tags the way the MPEG and ADTS readers do, and
+         * ending where syncframes of another shape begin.
          */
         private fun walk(reader: SourceReader, from: Long, to: Long, shape: Ac3Frame, visit: (Long, Ac3Frame) -> Boolean) {
             val bytes = ByteArray(Ac3Frame.HEADER_BYTES)
@@ -173,6 +174,10 @@ internal class Ac3Stream(
                 val frame = Ac3Frame.parse(bytes, 0)
                 val accepted = frame != null && frame.matches(shape) && (!resynchronising || confirms(reader, at, frame, to))
                 if (!accepted) {
+                    if (frame != null && !frame.matches(shape) && confirms(reader, at, frame, to, followers = 1, alone = !resynchronising)) {
+                        if (reader.options.tolerant) break
+                        throw CorruptStreamException("the AC-3 stream changes from ${shape.shapeName} to ${frame.shapeName}", at)
+                    }
                     at++
                     resynchronising = true
                     if (++skipped > RESYNC_BYTES) {
@@ -236,21 +241,21 @@ internal class Ac3Stream(
             return head[0].toInt() and 0xFF == 0x0B && head[1].toInt() and 0xFF == 0x77
         }
 
-        /** True when the frames after [offset] line up with [frame], three times or to the end. */
-        private fun confirms(reader: SourceReader, offset: Long, frame: Ac3Frame, to: Long): Boolean {
+        /** True when the frames after [offset] line up with [frame], [followers] times or to the end, which unless [alone] is not right behind the first. */
+        private fun confirms(reader: SourceReader, offset: Long, frame: Ac3Frame, to: Long, followers: Int = CONFIRMATIONS, alone: Boolean = true): Boolean {
             val probe = ByteArray(Ac3Frame.HEADER_BYTES)
             var at = offset
             var current = frame
-            repeat(CONFIRMATIONS) {
+            repeat(followers) {
                 // The first frame must be whole. A later one cut short is the stream's truncated end, which is
                 // reported as such, not a reason to doubt the frames before it.
                 if (at > to || current.frameBytes.toLong() > to - at) return at != offset
                 if (!MpegStream.framePayloadExists(reader, at, current.frameBytes)) return at != offset
                 val next = at + current.frameBytes
-                if (next > to || to - next < Ac3Frame.HEADER_BYTES) return true
+                if (next > to || to - next < Ac3Frame.HEADER_BYTES) return current !== frame || alone
                 reader.seek(next)
-                if (reader.readSome(probe, 0, probe.size) < probe.size) return true
-                if (MpegStream.isTrailingTag(reader, next, probe)) return true
+                if (reader.readSome(probe, 0, probe.size) < probe.size) return current !== frame || alone
+                if (MpegStream.isTrailingTag(reader, next, probe)) return current !== frame || alone
                 val following = Ac3Frame.parse(probe, 0) ?: return false
                 if (!following.matches(frame)) return false
                 at = next

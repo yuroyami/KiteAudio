@@ -121,6 +121,11 @@ internal class AdtsHeader(
     /** True when [other] has the same fixed header, as every frame of one stream must. */
     fun matches(other: AdtsHeader): Boolean =
         mpeg2 == other.mpeg2 && hasCrc == other.hasCrc && profile == other.profile &&
+    /** What [matches] compares, for an error message. */
+    val shapeName: String
+        get() = "${if (mpeg2) "MPEG-2" else "MPEG-4"} audio object type ${profile + 1} at $sampleRate Hz in channel configuration " +
+            "$channelConfiguration ${if (hasCrc) "with" else "without"} checksums"
+
             sampleRateIndex == other.sampleRateIndex && channelConfiguration == other.channelConfiguration
 
     companion object {
@@ -264,8 +269,9 @@ internal class AdtsStream(
          * Walks complete frames from [from] that share [shape]'s fixed
          * header, crossing junk the way [MpegStream] does: a frame found after
          * a gap has to be confirmed, and a gap longer than 64 KiB ends a
-         * tolerant walk and fails a strict one. A final frame that ends past
-         * the data is truncation.
+         * tolerant walk and fails a strict one. So does a stream that goes
+         * on with frames of another shape. A final frame that ends past the
+         * data is truncation.
          */
         private fun walk(reader: SourceReader, from: Long, to: Long, shape: AdtsHeader, visit: (Long, AdtsHeader) -> Boolean) {
             val bytes = ByteArray(AdtsHeader.SIZE)
@@ -294,6 +300,10 @@ internal class AdtsStream(
                     at++
                     resynchronising = true
                     if (++skipped > RESYNC_BYTES) {
+                    if (header != null && !header.matches(shape) && confirms(reader, at, header, to, followers = 1, alone = !resynchronising)) {
+                        if (reader.options.tolerant) break
+                        throw CorruptStreamException("the ADTS stream changes from ${shape.shapeName} to ${header.shapeName}", at)
+                    }
                         if (!reader.options.tolerant) throw CorruptStreamException("no ADTS frame was found in $RESYNC_BYTES bytes", at)
                         break
                     }
@@ -332,19 +342,19 @@ internal class AdtsStream(
             return null
         }
 
-        /** True when the frames after [offset] line up with [header], three times or to the end. */
-        private fun confirms(reader: SourceReader, offset: Long, header: AdtsHeader, to: Long): Boolean {
+        /** True when the frames after [offset] line up with [header], [followers] times or to the end, which unless [alone] is not right behind the first. */
+        private fun confirms(reader: SourceReader, offset: Long, header: AdtsHeader, to: Long, followers: Int = CONFIRMATIONS, alone: Boolean = true): Boolean {
             val probe = ByteArray(AdtsHeader.SIZE)
             var at = offset
             var current = header
-            repeat(CONFIRMATIONS) {
+            repeat(followers) {
                 if (at > to || current.frameBytes.toLong() > to - at) return false
                 if (!MpegStream.framePayloadExists(reader, at, current.frameBytes)) return false
                 val next = at + current.frameBytes
-                if (next > to || to - next < AdtsHeader.SIZE) return true
+                if (next > to || to - next < AdtsHeader.SIZE) return current !== header || alone
                 reader.seek(next)
-                if (reader.readSome(probe, 0, probe.size) < probe.size) return true
-                if (MpegStream.isTrailingTag(reader, next, probe)) return true
+                if (reader.readSome(probe, 0, probe.size) < probe.size) return current !== header || alone
+                if (MpegStream.isTrailingTag(reader, next, probe)) return current !== header || alone
                 val following = AdtsHeader.parse(probe, 0) ?: return false
                 if (!following.matches(header)) return false
                 at = next

@@ -214,6 +214,11 @@ MPEG Layers I, II and III also stop tolerant playback after the last complete
 frame when decoding encounters damaged frame contents. Later frames are not
 spliced across that boundary, and a damaged first frame still throws.
 
+A bare MPEG, ADTS or AC-3 stream has one sampling rate and one channel count.
+When frames with others follow, strict mode throws `CorruptStreamException` at
+the first of them, and tolerant mode ends the stream there. Joining such files
+takes a container, or a decode of each part.
+
 A seek decodes a few frames before its target to rebuild the codec's state.
 Tolerant mode passes over damage there, in MPEG audio and in the codings that
 play from packets, and plays from the target on. The first frames can then

@@ -138,6 +138,22 @@ class Ac3Test {
     }
 
     @Test
+    fun aStreamThatChangesItsShapeSaysSo() {
+        for (fixture in Ac3Fixtures.ALL) for (other in Ac3Fixtures.ALL) {
+            if (fixture === other) continue
+            val body = fixture.bytes + fixture.bytes
+            for (gap in listOf(ByteArray(0), ByteArray(7) { (it * 3 + 1).toByte() })) {
+                val file = body + gap + other.bytes + body
+                val at = (body.size + gap.size).toLong()
+                assertEquals(at, assertFailsWith<CorruptStreamException> { AudioKodec.probe(file) }.offset)
+                assertEquals(at, assertFailsWith<CorruptStreamException> { AudioKodec.decode(file) }.offset)
+                val kept = AudioKodec.decode(file, DecodeOptions(tolerant = true))
+                assertEquals(AudioKodec.decode(body).samples.toList(), kept.samples.toList())
+            }
+        }
+    }
+
+    @Test
     fun damageIsReportedAsDamage() {
         val surround = Ac3Fixtures.SURROUND.bytes
         // A bit flipped inside the second syncframe fails its CRC.

@@ -93,6 +93,25 @@ class AdtsTest {
     }
 
     @Test
+    fun aStreamThatChangesItsShapeSaysSo() {
+        val body = stream(frames = 30)
+        for (other in listOf(stream(frames = 9, configuration = 1), stream(frames = 9, rateIndex = 5), stream(frames = 1, configuration = 1),
+            stream(frames = 2_000, configuration = 6))) {
+            for (rest in listOf(body, ByteArray(0))) {
+                if (rest.isNotEmpty() && other.size < 100) continue // one frame among others could be junk
+                for (gap in listOf(ByteArray(0), ByteArray(37) { 0x55 })) {
+                    if (gap.isNotEmpty() && other.size < 100) continue
+                    val file = body + gap + other + rest
+                    for (action in listOf<(ByteArray) -> Unit>({ AudioKodec.probe(it) }, { AudioKodec.decode(it) })) {
+                        assertEquals((body.size + gap.size).toLong(), assertFailsWith<CorruptStreamException> { action(file) }.offset)
+                    }
+                    assertEquals(30L * 1024, AudioKodec.probe(file, DecodeOptions(tolerant = true)).durationFrames)
+                }
+            }
+        }
+    }
+
+    @Test
     fun framesAreVisitedWhereTheyAre() {
         val file = stream(frames = 12, crc = true)
         val reader = SourceReader(file.asAudioSource(), DecodeOptions.DEFAULT)

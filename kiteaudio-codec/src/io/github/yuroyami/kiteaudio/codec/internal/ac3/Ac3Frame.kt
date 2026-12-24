@@ -61,6 +61,9 @@ internal class Ac3Frame(
     /** The same speakers in AudioKodec's order. */
     val layout: ChannelLayout get() = ChannelLayout.of(storedOrder.sortedBy { it.ordinal })
 
+    /** What [matches] compares, for an error message. */
+    val shapeName: String get() = "$sampleRate Hz in coding mode $codingMode ${if (hasLfe) "with" else "without"} an LFE channel"
+
     /** True when [other] has the same shape, as every frame of one stream must. */
     fun matches(other: Ac3Frame): Boolean =
         sampleRateCode == other.sampleRateCode && codingMode == other.codingMode && hasLfe == other.hasLfe
