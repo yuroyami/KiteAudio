@@ -27,7 +27,7 @@ The low complexity profile, object type 2, in full:
   window shapes and every transition between them;
 - mid/side stereo, intensity stereo in and out of phase, perceptual noise
   substitution, temporal noise shaping, and the pulse escape;
-- channel configurations 1 to 7, reordered into AudioKodec's speaker order,
+- channel configurations 1 to 7, 11 and 12, reordered into AudioKodec's speaker order,
   and program configuration elements, whose channels come out in the order the
   stream carries them and are reported as unnamed speakers.
 
@@ -54,7 +54,7 @@ gives at the same position.
 
 ## Channel order
 
-Configurations 1 to 7 name their speakers in ISO/IEC 14496-3, Table 1.19, and
+Channel configurations name their speakers in ISO/IEC 14496-3, Table 1.19, and
 the decoder reorders them into AudioKodec's order: configuration 6 carries
 center, front pair, back pair and LFE, and comes out as front left, front right,
 center, LFE, back left and back right.
@@ -65,6 +65,10 @@ with the first pair at the front and the second at the sides, which disagrees
 with the standard; AudioKodec follows the standard, which is also how Apple's
 AAC 7.1 layouts read.
 
+Configuration 11 is configuration 6 with a back center before the LFE.
+Configuration 12 is 7.1 with a side pair and then a back pair. Both come out at
+the speakers ffmpeg gives them. ADTS has room for configurations 1 to 7 only.
+
 ## What is refused
 
 Each of these throws `UnsupportedFeatureException`, whose `feature` names it:
@@ -73,6 +77,7 @@ Each of these throws `UnsupportedFeatureException`, whose `feature` names it:
 |---|---|
 | HE-AAC and HE-AAC v2 | Spectral band replication rebuilds the upper half of the spectrum from the lower. Decoding only the AAC-LC core would give muffled audio at half the sample rate, with nothing in the samples to say so. It is refused when the configuration signals it, in either of its two forms, and when the first block carries its data without saying so |
 | AAC Main, AAC SSR, AAC LTP | Other object types, each with a tool the low complexity profile lacks |
+| AAC channel configurations 13 and 14 | 22.2, and 7.1 with a pair of top front speakers |
 | AAC with 960-sample frames | The frame length used by digital radio |
 | AAC coupling channel elements | A channel mixed into others; no common encoder writes one |
 

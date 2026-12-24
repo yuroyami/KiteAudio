@@ -30,8 +30,9 @@ internal object AacConfig {
     const val FRAMES_PER_BLOCK: Int = 1024
 
     /**
-     * The speakers a `channelConfiguration` of 1 to 7 drives, in the order the
-     * elements carry them: centre first, then pairs, then the LFE.
+     * The speakers a `channelConfiguration` of 1 to 7, 11 or 12 drives, in
+     * the order the elements carry them: centre first, then pairs, then a
+     * back centre, then the LFE. ADTS has room for 1 to 7 only.
      */
     fun storedOrder(configuration: Int): List<AudioChannel>? {
         val c = AudioChannel.FRONT_CENTER
@@ -48,6 +49,8 @@ internal object AacConfig {
             5 -> listOf(c, l, r, ls, rs)
             6 -> listOf(c, l, r, ls, rs, lfe)
             7 -> listOf(c, AudioChannel.FRONT_LEFT_OF_CENTER, AudioChannel.FRONT_RIGHT_OF_CENTER, l, r, ls, rs, lfe)
+            11 -> listOf(c, l, r, ls, rs, AudioChannel.BACK_CENTER, lfe)
+            12 -> listOf(c, l, r, AudioChannel.SIDE_LEFT, AudioChannel.SIDE_RIGHT, ls, rs, lfe)
             else -> null
         }
     }
@@ -118,14 +121,14 @@ internal class AdtsHeader(
 
     val sampleRate: Int get() = AacConfig.SAMPLE_RATES[sampleRateIndex]
 
-    /** True when [other] has the same fixed header, as every frame of one stream must. */
-    fun matches(other: AdtsHeader): Boolean =
-        mpeg2 == other.mpeg2 && hasCrc == other.hasCrc && profile == other.profile &&
     /** What [matches] compares, for an error message. */
     val shapeName: String
         get() = "${if (mpeg2) "MPEG-2" else "MPEG-4"} audio object type ${profile + 1} at $sampleRate Hz in channel configuration " +
             "$channelConfiguration ${if (hasCrc) "with" else "without"} checksums"
 
+    /** True when [other] has the same fixed header, as every frame of one stream must. */
+    fun matches(other: AdtsHeader): Boolean =
+        mpeg2 == other.mpeg2 && hasCrc == other.hasCrc && profile == other.profile &&
             sampleRateIndex == other.sampleRateIndex && channelConfiguration == other.channelConfiguration
 
     companion object {
@@ -297,13 +300,13 @@ internal class AdtsStream(
                 val header = AdtsHeader.parse(bytes, 0)
                 val accepted = header != null && header.matches(shape) && (!resynchronising || confirms(reader, at, header, to))
                 if (!accepted) {
-                    at++
-                    resynchronising = true
-                    if (++skipped > RESYNC_BYTES) {
                     if (header != null && !header.matches(shape) && confirms(reader, at, header, to, followers = 1, alone = !resynchronising)) {
                         if (reader.options.tolerant) break
                         throw CorruptStreamException("the ADTS stream changes from ${shape.shapeName} to ${header.shapeName}", at)
                     }
+                    at++
+                    resynchronising = true
+                    if (++skipped > RESYNC_BYTES) {
                         if (!reader.options.tolerant) throw CorruptStreamException("no ADTS frame was found in $RESYNC_BYTES bytes", at)
                         break
                     }

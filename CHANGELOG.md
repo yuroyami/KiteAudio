@@ -10,6 +10,8 @@
 - MP3, ADTS and AC-3 streams that change their sampling rate or channel count throw
   `CorruptStreamException` at the change, or end there in tolerant mode. Before, the changed part was
   left out without a word.
+- AAC in channel configurations 11 (6.1) and 12 (7.1 with side and back pairs) decodes. 13 and 14 are
+  refused by name. All four were reported as a corrupt file.
 - `DecodeOptions(tolerant = true)`: a seek passes over damage in the frames before its target.
 - The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js` and
   `<artifact>-wasm-wasi` instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`. Gradle finds them

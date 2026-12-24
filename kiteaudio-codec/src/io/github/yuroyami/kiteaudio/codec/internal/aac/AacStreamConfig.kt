@@ -133,8 +133,15 @@ internal class AacStreamConfig(
                 }
                 if (rate <= 0) throw CorruptStreamException("the AAC configuration states a sampling frequency of $rate Hz", offset)
                 var shortFrames = false
-                var channels = AAC_CHANNELS.getOrElse(channelConfiguration) {
-                    throw CorruptStreamException("the AAC configuration uses reserved channel configuration $channelConfiguration", offset)
+                var channels = when (channelConfiguration) {
+                    0 -> 0 // left to a program configuration
+                    13, 14 -> throw UnsupportedFeatureException(
+                        "AAC channel configuration $channelConfiguration",
+                        "this AAC stream is in channel configuration $channelConfiguration, " +
+                            "${if (channelConfiguration == 13) "22.2" else "7.1 with top front speakers"}, which AudioKodec does not decode",
+                    )
+                    else -> AacConfig.storedOrder(channelConfiguration)?.size
+                        ?: throw CorruptStreamException("the AAC configuration uses reserved channel configuration $channelConfiguration", offset)
                 }
                 if (type in GENERAL_AUDIO) {
                     shortFrames = bits.readBit() == 1
@@ -173,9 +180,6 @@ internal class AacStreamConfig(
                 throw CorruptStreamException("the AAC configuration is cut short", offset)
             }
         }
-
-        /** Channels carried by `channelConfiguration` 0 to 7; 0 defers to a program configuration. */
-        private val AAC_CHANNELS = intArrayOf(0, 1, 2, 3, 4, 5, 6, 8)
 
         /** Object types whose configuration is a GASpecificConfig. */
         private val GENERAL_AUDIO = setOf(1, 2, 3, 4, 6, 7, 17, 19, 20, 21, 22, 23)

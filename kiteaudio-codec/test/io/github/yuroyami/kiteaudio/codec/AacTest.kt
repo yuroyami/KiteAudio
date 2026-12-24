@@ -1,7 +1,9 @@
 package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.codec.internal.aac.AacTables
+import io.github.yuroyami.kiteaudio.codec.internal.bits.BitWriterMsb
 import io.github.yuroyami.kiteaudio.codec.internal.tag.Base64
+import io.github.yuroyami.kiteaudio.core.AudioChannel
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import kotlin.math.PI
 import kotlin.math.abs
@@ -9,6 +11,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -139,6 +142,42 @@ class AacTest {
                     requireFinite(AudioKodec.decode(mutated, DecodeOptions(tolerant = true)), "tolerant byte $at bit $bit")
                 }
             }
+        }
+    }
+
+    @Test
+    fun everyChannelConfigurationPutsItsElementsAtTheirSpeakers() {
+        // ISO/IEC 14496-3, Table 1.19 with its amendments: elements in order, and the speakers they feed.
+        val c = AudioChannel.FRONT_CENTER
+        val front = listOf(AudioChannel.FRONT_LEFT, AudioChannel.FRONT_RIGHT)
+        val back = listOf(AudioChannel.BACK_LEFT, AudioChannel.BACK_RIGHT)
+        val side = listOf(AudioChannel.SIDE_LEFT, AudioChannel.SIDE_RIGHT)
+        val lfe = AudioChannel.LOW_FREQUENCY
+        val configurations = mapOf(
+            5 to listOf(c) + front + back,
+            6 to listOf(c) + front + back + lfe,
+            11 to listOf(c) + front + back + AudioChannel.BACK_CENTER + lfe,
+            12 to listOf(c) + front + side + back + lfe,
+        )
+        for ((configuration, speakers) in configurations) {
+            val file = AacToneFixtures.mp4(configuration)
+            assertEquals(speakers.size, AudioKodec.probe(file).format.channels)
+            val decoded = AudioKodec.decode(file)
+            val layout = decoded.format.channelLayout.channels
+            assertEquals(speakers.toSet(), layout.toSet(), "configuration $configuration")
+            for ((stored, speaker) in speakers.withIndex()) {
+                val alone = AudioKodec.decode(AacToneFixtures.mp4(1, firstTone = stored)).samples
+                val at = layout.indexOf(speaker)
+                assertTrue(alone.any { it != 0f })
+                assertContentEquals(alone, FloatArray(decoded.frames) { decoded.samples[it * layout.size + at] }, "$configuration: $speaker")
+            }
+        }
+        for (configuration in 13..14) {
+            val failure = assertFailsWith<UnsupportedFeatureException> { AudioKodec.probe(AacToneFixtures.mp4(1, stated = configuration)) }
+            assertEquals("AAC channel configuration $configuration", failure.feature)
+        }
+        for (configuration in listOf(8, 9, 10, 15)) {
+            assertFailsWith<CorruptStreamException> { AudioKodec.probe(AacToneFixtures.mp4(1, stated = configuration)) }
         }
     }
 
@@ -315,5 +354,51 @@ class AacTest {
             7000 to floatArrayOf(0.3381162f, -0.1434926f),
             8000 to floatArrayOf(0.0094064f, 0.0003307f),
         )
+    }
+}
+
+/** AAC-LC blocks with one steady tone per channel, each at a frequency of its own. */
+internal object AacToneFixtures {
+    /** The elements of each channel configuration: 0 for one channel, 1 for a pair, 3 for the LFE. */
+    private val ELEMENTS = mapOf(1 to listOf(0), 5 to listOf(0, 1, 1), 6 to listOf(0, 1, 1, 3), 11 to listOf(0, 1, 1, 0, 3), 12 to listOf(0, 1, 1, 1, 3))
+
+    /** An MP4 of [configuration] at 48 kHz, whose configuration field says [stated]. */
+    fun mp4(configuration: Int, firstTone: Int = 0, stated: Int = configuration, blocks: Int = 12): ByteArray {
+        val specific = byteArrayOf(0x11, (0x80 or (stated shl 3)).toByte())
+        val elements = ELEMENTS.getValue(configuration)
+        return MpegMp4Fixtures.track(List(blocks) { block(elements, firstTone) }, "mp4a", 0x40, specific, 1024, 48_000,
+            channels = elements.sumOf { if (it == 1) 2 else 1 })
+    }
+
+    private fun block(elements: List<Int>, firstTone: Int): ByteArray {
+        val bits = BitWriterMsb()
+        val tags = IntArray(4)
+        var tone = firstTone
+        for (element in elements) {
+            bits.writeBits(element, 3)
+            bits.writeBits(tags[element]++, 4)
+            if (element == 1) bits.writeBits(0, 1) // no common window
+            repeat(if (element == 1) 2 else 1) { channel(bits, tone++) }
+        }
+        bits.writeBits(7, 3)
+        bits.alignToByte()
+        return bits.toByteArray()
+    }
+
+    /** One coefficient of 32, number 2 [tone] + 1, coded with the escape codebook in the lowest eight bands. */
+    private fun channel(bits: BitWriterMsb, tone: Int) {
+        fun code(codebook: Int, index: Int) = bits.writeBits(AacTables.CODES[codebook][index], AacTables.LENGTHS[codebook][index])
+        bits.writeBits(180, 8) // global_gain
+        bits.writeBits(0, 4) // a long window of the sine shape
+        bits.writeBits(8, 6) // max_sfb
+        bits.writeBits(0, 1)
+        bits.writeBits(11, 4)
+        bits.writeBits(8, 5)
+        repeat(8) { code(0, 60) }
+        bits.writeBits(0, 3) // no pulses, noise shaping or gain control
+        for (pair in 0 until 16) {
+            code(11, if (pair == tone) 1 else 0)
+            if (pair == tone) bits.writeBits(0, 1)
+        }
     }
 }
