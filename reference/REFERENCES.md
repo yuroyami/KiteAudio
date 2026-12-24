@@ -1150,6 +1150,13 @@ The extraction found no disagreement. Table 4.141 is identical to Table
 4.139, and one array serves both. Table 4.157 lists no noise shaping limits
 for 7.35 kHz, which uses the 8 kHz tables throughout, and takes 8 kHz's.
 
+The standard gives no random number generator for noise substitution
+(4.6.13.3). `AacNoise` is a linear congruential generator with the multiplier
+1664525 and the increment 1013904223 from "Numerical Recipes in C" (Press et
+al., second edition), section 7.1. Its seed is the project's own:
+`0x4B495445`, the ASCII letters `KITE`. `AacDecodeOracleTest` checks that the
+noise of a mono file differs from ffmpeg's.
+
 ## Core module
 
 `kiteaudio-core` holds the four format types that the codec and the output

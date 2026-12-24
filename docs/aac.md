@@ -34,9 +34,10 @@ The low complexity profile, object type 2, in full:
 The decoder works in floating point, as the standard describes it, so a file
 decodes to the same samples ffmpeg's decoder gives to within float rounding.
 Noise substitution is the exception: the standard leaves its random numbers
-open, so two decoders agree on the noise's energy in every band and not on
-its samples. AudioKodec's generator restarts with every seek and every new
-decoder, so a file always decodes to the same samples.
+open. AudioKodec starts its generator from a seed of its own, so its noise has
+the same energy as ffmpeg's in every band, but other samples. The generator
+restarts with every seek and every new decoder, so a file always decodes to
+the same samples.
 
 ## Delay, padding and seeking
 

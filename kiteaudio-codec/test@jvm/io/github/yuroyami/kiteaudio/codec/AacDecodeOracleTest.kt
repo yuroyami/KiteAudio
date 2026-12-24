@@ -67,32 +67,42 @@ class AacDecodeOracleTest {
     @Test
     fun noiseSubstitutionHasFfmpegsEnergyInEveryBlock() {
         val ffmpeg = ffmpeg()
-        for (rate in listOf(44_100, 16_000)) {
-            val file = temp("pns_$rate.aac")
+        // ffmpeg draws the noise of a pair in another order than AudioKodec, so
+        // only a mono file shows whether both draw the same random numbers.
+        for ((rate, channels) in listOf(44_100 to 2, 16_000 to 2, 44_100 to 1)) {
+            val what = "$rate Hz, $channels ch"
+            val file = temp("pns_${rate}_$channels.aac")
+            val layout = if (channels == 2) ",pan=stereo|c0=c0|c1=0.7*c0" else ""
             run(
                 listOf(
                     ffmpeg, "-y", "-v", "error", "-f", "lavfi",
-                    "-i", "anoisesrc=d=4:c=pink:r=$rate:a=0.3:seed=1,pan=stereo|c0=c0|c1=0.7*c0",
-                    "-c:a", "aac", "-b:a", "48k", file.path,
+                    "-i", "anoisesrc=d=4:c=pink:r=$rate:a=0.3:seed=1$layout",
+                    // The default coder of ffmpeg 9 writes no noise into the stereo files.
+                    "-c:a", "aac", "-aac_coder", "twoloop", "-b:a", "48k", file.path,
                 ),
             )
             val ours = AudioKodec.decode(file.readBytes()).samples
             val theirs = decodeWithFfmpeg(ffmpeg, file)
-            assertEquals(theirs.size, ours.size, "$rate Hz: length")
+            assertEquals(theirs.size, ours.size, "$what: length")
             // The random numbers differ, so the samples do too: this is
             // what shows that noise really was substituted.
-            assertTrue(compare(ours, theirs, 2, ours.size / 2).second < 40.0, "$rate Hz: no noise was substituted")
-            for (block in 0 until ours.size / 2048) {
-                for (c in 0 until 2) {
+            val snr = compare(ours, theirs, channels, ours.size / channels).second
+            assertTrue(snr < 40.0, "$what: no noise was substituted, or it is ffmpeg's own (${snr.toInt()} dB)")
+            val blocks = ours.size / (1024 * channels)
+            for (block in 0 until blocks) {
+                // Over 90 files, the inner blocks differed by up to 0.16 dB. The first and
+                // the last block are nearly silent, and differed by up to 1.1 dB.
+                val limit = if (block == 0 || block == blocks - 1) 2.0 else 0.5
+                for (c in 0 until channels) {
                     var a = 0.0
                     var b = 0.0
                     for (f in block * 1024 until block * 1024 + 1024) {
-                        a += ours[f * 2 + c].toDouble().let { it * it }
-                        b += theirs[f * 2 + c].toDouble().let { it * it }
+                        a += ours[f * channels + c].toDouble().let { it * it }
+                        b += theirs[f * channels + c].toDouble().let { it * it }
                     }
                     if (b < 1e-6) continue
                     val difference = abs(10 * log10(a / b))
-                    assertTrue(difference < 0.5, "$rate Hz, block $block, channel $c: energy differs by $difference dB")
+                    assertTrue(difference < limit, "$what, block $block, channel $c: energy differs by $difference dB")
                 }
             }
         }

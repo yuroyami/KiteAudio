@@ -471,6 +471,7 @@ internal class AacNoise {
     }
 
     private companion object {
-        const val SEED = 0x1F2E3D4C
+        /** The ASCII letters "KITE". The seed is this project's own. */
+        const val SEED = 0x4B495445
     }
 }
