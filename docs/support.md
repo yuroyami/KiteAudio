@@ -226,34 +226,34 @@ exits with status 1 when a coding misses its floor.
 
 The floors catch an accidental slow path, such as a quadratic loop. They are 100 times real time
 for MPEG audio, 200 for FLAC, 50 for Opus and 100 for the resampler. The run below is from one
-machine, a shared four-processor Intel Xeon at 2.8 GHz under Java 21, with ffmpeg 6.1.1's
+machine, a shared four-processor Intel Xeon at 2.3 GHz under Java 25, with ffmpeg 6.1.1's
 encoders.
 
 | Coding | Times real time | Floor |
 |---|---|---|
-| WAV 16-bit PCM | 2400x | none |
-| FLAC 16-bit | 245x | 200x |
-| ALAC 16-bit | 243x | none |
-| MPEG Layer II, 192 kbit/s | 249x | 100x |
-| MPEG Layer III, 128 kbit/s | 115x | 100x |
-| MPEG Layer III, 320 kbit/s | 118x | 100x |
-| Opus, 96 kbit/s | 260x | 50x |
-| Opus, 32 kbit/s | 338x | 50x |
-| AAC-LC, 128 kbit/s in MP4 | 381x | none |
-| Vorbis, quality 4 | 355x | none |
-| AC-3, 192 kbit/s | 326x | none |
-| AC-3 5.1, 448 kbit/s | 141x | none |
-| WavPack | 195x | none |
-| True Audio | 179x | none |
-| Resampler, linear, 44.1 to 48 kHz | 1255x | 100x |
-| Resampler, sinc, 44.1 to 48 kHz and 48 to 44.1 kHz | 11x | 100x, **missed** |
-| Resampler, sinc, 44.1 to 96 kHz | 6x | 100x, **missed** |
+| WAV 16-bit PCM | 15900x | none |
+| FLAC 16-bit | 711x | 200x |
+| ALAC 16-bit | 341x | none |
+| MPEG Layer II, 192 kbit/s | 748x | 100x |
+| MPEG Layer III, 128 kbit/s | 375x | 100x |
+| MPEG Layer III, 320 kbit/s | 306x | 100x |
+| Opus, 96 kbit/s | 440x | 50x |
+| Opus, 32 kbit/s | 557x | 50x |
+| AAC-LC, 128 kbit/s in MP4 | 562x | none |
+| Vorbis, quality 4 | 556x | none |
+| AC-3, 192 kbit/s | 851x | none |
+| AC-3 5.1, 448 kbit/s | 341x | none |
+| WavPack | 276x | none |
+| True Audio | 254x | none |
+| Resampler, linear, 44.1 to 48 kHz | 2529x | 100x |
+| Resampler, sinc, 44.1 to 48 kHz and 48 to 44.1 kHz | 20x | 100x, **missed** |
+| Resampler, sinc, 44.1 to 96 kHz | 10x | 100x, **missed** |
 
 The sinc resampler misses its floor. It is speexdsp's quality 10 filter, sample for sample,
 which takes about a thousand multiply-adds for every output sample of every channel. The sum runs
 in double precision in the reference's order, so a reordered sum could change the last bit of a
 sample. The JVM does not vectorize it, and Kotlin Multiplatform has no portable SIMD. An hour of
-stereo takes about five minutes to convert. The linear mode clears the floor by an order of
+stereo takes about three minutes to convert. The linear mode clears the floor by an order of
 magnitude.
 
 ## Sniffing
