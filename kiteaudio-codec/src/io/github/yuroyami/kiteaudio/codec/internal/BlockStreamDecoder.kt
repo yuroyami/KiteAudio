@@ -210,7 +210,8 @@ internal open class BlockStreamDecoder(
      * in the read buffer. Tolerantly, every complete block before the bad one
      * is kept and the stream ends there, unless nothing usable was ever
      * decoded, in which case there is nothing to be tolerant about and the
-     * failure is thrown after all.
+     * failure is thrown after all. A corrupt block that lies wholly inside a
+     * seek's run-up is passed over instead, since nothing of it is played.
      */
     private inline fun decodeCheckingBlocks(read: ReadResult, decodeRun: (first: Int, count: Int) -> Unit): Int {
         try {
@@ -225,13 +226,16 @@ internal open class BlockStreamDecoder(
             try {
                 decodeRun(good, 1)
             } catch (corrupt: CorruptStreamException) {
-                failure = corrupt
-                break
+                if ((good + 1L) * framesPerBlock > pendingSkip) {
+                    failure = corrupt
+                    break
+                }
             }
             good++
         }
+        if (failure == null) return good
         corruptionReached = true
-        if (good == 0 && !decodedAny && failure != null) throw locate(failure, read.at)
+        if (good == 0 && !decodedAny) throw locate(failure, read.at)
         return good
     }
 

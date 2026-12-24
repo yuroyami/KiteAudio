@@ -105,6 +105,43 @@ class CafImaTest {
         assertContentEquals(expected, AudioKodec.decode(bytes, DecodeOptions(tolerant = true)).samples)
     }
 
+    @Test
+    fun aTolerantSeekPassesOverADamagedPacketBeforeItsTarget() {
+        for (channels in 1..2) {
+            val packet = 34 * channels
+            // One damaged packet inside the first read of 128 packets, and one behind it.
+            for (damaged in intArrayOf(100, 200)) {
+                val bytes = file(channels, 4, packets = 300)
+                bytes[68 + damaged * packet + 1] = 89
+                // The damaged packet changes no state, so what follows decodes as if it were not there.
+                val without = file(channels, 4, packets = 299)
+                val expected = AudioKodec.decode(without).samples
+                AudioKodec.open(bytes, DecodeOptions(tolerant = true)).use { decoder ->
+                    val behind = (damaged + 1) * 64L
+                    for (target in longArrayOf(behind, behind + 1, 19_000, behind + 64)) {
+                        assertEquals(target, decoder.seek(target))
+                        val first = (target.toInt() - 64) * channels
+                        assertContentEquals(expected.copyOfRange(first, expected.size), rest(decoder), "$damaged, $target")
+                    }
+                    // Damage at the target or behind it still ends the stream.
+                    decoder.seek(behind - 1)
+                    assertEquals(0, rest(decoder).size)
+                    decoder.seek(behind - 74)
+                    assertEquals(10 * channels, rest(decoder).size)
+                }
+                AudioKodec.open(bytes).use { decoder ->
+                    decoder.seek(19_000)
+                    assertFailsWith<CorruptStreamException> { decoder.nextFrame() }
+                }
+            }
+        }
+    }
+
+    private fun rest(decoder: AudioDecoder): FloatArray {
+        var all = FloatArray(0)
+        while (true) all += (decoder.nextFrame() ?: return all).samples
+    }
+
     internal fun file(channels: Int, width: Int, packets: Int = 3): ByteArray {
         val dataBytes = packets * channels * 34
         return ByteArray(68 + dataBytes).also { bytes ->

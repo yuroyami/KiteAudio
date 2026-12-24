@@ -28,9 +28,9 @@
   eight.
 - On JavaScript, FLAC up to 24 bits decodes about 20 times as fast, and WavPack and True Audio about 5
   times. On the JVM all three are up to 1.4 times as fast.
-- The MP3 encoder is about a fifth faster, with the same output.
-- The FLAC encoder is 8 to 15 times as fast on the JVM, with the same output, and allocates a tenth or less
-  at the default effort.
+- The MP3 encoder is about a fifth faster. The speedup itself does not change a byte.
+- The FLAC encoder is 8 to 15 times as fast on the JVM and allocates a tenth or less at the default effort.
+  The speedup itself does not change a byte.
 - Loud or noisy 24-bit FLAC files come out up to 20 percent smaller. Such blocks were stored uncompressed.
 - The FLAC encoder leaves out low bits that are zero in a whole block, so 16-bit audio in a 24-bit file takes
   about as much space as in a 16-bit one, half of what it took.
@@ -38,7 +38,8 @@
   them.
 - The MP3 encoder at a constant bitrate divides each frame by what its channels need. Centered stereo
   gains up to 12 dB at 320 kbit/s.
-- `DecodeOptions(tolerant = true)`: a seek passes over damage in the frames before its target.
+- `DecodeOptions(tolerant = true)`: a seek in MPEG audio, in packet codings, in `ima4` and in iLBC passes
+  over damage in the frames before its target.
 - `DecodeOptions(tolerant = true)`: a damaged AAC block that reads as spectral band replication or a
   coupling channel ends the stream like other damage. Before, it threw `UnsupportedFeatureException`.
 - A reserved value in a FLAC frame throws `CorruptStreamException`, or ends a tolerant decode after the
