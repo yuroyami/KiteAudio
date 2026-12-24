@@ -9,8 +9,8 @@ Every format in these tables has tests, and most of them compare AudioKodec with
 decoder or tool:
 
 - Integer PCM at every depth, IEEE float, AIFF, AU, A-law, mu-law and Microsoft ADPCM decode
-  bit-identically to ffmpeg. IMA ADPCM differs for a reason under
-  [Known differences](#known-differences).
+  bit-identically to ffmpeg, and so does QuickTime IMA ADPCM. IMA ADPCM in WAV differs for a
+  reason under [Known differences](#known-differences).
 - All 86 IETF CELLAR FLAC test vectors run one by one. 69 match FLAC 1.5.0 exactly in samples
   and seeks, six are refused with a typed error, and eleven are strict and tolerant safety cases.
 - On the JVM, Opus decodes bit-exactly against libopus 1.5.2 built without its SIMD kernels. The
@@ -85,7 +85,7 @@ iOS simulator and MinGW x64.
 | **A-law** | ✅ | ✅ | ITU-T G.711. Decodes bit-identically to ffmpeg |
 | **mu-law** | ✅ | ✅ | ITU-T G.711. Decodes bit-identically to ffmpeg. The encoder takes the value nearest to the 16-bit sample. The Recommendation's encoder differs from that for a few samples at the start of each segment |
 | **IMA ADPCM (WAV)** | ✅ | ✅ | Block header per channel, four-byte groups, low nibble first |
-| **IMA ADPCM (QuickTime `ima4`)** | ✅ | ❌ | 34-byte packets of 64 frames, one packet per channel |
+| **IMA ADPCM (QuickTime `ima4`)** | ✅ | ❌ | 34-byte packets of 64 frames, one packet per channel. A packet that continues the one before goes on from its last sample in full, as in ffmpeg, so a seek decodes from the start |
 | **Microsoft ADPCM** | ✅ | ✅ | The seven standard coefficient sets, plus a table that the file carries. The encoder picks the best of the three sets that every decoder computes alike for each channel of a block |
 | **FLAC** | ✅ | ✅ | Constant, verbatim, fixed and linear predictors up to order 32, Rice and Rice2 residuals with escaped partitions, all four stereo arrangements, wasted-bits subframes. 4 to 32-bit decode and 8, 16 and 24-bit encode. Decodes inside Ogg as well as natively |
 | **Vorbis** | ✅ | ✅ | Floor types 0 and 1, residue types 0, 1 and 2, channel coupling, block switching, up to eight channels reordered into AudioKodec's channel order. The encoder is written from the specification: quality 0 to 10, floor 1, residue types 1 and 2, square polar coupling, block switching at onsets, one to eight channels at 8 to 192 kHz, and the exact input length through the granule positions. libvorbisfile reads every file, and [Encoding](encoding.md#measured-quality) lists the measured quality |
@@ -277,7 +277,7 @@ a visible leading signature.
 
 ## Known differences
 
-**IMA ADPCM against ffmpeg.** The IMA specification builds the difference from three separately
+**IMA ADPCM in WAV against ffmpeg.** The IMA specification builds the difference from three separately
 truncated shifts of the step size. ffmpeg computes `((2 * magnitude + 1) * step) >> 3` instead,
 and its source says that it replaces the reference's series of jumps with a multiply. The two
 agree in exact arithmetic and differ by the truncation. The predictor is a running sum, so the

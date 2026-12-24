@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec.internal.codec
 
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
+import kotlin.math.abs
 
 /**
  * The step and index tables shared by every IMA and DVI ADPCM variant.
@@ -244,7 +245,7 @@ internal class ImaAdpcmWavCodec(
      */
     private fun bestStartIndex(pcm: IntArray, channel: Int): Int {
         if (pcm.size <= channels + channel) return 0
-        val difference = kotlin.math.abs(pcm[channels + channel] - pcm[channel])
+        val difference = abs(pcm[channels + channel] - pcm[channel])
         for (i in ImaAdpcmTables.STEP.indices) {
             if (ImaAdpcmTables.STEP[i] * 2 >= difference) return i
         }
@@ -258,6 +259,17 @@ internal class ImaAdpcmWavCodec(
  * A packet is 34 bytes and holds 64 samples for one channel. The two-byte
  * preamble is big-endian: the top nine bits are the initial predictor, and the
  * bottom seven are the step index. Packets for the channels alternate.
+ *
+ * The preamble has no room for the low seven bits of the predictor, but the
+ * packet before holds them: its last sample is the predictor in full. A
+ * preamble with the step index that packet ended with, and a predictor less
+ * than 128 from that sample, continues it, and the decoder goes on from the
+ * sample. Any other, as in the first packet or behind an edit, starts from the
+ * rounded value. ffmpeg's decoder draws the same line.
+ *
+ * A stream entered in the middle is up to 127 steps of a 16-bit sample off,
+ * and no later packet is sure to put that right, so a seek decodes from the
+ * start, [SampleCodec.FROM_START].
  */
 internal class ImaAdpcmQuickTimeCodec(
     override val channels: Int,
@@ -269,6 +281,19 @@ internal class ImaAdpcmQuickTimeCodec(
 
     override val storedBitDepth: Int? = null
 
+    override val preRollBlocks: Int = SampleCodec.FROM_START
+
+    /**
+     * For each channel its last sample and the step index behind it, as
+     * [ImaAdpcmTables.step] keeps them. Zeros stand for the start of the
+     * stream: the only preamble that continues them says zero as well.
+     */
+    private val states = Array(channels) { IntArray(2) }
+
+    override fun reset() {
+        for (state in states) state.fill(0)
+    }
+
     override fun decode(
         src: ByteArray,
         srcOffset: Int,
@@ -276,20 +301,25 @@ internal class ImaAdpcmQuickTimeCodec(
         out: FloatArray,
         outOffset: Int,
     ): Int {
-        val state = IntArray(2)
+        // A caller that meets a corrupt block decodes the good ones before it
+        // again, so nothing may change the states until every index is checked.
+        for (packet in 0 until blocks * channels) {
+            val at = srcOffset + packet * PACKET_BYTES
+            val index = src[at + 1].toInt() and 0x7F
+            if (index > 88) throw CorruptStreamException("IMA ADPCM step index $index is above 88", at.toLong())
+        }
         for (block in 0 until blocks) {
             var read = srcOffset + block * blockBytes
             val blockStart = outOffset + block * framesPerBlock * channels
             for (c in 0 until channels) {
                 val preamble = ((src[read].toInt() and 0xFF) shl 8) or (src[read + 1].toInt() and 0xFF)
-                // The predictor is the top nine bits, sign-extended, with its
-                // low seven bits zero.
-                state[0] = (preamble and 0xFF80.toInt()).toShort().toInt()
-                state[1] = preamble and 0x7F
-                if (state[1] > 88) {
-                    throw CorruptStreamException(
-                        "IMA ADPCM step index ${state[1]} is above 88", read.toLong(),
-                    )
+                // The top nine bits, sign-extended, with the low seven zero.
+                val rounded = (preamble and 0xFF80).toShort().toInt()
+                val index = preamble and 0x7F
+                val state = states[c]
+                if (state[1] != index || abs(state[0] - rounded) > 0x7F) {
+                    state[0] = rounded
+                    state[1] = index
                 }
                 read += 2
                 var target = blockStart + c

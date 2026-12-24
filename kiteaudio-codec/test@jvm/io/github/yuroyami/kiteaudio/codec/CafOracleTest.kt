@@ -1,11 +1,11 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import io.github.yuroyami.kiteaudio.codec.internal.codec.ImaAdpcmTables
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -224,11 +224,7 @@ class CafOracleTest {
             assertEquals(26_496, decoded.frames, what)
             assertEquals(reference.size, decoded.samples.size, what)
             assertEquals(26_496L, AudioKodec.probe(bytes).durationFrames, what)
-            var worst = 0f
-            for (i in reference.indices) worst = maxOf(worst, abs(reference[i] - decoded.samples[i]))
-            // Keep the specification's separate integer shifts. The existing
-            // IMA oracle bound covers ffmpeg's accumulated rounding difference.
-            assertTrue(worst <= 128f / 32_768, "$what: worst sample difference $worst")
+            assertContentEquals(reference, decoded.samples, what)
             val unspecified = bytes.copyOf().also { for (at in 48..51) it[at] = 0 }
             assertContentEquals(decoded.samples, AudioKodec.decode(unspecified).samples, what)
             AudioKodec.open(bytes).use { decoder ->
@@ -247,6 +243,42 @@ class CafOracleTest {
                     }
                 }
             }
+        }
+    }
+
+    /** Packets that go on from the one before, and packets that miss it by a little or a lot. */
+    @Test
+    fun imaPacketsContinueOrRestartWhereFfmpegsDo() {
+        val ffmpeg = ffmpeg ?: return skip()
+        val random = java.util.Random(261)
+        for (channels in 1..2) {
+            val packets = 3_000
+            val bytes = CafImaTest().file(channels, 4, packets)
+            val sizes = bytes.size - packets * channels * 34
+            val states = Array(channels) { IntArray(2) }
+            for (packet in 0 until packets * channels) {
+                val at = sizes + packet * 34
+                val state = states[packet % channels]
+                if (random.nextInt(3) == 0) state[1] = 20 + random.nextInt(40)
+                val near = intArrayOf(-256, -128, 0, 0, 0, 128, 256)[random.nextInt(7)]
+                state[0] = ((state[0] and 0x7F.inv()) + near).coerceIn(-32_768, 32_767) and 0x7F.inv()
+                val preamble = state[0] or state[1]
+                bytes[at] = (preamble shr 8).toByte()
+                bytes[at + 1] = preamble.toByte()
+                for (i in 2 until 34) {
+                    val low = if (random.nextInt(3) == 0) random.nextInt(16) else random.nextInt(4) or (random.nextInt(2) shl 3)
+                    val high = random.nextInt(4) or (random.nextInt(2) shl 3)
+                    bytes[at + i] = (low or (high shl 4)).toByte()
+                    ImaAdpcmTables.step(low, state)
+                    ImaAdpcmTables.step(high, state)
+                }
+            }
+            val caf = temp("caf_ima_packets_$channels.caf").also { it.writeBytes(bytes) }
+            val raw = temp("caf_ima_packets_$channels.f32")
+            run(listOf(ffmpeg, "-v", "error", "-y", "-i", caf.path, "-f", "f32le", raw.path), "IMA packets")
+            val floats = ByteBuffer.wrap(raw.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+            val reference = FloatArray(floats.remaining()).also { floats.get(it) }
+            assertContentEquals(reference, AudioKodec.decode(bytes).samples, "$channels channels")
         }
     }
 

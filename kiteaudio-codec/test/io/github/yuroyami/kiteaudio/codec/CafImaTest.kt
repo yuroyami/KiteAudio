@@ -61,8 +61,52 @@ class CafImaTest {
         }
     }
 
-    internal fun file(channels: Int, width: Int): ByteArray {
-        val dataBytes = 3 * channels * 34
+    @Test
+    fun aPacketGoesOnFromTheFullPredictor() {
+        val bytes = file(1, 4)
+        fun set(packet: Int, preamble: Int, fill: Int) {
+            val at = 68 + packet * 34
+            bytes[at] = (preamble shr 8).toByte()
+            bytes[at + 1] = preamble.toByte()
+            for (i in 2 until 34) bytes[at + i] = fill.toByte()
+        }
+        // Nibble 1 adds (7 shr 3) + (7 shr 2) = 1 at index 0 and stays there, so the packets end at
+        // 64, 128 and 192. The preamble of the second can only say 0.
+        set(0, 0, 0x11)
+        set(1, 0, 0x11)
+        set(2, 128, 0x11)
+        val steps = AudioKodec.decode(bytes).samples.map { (it * 32_768).toInt() }
+        assertEquals((1..192).toList(), steps)
+
+        // A preamble that cannot continue the last sample, by its predictor or its step index, starts anew.
+        set(1, 256, 0x11)
+        assertEquals(257, (AudioKodec.decode(bytes).samples[64] * 32_768).toInt())
+        set(1, 1, 0x00)
+        assertEquals(1, (AudioKodec.decode(bytes).samples[64] * 32_768).toInt())
+    }
+
+    @Test
+    fun aSeekThatWouldDecodeFromTheStartNeedsSlowSeeking() {
+        val bytes = file(1, 4)
+        AudioKodec.open(bytes, DecodeOptions(allowSlowSeek = false)).use { decoder ->
+            assertEquals(130L, decoder.seek(130L))
+            assertNotNull(decoder.nextFrame())
+            assertFailsWith<UnsupportedFeatureException> { decoder.seek(100L) }
+            assertEquals(0L, decoder.seek(0L))
+        }
+    }
+
+    @Test
+    fun aDamagedPacketLeavesTheOnesBeforeItAsTheyAre() {
+        val bytes = file(1, 4)
+        val expected = AudioKodec.decode(bytes).samples.copyOf(128)
+        bytes[68 + 2 * 34 + 1] = 89
+        assertFailsWith<CorruptStreamException> { AudioKodec.decode(bytes) }
+        assertContentEquals(expected, AudioKodec.decode(bytes, DecodeOptions(tolerant = true)).samples)
+    }
+
+    internal fun file(channels: Int, width: Int, packets: Int = 3): ByteArray {
+        val dataBytes = packets * channels * 34
         return ByteArray(68 + dataBytes).also { bytes ->
             "caff".encodeToByteArray().copyInto(bytes)
             bytes[5] = 1

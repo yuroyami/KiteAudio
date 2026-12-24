@@ -50,6 +50,13 @@ or 16, and A-law and mu-law widths may be 8 or 16. A short IMA payload still
 raises `TruncatedStreamException` in strict mode; tolerant mode returns only
 the complete packet groups available.
 
+A packet of QuickTime IMA states the sample it starts from only to the nearest
+128 steps of 16 bits. AudioKodec goes on from the last sample of the packet
+before instead, in AIFF-C and CAF. So a seek decodes from the start of the
+stream, or onward from where the decoder is, and gives exactly the samples of
+a continuous decode. With `DecodeOptions(allowSlowSeek = false)`, a seek that
+would have to decode from the start throws `UnsupportedFeatureException`.
+
 The AIFF-C integer types `23ni` and `42ni` are little-endian, with widths of
 32 and 24 bits respectively. Their compression type determines the width,
 including when the `COMM` sample size disagrees.

@@ -7,7 +7,6 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -144,13 +143,7 @@ class AiffCOracleTest {
                 assertEquals(expectedFrames.toLong(), info.durationFrames, "$name: duration")
                 val decoded = AudioKodec.decode(bytes)
                 assertEquals(expectedFrames, decoded.frames, "$name: decoded length")
-                var worst = 0f
-                for (i in reference.indices) worst = maxOf(worst, abs(reference[i] - decoded.samples[i]))
-                // IMA retains the reference's separate integer shifts. The
-                // existing oracle bound allows 128 steps for ffmpeg's rounding
-                // difference; G.711 has the same expansion table on both sides.
-                val tolerance = if (coding == "ima4") 128f / 32_768 else 0f
-                assertTrue(worst <= tolerance, "$name: worst sample difference $worst exceeds $tolerance")
+                assertContentEquals(reference, decoded.samples, name)
 
                 for (width in if (coding == "ima4") intArrayOf(0, 4, 16) else intArrayOf(8, 16)) {
                     val variant = bytes.copyOf().also { it[comm + 14] = 0; it[comm + 15] = width.toByte() }
