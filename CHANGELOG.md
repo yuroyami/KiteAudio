@@ -217,6 +217,8 @@
   was refused, and libvorbis plays it.
 - `OpusPacketEncoder` refuses 2.5 ms frames at a constant rate below 8,000 bit/s in its constructor. It
   accepted them and then failed on every frame.
+- `OpusPacketDecoder.recover` rebuilds a lost speech frame from the redundant copy in the next packet. The
+  support table listed this, and no public function did it.
 
 ## 0.4.0 - 2026-12-05
 

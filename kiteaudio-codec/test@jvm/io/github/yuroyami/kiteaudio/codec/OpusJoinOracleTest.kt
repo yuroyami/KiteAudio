@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.codec.internal.opus.OpusPacket
+import io.github.yuroyami.kiteaudio.core.ExperimentalKiteAudioApi
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -120,6 +121,50 @@ class OpusJoinOracleTest {
                 for (channels in intArrayOf(1, 2)) checkStream(build, lossy, rate, channels)
             }
         }
+    }
+
+    /** The same through the public packet decoder, for speech that stays below the level where opus_demo soft clips. */
+    @OptIn(ExperimentalKiteAudioApi::class)
+    @Test
+    fun thePublicPacketDecoderRecoversALossAsTheReferenceDoes() {
+        val build = build ?: return skip()
+        for (channels in intArrayOf(1, 2)) {
+            val bits = encode(
+                build, "public_fec_$channels", halved(OpusTestSignals.speech(channels, 3.0)), channels, "voip", 16_000 * (channels + 1),
+                "-bandwidth", "WB", "-inbandfec", "-loss", "20",
+            )
+            val lossy = temp("public_fec_${channels}_lossy.bit")
+            lossy.writeBytes(dropPackets(bits.readBytes()) { it % 6 == 3 })
+            val reference = temp("public_fec_$channels.pcm")
+            run(listOf(File(build, "opus_demo").path, "-d", "48000", "$channels", lossy.path, reference.path))
+            val theirs = ByteBuffer.wrap(reference.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+
+            val decoder = OpusPacketDecoder(48_000, channels)
+            val pcm = FloatArray(960 * channels)
+            val packets = packetsOf(lossy)
+            var recovered = 0
+            for ((index, packet) in packets.withIndex()) {
+                if (packet.isEmpty()) {
+                    val next = packets.getOrNull(index + 1) ?: break
+                    if (OpusPacket.parse(next, 0, next.size).hasLbrr(next)) recovered++
+                    assertEquals(960, decoder.recover(next, 0, next.size, 960, pcm))
+                } else {
+                    assertEquals(960, decoder.decode(packet, 0, packet.size, pcm))
+                }
+                assertTrue(pcm.all { it > -1f && it < 1f }, "the signal is loud enough to clip")
+                for (i in pcm.indices) {
+                    assertEquals(theirs.get(index * pcm.size + i), OpusDemoDecoding.toInt16(pcm[i]), "packet $index, sample $i, $channels ch")
+                }
+            }
+            assertTrue(recovered > 10, "only $recovered losses had a copy to recover from")
+        }
+    }
+
+    /** 16-bit [pcm] at half its level. */
+    private fun halved(pcm: ByteArray): ByteArray {
+        val samples = ByteBuffer.wrap(pcm.copyOf()).order(ByteOrder.LITTLE_ENDIAN)
+        for (at in 0 until pcm.size - 1 step 2) samples.putShort(at, (samples.getShort(at) / 2).toShort())
+        return samples.array()
     }
 
     private fun encode(build: File, name: String, pcm: ByteArray, channels: Int, application: String, bitrate: Int, vararg options: String): File {

@@ -224,8 +224,8 @@ including both vector lookup types and setups that change between chained links.
 
 Opus decodes the whole format: the SILK speech codec, the CELT music codec, the hybrid of
 the two, the joins between them, and every channel mapping, from mono through 7.1 surround
-to ambisonics. Its codec core supports lost-packet concealment and recovery from redundant
-packet data. The pre-skip and the end trim are applied, so the samples come out where they
+to ambisonics. `OpusPacketDecoder` conceals a lost packet, or recovers it from the redundant
+copy in the next one ([Encoding](encoding.md#single-packets-for-real-time)). The pre-skip and the end trim are applied, so the samples come out where they
 went in, and one file follows another without a gap. Every layer is checked against
 libopus, sample for sample.
 

@@ -289,6 +289,11 @@ and `conceal` in place of each packet that did not arrive:
 - `OpusPacketDecoder` gives 8, 12, 16, 24 or 48 kHz, in mono or stereo.
 - `conceal` continues the last sound and fades it out. Call `reset` before the first
   packet of a new stream.
+- Senders of speech such as libopus and WebRTC can put a copy of each frame, at a low bit
+  rate, into the next packet (in-band forward error correction). When the packet after a
+  lost one has arrived, `recover(nextPacket, offset, length, frameSamples, pcm)` rebuilds the
+  lost frame from that copy. Then give the same packet to `decode`. When there is no copy,
+  `recover` conceals. `OpusPacketEncoder` does not write such copies.
 - One encoder or decoder holds the state of one stream. Neither is thread safe.
 - The packets carry no sequence number and no time. Your transport adds them, for
   example as RTP does.

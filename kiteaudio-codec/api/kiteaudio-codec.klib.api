@@ -742,6 +742,7 @@ final class io.github.yuroyami.kiteaudio.codec/OpusPacketDecoder { // io.github.
 
     final fun conceal(kotlin/Int, kotlin/FloatArray): kotlin/Int // io.github.yuroyami.kiteaudio.codec/OpusPacketDecoder.conceal|conceal(kotlin.Int;kotlin.FloatArray){}[0]
     final fun decode(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/FloatArray): kotlin/Int // io.github.yuroyami.kiteaudio.codec/OpusPacketDecoder.decode|decode(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.FloatArray){}[0]
+    final fun recover(kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/FloatArray): kotlin/Int // io.github.yuroyami.kiteaudio.codec/OpusPacketDecoder.recover|recover(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.FloatArray){}[0]
     final fun reset() // io.github.yuroyami.kiteaudio.codec/OpusPacketDecoder.reset|reset(){}[0]
 }
 

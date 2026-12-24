@@ -413,6 +413,7 @@ public final class io/github/yuroyami/kiteaudio/codec/OpusPacketDecoder {
 	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun conceal (I[F)I
 	public final fun decode ([BII[F)I
+	public final fun recover ([BIII[F)I
 	public final fun reset ()V
 }
 

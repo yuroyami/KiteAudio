@@ -89,6 +89,8 @@ public class OpusPacketEncoder(
  * stream. It is not thread safe.
  *
  * Call [decode] for each packet that arrives, in order. Call [conceal] in place of each packet that is lost.
+ * When the packet after a lost one has arrived, [recover] can do better, if the sender puts a copy of each
+ * speech frame into the next packet.
  *
  * @param sampleRate the output sample rate: 8,000, 12,000, 16,000, 24,000 or 48,000.
  * @param channels the output channels, 1 or 2.
@@ -114,10 +116,7 @@ public class OpusPacketDecoder(sampleRate: Int = 48_000, channels: Int = 1) {
      * @throws CorruptStreamException when the packet breaks the rules of the Opus format.
      */
     public fun decode(packet: ByteArray, offset: Int, length: Int, pcm: FloatArray): Int {
-        require(length >= 2) { "a packet of $length bytes holds no sound. Call conceal() for a lost packet" }
-        require(offset >= 0 && length <= packet.size - offset) {
-            "$length bytes at $offset are outside a packet array of ${packet.size} bytes"
-        }
+        requirePacket(packet, offset, length)
         return decoder.decode(packet, offset, length, pcm, pcm.size / channels, decodeFec = false)
     }
 
@@ -130,10 +129,45 @@ public class OpusPacketDecoder(sampleRate: Int = 48_000, channels: Int = 1) {
      * @throws IllegalArgumentException when [frameSamples] is not a multiple of 2.5 ms, or [pcm] is too small.
      */
     public fun conceal(frameSamples: Int, pcm: FloatArray): Int {
-        require(frameSamples > 0 && pcm.size >= frameSamples * channels) {
+        requireRoom(frameSamples, pcm)
+        return decoder.decode(null, 0, 0, pcm, frameSamples, decodeFec = false)
+    }
+
+    /**
+     * Rebuilds the lost sound before [nextPacket] from the copy that [nextPacket] carries. Returns [frameSamples].
+     *
+     * Senders of speech can put a copy of each frame, at a low bit rate, into the next packet. Opus calls this
+     * in-band forward error correction. libopus and WebRTC can do it. [OpusPacketEncoder] cannot. When
+     * [nextPacket] carries no copy, this function hides the loss as [conceal] does.
+     *
+     * Call it in place of [conceal], after the packet that follows the loss has arrived. Then give that packet to
+     * [decode] as usual.
+     *
+     * The next packet is the [length] bytes of [nextPacket] that start at [offset]. [frameSamples] counts the
+     * lost samples per channel, and is a multiple of 2.5 ms. The copy covers one frame directly before
+     * [nextPacket]. When more was lost, the part before that frame is concealed.
+     *
+     * @throws IllegalArgumentException when [length] is less than 2, the range is outside [nextPacket],
+     * [frameSamples] is not a multiple of 2.5 ms, or [pcm] is too small.
+     * @throws CorruptStreamException when the packet breaks the rules of the Opus format.
+     */
+    public fun recover(nextPacket: ByteArray, offset: Int, length: Int, frameSamples: Int, pcm: FloatArray): Int {
+        requirePacket(nextPacket, offset, length)
+        requireRoom(frameSamples, pcm)
+        return decoder.decode(nextPacket, offset, length, pcm, frameSamples, decodeFec = true)
+    }
+
+    private fun requirePacket(packet: ByteArray, offset: Int, length: Int) {
+        require(length >= 2) { "a packet of $length bytes holds no sound. Call conceal() for a lost packet" }
+        require(offset >= 0 && length <= packet.size - offset) {
+            "$length bytes at $offset are outside a packet array of ${packet.size} bytes"
+        }
+    }
+
+    private fun requireRoom(frameSamples: Int, pcm: FloatArray) {
+        require(frameSamples > 0 && pcm.size / channels >= frameSamples) {
             "pcm holds ${pcm.size} samples, too few for $frameSamples per channel"
         }
-        return decoder.decode(null, 0, 0, pcm, frameSamples, decodeFec = false)
     }
 
     /** Forgets the stream. Call it before the first packet of a new stream. */

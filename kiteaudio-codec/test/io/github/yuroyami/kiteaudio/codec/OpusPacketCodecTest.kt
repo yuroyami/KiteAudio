@@ -1,12 +1,15 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import io.github.yuroyami.kiteaudio.codec.internal.tag.Base64
 import io.github.yuroyami.kiteaudio.core.ExperimentalKiteAudioApi
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
@@ -112,6 +115,60 @@ class OpusPacketCodecTest {
         assertTrue(pcm.all { it.isFinite() }, "finite samples")
     }
 
+    /** Drops each packet in turn that the next one carries a copy of, and compares what both functions make of it. */
+    @Test
+    fun aLostSpeechFrameComesBackFromTheCopyInTheNextPacket() {
+        val packets = SPEECH.map { Base64.decodeOrNull(it)!! }
+        val whole = OpusPacketDecoder()
+        val sound = packets.map { packet -> FloatArray(960).also { assertEquals(960, whole.decode(packet, 0, packet.size, it)) } }
+        for (lost in 2 until packets.size - 1) {
+            val next = packets[lost + 1]
+            fun error(fill: OpusPacketDecoder.(FloatArray) -> Int): Double {
+                val decoder = OpusPacketDecoder()
+                val pcm = FloatArray(960)
+                for (i in 0 until lost) decoder.decode(packets[i], 0, packets[i].size, pcm)
+                assertEquals(960, decoder.fill(pcm))
+                val difference = pcm.indices.sumOf { (pcm[it] - sound[lost][it]).toDouble().pow(2) }
+                assertEquals(960, decoder.decode(next, 0, next.size, pcm), "the next packet still decodes")
+                return difference / sound[lost].sumOf { it.toDouble().pow(2) }
+            }
+            // The offset moves the packet inside a larger array.
+            val recovered = error { recover(ByteArray(7) + next, 7, next.size, 960, it) }
+            val concealed = error { conceal(960, it) }
+            assertTrue(recovered < 0.5, "packet $lost recovers with a relative error of $recovered")
+            assertTrue(recovered < concealed, "packet $lost: recovered $recovered, concealed $concealed")
+        }
+    }
+
+    @Test
+    fun recoveryWithoutACopyIsConcealment() {
+        val encoder = OpusPacketEncoder()
+        val input = tone(6 * 960, 1_000.0, 48_000)
+        val packets = List(6) { ByteArray(OpusPacketEncoder.MAX_PACKET_BYTES).let { out -> out.copyOf(encoder.encode(input, it * 960, out)) } }
+        val results = listOf<OpusPacketDecoder.(FloatArray) -> Int>(
+            { recover(packets[5], 0, packets[5].size, 960, it) },
+            { conceal(960, it) },
+        ).map { fill ->
+            val decoder = OpusPacketDecoder()
+            val pcm = FloatArray(960)
+            for (i in 0 until 4) decoder.decode(packets[i], 0, packets[i].size, pcm)
+            assertEquals(960, decoder.fill(pcm))
+            pcm
+        }
+        assertContentEquals(results[1], results[0])
+    }
+
+    @Test
+    fun recoveryRefusesWhatItCannotUse() {
+        val decoder = OpusPacketDecoder()
+        val packet = Base64.decodeOrNull(SPEECH[1])!!
+        val pcm = FloatArray(960)
+        assertFailsWith<IllegalArgumentException> { decoder.recover(packet, 0, 1, 960, pcm) }
+        assertFailsWith<IllegalArgumentException> { decoder.recover(packet, 1, packet.size, 960, pcm) }
+        assertFailsWith<IllegalArgumentException> { decoder.recover(packet, 0, packet.size, 1_920, pcm) }
+        assertFailsWith<IllegalArgumentException> { decoder.recover(packet, 0, packet.size, 100, pcm) }
+    }
+
     @Test
     fun silenceStaysSilent() {
         val encoder = OpusPacketEncoder()
@@ -160,6 +217,22 @@ class OpusPacketCodecTest {
     }
 
     private companion object {
+        /**
+         * The first packets of a synthetic vowel from opus_demo of libopus 1.5.2: 20 ms SILK frames, narrowband,
+         * made with -inbandfec -loss 20. Each from the second on carries a copy of the frame before it.
+         */
+        val SPEECH = listOf(
+            "CIAKVe8+VgGDBwPugRWjBffbDri3rDPGPGX2",
+            "CMBXGnGR2wzZomF6epcM/R0+w6uAzDDLmIiyl9sfSZ0c4vNJaPmPIMA=",
+            "CPpdNUZS3wzi3VKGidmKzi08dKZpHZFqXwZ0V9tCj9d+tPCUNLSyBvoYlhKLAg==",
+            "CPnlHDWqh23AegOQVlAf+QeNHEk+MWw2qqTQeBmSHHiPziQtFl5UJFV4",
+            "CPtqFQj6fN4G7VCojTutVM4MKCy+DGEtfKpouhqT0/uQM+gddTheUdL59Sg=",
+            "CPtt6hVGhcW9ER7ZI07+/WQtSkxHgIyAe0t1V/itSniEgkkflpK/KG+f8A==",
+            "CPtF8ECHJCyBA/Ycb0GKsKTxRxcOfgb3bIQMUuovEdUL5ARALwe4sZ0CwA==",
+            "CPtt6q5B2F3GZHgZTHgQS5LEd3kJvhSIX3+7GniKBva1wn+M1Tw=",
+            "CPtxSHBuuXKRlgqcOWs/262snpoSuCPsZz375CjlIdzla8I5nYocGgjyzYA=",
+        )
+
         fun tone(frames: Int, frequency: Double, rate: Int): FloatArray =
             FloatArray(frames) { 0.4f * sin(2 * PI * frequency * it / rate).toFloat() }
 
