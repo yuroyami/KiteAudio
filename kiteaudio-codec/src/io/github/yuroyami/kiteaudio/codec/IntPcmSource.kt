@@ -10,7 +10,10 @@ import io.github.yuroyami.kiteaudio.core.AudioFormat
  * [bitDepth] describes those values, independently of the target depth.
  * Encoding consumes the source; create a fresh reader to encode it again.
  *
- * Integer input supports integer WAV, AIFF and AU, and 8/16/24-bit FLAC.
+ * Every target whose coding is lossless and stores integers takes it. Float,
+ * G.711, ADPCM and lossy targets do not. `docs/support.md` lists the targets
+ * and their depths.
+ *
  * Equal depths preserve every bit. Increasing depth shifts left and fills
  * the low bits with zero. Without dither, reducing depth uses an arithmetic
  * right shift, discarding low bits and rounding towards negative infinity.

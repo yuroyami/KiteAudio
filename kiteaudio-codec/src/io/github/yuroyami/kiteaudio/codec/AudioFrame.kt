@@ -110,9 +110,10 @@ public class IntAudioFrame(
  * Implemented by decoders that can hand back the stored integer samples as
  * well as Float32.
  *
- * Only lossless paths implement it. The current integer PCM and FLAC decoders
- * do; a lossy codec such as ADPCM or MPEG audio has no stored integer form to
- * be exact about and does not implement this interface.
+ * The decoder of every lossless coding that stores integers implements it, in
+ * each container that holds the coding. Float PCM, G.711, ADPCM and lossy
+ * codings have no stored integer form to be exact about, and their decoders do
+ * not implement it. `docs/formats.md` lists the codings.
  */
 public interface IntPcmAccess {
 

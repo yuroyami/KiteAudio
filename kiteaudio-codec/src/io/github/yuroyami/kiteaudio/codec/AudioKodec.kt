@@ -461,9 +461,8 @@ public object AudioKodec {
     /**
      * Encodes exact signed integer [pcm] into [sink], without Float32.
      *
-     * Supports integer WAV, AIFF and AU, 8/16/24-bit FLAC, ALAC and WavPack.
-     * See [IntPcmSource] for depth conversion and dither rules. Sources are
-     * consumed through their own cursor. The sink remains open; unpatchable
+     * See [IntPcmSource] for the targets that take integers, and for the depth
+     * conversion and dither rules. Sources are consumed through their own cursor. The sink remains open; unpatchable
      * WAV, AIFF and AU sinks need [IntPcmSource.frameCount]. FLAC and WavPack
      * can leave totals unknown.
      * Tags follow the Float32 overload's rules.
