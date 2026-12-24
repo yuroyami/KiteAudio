@@ -174,8 +174,8 @@ but timeline note pairing treats it as a release.
 The writer emits full status bytes and adds `EndOfTrack` if the last event is not one.
 Place `EndOfTrack` only at the end: readers stop there. SMF SysEx needs its own framing:
 use `SysExChunk(SysExKind.F0, payloadIncludingFinalF7)` for a file event, and `SysEx` for
-sending on a cable. Wire `SysEx` and `SystemReset` currently do not write back as valid
-SMF events.
+sending on a cable. `KiteMidi.write` throws `IllegalArgumentException` for a wire `SysEx`, `SystemReset`
+or any other system message on a track. Every byte of a `SysEx` must be `0..127`.
 
 ### Convert musical time
 

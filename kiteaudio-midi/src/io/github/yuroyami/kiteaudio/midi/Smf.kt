@@ -38,13 +38,14 @@ public enum class SysExKind {
 public class SysExChunk(public val kind: SysExKind, public val data: ByteArray) : MidiEvent {
 
     /**
-     * The chunk as a message that can go on a cable, or null when it is an escape chunk or a
-     * fragment of a message split across several chunks.
+     * The chunk as a message that can go on a cable, or null when it is an escape chunk, a
+     * fragment of a message split across several chunks, or holds a status byte before its end.
      */
     public fun toMessage(): SysEx? {
         if (kind != SysExKind.F0) return null
         if (data.isEmpty() || (data.last().toInt() and 0xFF) != 0xF7) return null
-        return SysEx(data.copyOfRange(0, data.size - 1))
+        val body = data.copyOfRange(0, data.size - 1)
+        return if (body.any { it < 0 }) null else SysEx(body)
     }
 
     override fun equals(other: Any?): Boolean =

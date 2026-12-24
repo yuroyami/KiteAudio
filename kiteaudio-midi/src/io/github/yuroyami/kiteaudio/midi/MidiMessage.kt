@@ -104,9 +104,15 @@ public data class PitchBend(override val channel: Int, val value: Int) : MidiMes
  * A system exclusive message, the escape hatch every manufacturer uses for its own settings.
  *
  * [data] holds what sits between the framing bytes: it excludes the leading 0xF0 and the
- * trailing 0xF7, both of which [toBytes] adds back.
+ * trailing 0xF7, both of which [toBytes] adds back. Every byte must be 0 to 127: a status byte
+ * inside would end the message early on the cable.
  */
 public class SysEx(public val data: ByteArray) : MidiMessage {
+    init {
+        val bad = data.indexOfFirst { it < 0 }
+        require(bad < 0) { "system exclusive data must be 0 to 127, got ${data[bad].toInt() and 0xFF} at index $bad" }
+    }
+
     override fun toBytes(): ByteArray = byteArrayOf(0xF0.toByte()) + data + byteArrayOf(0xF7.toByte())
     override fun equals(other: Any?): Boolean = other is SysEx && data.contentEquals(other.data)
     override fun hashCode(): Int = data.contentHashCode()

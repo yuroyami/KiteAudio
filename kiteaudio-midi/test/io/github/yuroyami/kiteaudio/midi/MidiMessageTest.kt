@@ -115,4 +115,20 @@ class MidiMessageTest {
         assertFailsWith<IllegalArgumentException> { PitchBend(channel = 0, value = 8192) }
         assertFailsWith<IllegalArgumentException> { PitchBend(channel = 0, value = -8193) }
     }
+
+    @Test
+    fun aSysExRefusesAByteThatIsNotSevenBits() {
+        for (byte in listOf(0x80, 0xF7, 0xFF)) {
+            assertFailsWith<IllegalArgumentException>("0x${byte.toString(16)}") { SysEx(bytes(0x41, byte, 0x10)) }
+        }
+        assertContentEquals(bytes(0xF0, 0x00, 0x7F, 0xF7), SysEx(bytes(0x00, 0x7F)).toBytes())
+    }
+
+    @Test
+    fun aFileChunkWithAStatusByteInsideIsNotAMessage() {
+        // As one SysEx this would arrive as a short SysEx and a note.
+        assertNull(SysExChunk(SysExKind.F0, bytes(0x41, 0xF7, 0x90, 0x3C, 0x64, 0xF7)).toMessage())
+        assertNull(SysExChunk(SysExKind.F0, bytes(0x41, 0xF8, 0xF7)).toMessage())
+        assertEquals(SysEx(bytes(0x41, 0x3C)), SysExChunk(SysExKind.F0, bytes(0x41, 0x3C, 0xF7)).toMessage())
+    }
 }

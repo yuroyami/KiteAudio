@@ -12,6 +12,8 @@
   count near the real loss. Before, only a single call longer than the 80 ms buffer did.
 - Breaking: `DeviceInquiryReply.manufacturerId` has the new bit `LONG_ID` set for an id of three
   bytes, so `0E` and `00 00 0E` are no longer the same maker.
+- Breaking: `SysEx` throws `IllegalArgumentException` for a data byte above 0x7F, and
+  `SysExChunk.toMessage` returns null for a chunk that holds one.
 
 ## 0.4.0 - 2026-12-05
 
