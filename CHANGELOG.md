@@ -78,6 +78,8 @@
 - Synth: a font can replace the default pitch wheel modulator. One that stores the default bent
   twice as far, and one with an amount of 0 still bent. A modulator with an undefined curve,
   controller or transform is now ignored.
+- Synth: a note that an exclusive class cuts, or whose voice another note takes, fades out over 5
+  ms. Before, it stopped within one sample, which is a click.
 
 ## 0.4.0 - 2026-12-05
 

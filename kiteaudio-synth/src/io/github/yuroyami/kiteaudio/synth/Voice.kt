@@ -94,6 +94,10 @@ public class Voice {
     public var stage: EnvelopeStage = EnvelopeStage.Finished
         private set
 
+    /** True once this note has rendered a frame. */
+    internal var sounded: Boolean = false
+        private set
+
     /** How loud the envelope is now, 0 to 1, for stealing the quietest first. */
     public var currentGain: Double = 0.0
         private set
@@ -357,6 +361,7 @@ public class Voice {
         attackLevel = 0.0
         envelopeCb = SILENT
         releasing = false
+        sounded = false
         active = true
         enter(EnvelopeStage.Delay)
         countdown = 0
@@ -403,7 +408,7 @@ public class Voice {
         if (paired) pairedEnvelope.release()
     }
 
-    /** Stops at once. Used when a voice is stolen and there is no time to fade. */
+    /** Stops at once, within one sample. A [Synth] fades a voice that it cuts or steals. */
     public fun kill() {
         active = false
         stage = EnvelopeStage.Finished
@@ -440,6 +445,7 @@ public class Voice {
         kernel: SincKernel? = null,
     ) {
         if (!active) return
+        if (frames > 0) sounded = true
         val left = gainLeft * channelGain
         val right = gainRight * channelGain
         val toRoom = if (reverbBus != null) reverbSend.toFloat() else 0f

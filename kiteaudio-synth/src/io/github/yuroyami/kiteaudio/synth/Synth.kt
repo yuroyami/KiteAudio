@@ -127,6 +127,8 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
     private val reverbBus = FloatArray(BUS_FRAMES * 2)
     private val chorusBus = FloatArray(BUS_FRAMES * 2)
     private val channels = Array(16) { ChannelState(percussion = it == PERCUSSION_CHANNEL) }
+    /** What cut voices still have to play. */
+    private val cutTail = CutTail(sampleRate)
     private var nextAge = 0L
 
     // Events waiting for their frame, kept as parallel arrays so queueing one allocates nothing.
@@ -140,7 +142,7 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
     public var rejectedEvents: Long = 0
         private set
 
-    /** How many voices are sounding. */
+    /** How many voices are sounding. A voice that was cut does not count, though it fades for 5 ms more. */
     public val activeVoices: Int get() = voices.count { it.active }
 
     /** Which keys are sounding, for a keyboard on screen and for knowing what was stolen. */
@@ -344,6 +346,7 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
                         cubic = cubic, wrapped = wrapped, kernel = kernel,
                     )
                 }
+                cutTail.mixInto(out, reverbBus, chorusBus, done * 2, (done - blockStart) * 2, chunk)
                 done = next
             }
             // The room and the chorus go on after the voices, so they hear everything played in this block.
@@ -619,9 +622,19 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
     private fun cutExclusive(channel: Int, exclusiveClass: Int) {
         for (voice in voices) {
             if (voice.active && voice.channel == channel && voice.exclusiveClass == exclusiveClass) {
-                voice.kill()
+                fadeOut(voice)
             }
         }
+    }
+
+    /** Ends [voice] now. What it would have played next fades out over a few milliseconds, so the cut does not click. */
+    private fun fadeOut(voice: Voice) {
+        cutTail.add(
+            voice,
+            cubic = interpolation == Interpolation.Cubic,
+            wrapped = loopBoundary == LoopBoundary.Wrapped,
+            kernel = if (interpolation == Interpolation.BandLimited) bandLimitedKernel else null,
+        )
     }
 
     /**
@@ -648,7 +661,7 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
                 bestAudibility = audibility
             }
         }
-        best?.kill()
+        best?.let { fadeOut(it) }
         return best
     }
 
@@ -683,6 +696,7 @@ public class Synth @Throws(SoundFontFormatException::class, IllegalArgumentExcep
     /** Stops everything at once, on every channel. */
     public fun allSoundOff() {
         for (voice in voices) voice.kill()
+        cutTail.clear()
         // Without this the last note of one song rings on into the first note of the next.
         reverb.clear()
         chorus.clear()

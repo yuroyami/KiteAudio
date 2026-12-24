@@ -163,6 +163,8 @@ table affect subsequently started melodic notes. Held notes keep that tuning; pi
 channel tuning still move them.
 
 `allNotesOff(channel)` releases notes and clears pedals. CC 123 to 127 do the same.
+A note that an exclusive class cuts, or whose voice another note takes, fades out over 5 ms. Its
+voice is free at once, so a cut costs the time to render those 5 ms.
 `allSoundOff()` immediately stops every voice, clears the shared effects and empties the event
 queue. `allSoundOff(channel)` stops that channel's voices; the effects are shared, so it does not remove only that channel's existing tail.
 
