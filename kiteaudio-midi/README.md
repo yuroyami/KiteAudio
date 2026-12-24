@@ -391,7 +391,8 @@ sources; they do not verify a physical keyboard, USB connection or Bluetooth tra
 
 The optional corpus tests read the folder that the environment variable
 `KITEAUDIO_MIDI_CORPUS` names. They report themselves as skipped when the variable is unset or the
-folder is absent, so a green clone does not establish corpus coverage. The Android tests run on
+folder is absent, so a green clone does not establish corpus coverage. `DamagedFileTest` needs no
+corpus: it breaks small files of its own with a fixed seed, on every platform. The Android tests run on
 the host JVM with a fake MIDI service; no test runs on a phone. The commands above describe the available checks. Read their
 output for the targets and tests that ran.
 

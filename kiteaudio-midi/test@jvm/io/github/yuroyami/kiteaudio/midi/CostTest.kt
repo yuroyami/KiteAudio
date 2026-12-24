@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteaudio.midi
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** What a large file costs in time and memory. The bounds are far from the measured values. */
@@ -44,5 +45,24 @@ class CostTest {
         val perByte = (threads.currentThreadAllocatedBytes - allocatedBefore) / 10.0 / size
         println("wrote $size bytes in $micros us, allocated $perByte bytes for each")
         assertTrue(perByte < 5.0, "allocated $perByte bytes for each byte of output")
+    }
+
+    @Test
+    fun aSmallFileThatClaimsToBeLargeAllocatesLittle() {
+        // 65,535 tracks in the header, then a track, a meta event and a SysEx that each claim the largest length.
+        val header = MINIMAL_SMF.copyOf(14).also { it[10] = -1; it[11] = -1 }
+        val claims = listOf(
+            header,
+            header + bytesOf(0x4D, 0x54, 0x72, 0x6B, 0x7F, 0xFF, 0xFF, 0xFF),
+            header + bytesOf(0x4D, 0x54, 0x72, 0x6B, 0, 0, 0, 7, 0, 0xFF, 1, 0xFF, 0xFF, 0xFF, 0x7F),
+            header + bytesOf(0x4D, 0x54, 0x72, 0x6B, 0, 0, 0, 6, 0, 0xF0, 0xFF, 0xFF, 0xFF, 0x7F),
+        )
+        for (bytes in claims) runCatching { KiteMidi.read(bytes) }
+        for ((index, bytes) in claims.withIndex()) {
+            val before = threads.currentThreadAllocatedBytes
+            assertFailsWith<MidiFormatException> { KiteMidi.read(bytes) }
+            val allocated = threads.currentThreadAllocatedBytes - before
+            assertTrue(allocated < 1_000_000, "file $index of ${bytes.size} bytes allocated $allocated")
+        }
     }
 }

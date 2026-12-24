@@ -45,7 +45,7 @@ public class MidiTimeline(
     private fun pairNotes(): List<MidiNote> {
         // A key can be struck again before it is released, so each key holds a queue and the
         // oldest press is the one a release closes.
-        val open = HashMap<Int, ArrayDeque<TimedEvent>>()
+        val open = HashMap<Int, OpenPresses>()
         val out = ArrayList<MidiNote>()
         val trackEnd = HashMap<Int, Long>()
 
@@ -56,7 +56,7 @@ public class MidiTimeline(
 
             when {
                 message is NoteOn && message.velocity > 0 -> {
-                    open.getOrPut(voiceKey(message.channel, message.key)) { ArrayDeque() }.addLast(timed)
+                    open.getOrPut(voiceKey(message.channel, message.key)) { OpenPresses() }.add(timed)
                 }
                 message is NoteOff || (message is NoteOn && message.velocity == 0) -> {
                     val note = if (message is NoteOff) message.key else (message as NoteOn).key
@@ -66,9 +66,7 @@ public class MidiTimeline(
                     // meant. Falling back to another track matters for a format 1 file, where
                     // every track shares the same sixteen channels and a note started on one
                     // track is legitimately released from another.
-                    val sameTrack = queue.indexOfFirst { it.track == timed.track }
-                    val start = if (sameTrack >= 0) queue.removeAt(sameTrack) else queue.removeFirstOrNull()
-                    if (start == null) continue
+                    val start = queue.take(timed.track) ?: continue
                     val on = start.event as NoteOn
                     out.add(
                         MidiNote(
@@ -88,7 +86,7 @@ public class MidiTimeline(
         // A file can end with keys still down. Close them where their own track ends, which is
         // what a player would do anyway.
         for (queue in open.values) {
-            for (start in queue) {
+            for (start in queue.remaining()) {
                 val on = start.event as NoteOn
                 out.add(
                     MidiNote(
@@ -104,6 +102,38 @@ public class MidiTimeline(
             }
         }
         return out.sortedWith(compareBy({ it.startTick }, { it.key }))
+    }
+
+    /**
+     * The presses of one key that no release has closed, oldest first. Each press stands in the list
+     * of its track and in the list of all tracks. A press taken from one list stays in the other
+     * until it reaches the front there, so every press costs the same however many are open.
+     */
+    private class OpenPresses {
+        private class Press(val event: TimedEvent) {
+            var closed = false
+        }
+
+        private val all = ArrayDeque<Press>()
+        private val byTrack = HashMap<Int, ArrayDeque<Press>>()
+
+        fun add(event: TimedEvent) {
+            val press = Press(event)
+            all.addLast(press)
+            byTrack.getOrPut(event.track) { ArrayDeque() }.addLast(press)
+        }
+
+        /** Closes the oldest press on [track], or the oldest one on any track when that one has none. */
+        fun take(track: Int): TimedEvent? = (byTrack[track]?.let(::oldest) ?: oldest(all))?.event
+
+        fun remaining(): List<TimedEvent> = all.mapNotNull { press -> press.event.takeIf { !press.closed } }
+
+        private fun oldest(presses: ArrayDeque<Press>): Press? {
+            while (true) {
+                val press = presses.removeFirstOrNull() ?: return null
+                if (!press.closed) return press.also { it.closed = true }
+            }
+        }
     }
 
     // Channel and note only. The track is deliberately not here: see the note-off branch.

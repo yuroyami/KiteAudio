@@ -128,12 +128,11 @@ class CorpusTest {
                 }
                 checked++
                 try {
-                    KiteMidi.read(bytes).toTimeline().notes
+                    // A changed format byte can make a format 2 file, which has no one timeline.
+                    val file = KiteMidi.read(bytes)
+                    if (file.format != 2) file.toTimeline().notes
                 } catch (e: MidiFormatException) {
                     // Expected.
-                } catch (e: IllegalArgumentException) {
-                    // A corrupted byte can produce an out-of-range value a constructor rejects.
-                    // That is still a typed, catchable failure.
                 } catch (e: Throwable) {
                     throw AssertionError("${file.name} corrupted threw ${e::class.qualifiedName}: ${e.message}", e)
                 }

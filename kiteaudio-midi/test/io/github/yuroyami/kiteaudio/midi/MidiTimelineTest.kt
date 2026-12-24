@@ -114,4 +114,43 @@ class MidiTimelineTest {
     fun readTimelineIsAShortcutForReadThenToTimeline() {
         assertEquals(KiteMidi.read(MINIMAL_SMF).toTimeline().notes, KiteMidi.readTimeline(MINIMAL_SMF).notes)
     }
+
+    /** The rule in its plainest form: search every open press of the key, this track first. */
+    private fun pairedBySearch(events: List<TimedEvent>): List<MidiNote> {
+        val open = ArrayList<TimedEvent>()
+        val notes = ArrayList<MidiNote>()
+        fun close(start: TimedEvent, end: Long, offVelocity: Int) {
+            val on = start.event as NoteOn
+            notes += MidiNote(start.tick, end, on.key, on.velocity, offVelocity, on.channel, start.track)
+        }
+        for (timed in events) when (val event = timed.event) {
+            is NoteOn -> open += timed
+            is NoteOff -> {
+                fun matches(it: TimedEvent) = (it.event as NoteOn).let { on -> on.key == event.key && on.channel == event.channel }
+                val start = open.firstOrNull { matches(it) && it.track == timed.track } ?: open.firstOrNull(::matches) ?: continue
+                open.remove(start)
+                close(start, timed.tick, event.velocity)
+            }
+            else -> Unit
+        }
+        for (start in open) close(start, events.last { it.track == start.track }.tick, 0)
+        return notes
+    }
+
+    @Test
+    fun overlappingPressesPairAsASearchOfAllOpenOnesWould() {
+        val random = kotlin.random.Random(224)
+        repeat(300) { round ->
+            val tracks = List(3) {
+                SmfTrack(List(30) {
+                    val key = 60 + random.nextInt(2)
+                    // Every press has its own velocity and tick, so each note can be told apart.
+                    SmfEvent(1 + random.nextInt(9), if (random.nextInt(5) < 3) NoteOn(0, key, 1 + random.nextInt(127)) else NoteOff(0, key, random.nextInt(128)))
+                })
+            }
+            val timeline = SmfFile(1, Division.Ppq(96), tracks).toTimeline()
+            val order = compareBy<MidiNote>({ it.startTick }, { it.key }, { it.track }, { it.endTick })
+            assertEquals(pairedBySearch(timeline.events).sortedWith(order), timeline.notes.sortedWith(order), "round $round")
+        }
+    }
 }

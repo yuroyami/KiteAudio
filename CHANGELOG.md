@@ -86,6 +86,8 @@
   blocks. It was refused in both modes.
 - DiscardPadding in Matroska is dropped from the block that states it. The end of the file lost
   audio instead when an earlier block had it, as in files that mkvmerge appended.
+- MIDI: pairing the notes of a timeline takes time in proportion to the file. A 900 KB file with one
+  key pressed over and over took 41 seconds, and now takes 0.6.
 
 ## 0.4.0 - 2026-12-05
 
