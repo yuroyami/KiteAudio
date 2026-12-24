@@ -74,9 +74,10 @@ internal fun printSummary(file: File): Boolean {
     return try {
         val peaks = openDecoder(file).use { waveformPeaks(it, 1) }
         var peak = 0f
-        for (i in 0 until peaks.channels) peak = maxOf(peak, -peaks.min[i], peaks.max[i])
+        // A file with no frames has no bucket.
+        for (i in peaks.min.indices) peak = maxOf(peak, -peaks.min[i], peaks.max[i])
         println()
-        println("Decoded ${peaks.totalFrames} frames; the highest sample is ${"%.4f".format(peak)} of full scale.")
+        if (peaks.totalFrames == 0L) println("Decoded 0 frames.") else println("Decoded ${peaks.totalFrames} frames; the highest sample is ${"%.4f".format(peak)} of full scale.")
         true
     } catch (failure: Exception) {
         System.err.println(readableProblem(failure, report.container))

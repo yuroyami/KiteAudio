@@ -5,10 +5,14 @@ import io.github.yuroyami.kiteaudio.codec.AudioDecoder
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.codec.AudioFrame
 import io.github.yuroyami.kiteaudio.codec.AudioInfo
+import io.github.yuroyami.kiteaudio.codec.AudioKodec
+import io.github.yuroyami.kiteaudio.codec.EncodeTarget
 import io.github.yuroyami.kiteaudio.codec.AudioCodec
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import org.junit.Assume.assumeTrue
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.PrintStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -245,6 +249,17 @@ class ViewerTest {
             assertTrue(ended.await(30, TimeUnit.SECONDS))
         }
         assertEquals(listOf(true, false, true, false, true, false), playing.toList())
+    }
+
+    @Test
+    fun theSummaryOfAFileWithNoFramesIsNoFailure() {
+        val file = File(ViewerFixtures.directory, "no-frames.wav")
+        file.writeBytes(AudioKodec.encode(FloatArray(0), AudioFormat(48_000, 2), EncodeTarget.wav(16)))
+        val printed = ByteArrayOutputStream()
+        val out = System.out
+        System.setOut(PrintStream(printed))
+        try { assertTrue(printSummary(file)) } finally { System.setOut(out) }
+        assertContains(printed.toString(), "Decoded 0 frames.")
     }
 
     @Test

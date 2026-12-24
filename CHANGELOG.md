@@ -59,6 +59,7 @@
 - Binary files with sync-shaped words at equal distances are no longer reported as MPEG audio. MPEG
   frames that do not start the file need more evidence before they are accepted.
 - The sample player no longer reports that it still plays while it tells its listener that playback stopped (#189).
+- The sample viewer prints a summary of a file with no frames instead of an error (#190).
 
 ## 0.4.0 - 2026-12-05
 
