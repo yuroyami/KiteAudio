@@ -4,6 +4,7 @@ import io.github.yuroyami.kiteaudio.midi.Division
 import io.github.yuroyami.kiteaudio.midi.MetaEvent
 import io.github.yuroyami.kiteaudio.midi.MidiEvent
 import io.github.yuroyami.kiteaudio.midi.MidiFormatException
+import io.github.yuroyami.kiteaudio.midi.MidiMessage
 import io.github.yuroyami.kiteaudio.midi.SmfEvent
 import io.github.yuroyami.kiteaudio.midi.SmfFile
 import io.github.yuroyami.kiteaudio.midi.SmfTrack
@@ -90,7 +91,10 @@ private fun readTrack(chunk: ByteArray): SmfTrack {
                     ?: cursor.fail("a track event ran past the end of its chunk")
                 cursor.skip(parsed.length)
                 runningStatus = parsed.runningStatus
-                parsed.message
+                // A track holds channel messages, SysEx events and meta events. Any other message
+                // needs the F7 escape, so a bare one takes that form, which writes back.
+                if (parsed.message is MidiMessage.ChannelMessage) parsed.message
+                else SysExChunk(SysExKind.F7, parsed.message.toBytes())
             }
         }
 

@@ -14,6 +14,8 @@
   bytes, so `0E` and `00 00 0E` are no longer the same maker.
 - Breaking: `SysEx` throws `IllegalArgumentException` for a data byte above 0x7F, and
   `SysExChunk.toMessage` returns null for a chunk that holds one.
+- A system message stored bare in a MIDI file track, such as a clock byte, reads as a `SysExChunk`
+  of kind `F7`. Such a file now writes back.
 
 ## 0.4.0 - 2026-12-05
 

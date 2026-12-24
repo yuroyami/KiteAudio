@@ -67,4 +67,28 @@ class SmfWriterTest {
         val file = SmfFile(0, Division.Ppq(96), listOf(SmfTrack(listOf(SmfEvent(0x10000000, EndOfTrack)))))
         assertFailsWith<IllegalArgumentException> { KiteMidi.write(file) }
     }
+
+    @Test
+    fun aSystemMessageStoredBareInATrackWritesBack() {
+        val messages = listOf(
+            bytesOf(0xF1, 0x25), bytesOf(0xF2, 0x10, 0x20), bytesOf(0xF3, 0x07), bytesOf(0xF6),
+            bytesOf(0xF8), bytesOf(0xFA), bytesOf(0xFB), bytesOf(0xFC), bytesOf(0xFE),
+        )
+        for (message in messages) {
+            val name = "0x${(message[0].toInt() and 0xFF).toString(16)}"
+            val track = bytesOf(0x05) + message + bytesOf(0x00, 0xFF, 0x2F, 0x00)
+            val header = MINIMAL_SMF.copyOf(14) + bytesOf(0x4D, 0x54, 0x72, 0x6B, 0, 0, 0, track.size)
+            val read = KiteMidi.read(header + track)
+            assertEquals(SmfEvent(5, SysExChunk(SysExKind.F7, message)), read.tracks[0].events[0], name)
+            assertEquals(read, KiteMidi.read(KiteMidi.write(read)), name)
+        }
+    }
+
+    @Test
+    fun aRealTimeByteInATrackKeepsTheRunningStatus() {
+        val track = bytesOf(0, 0x90, 60, 100, 0, 0xF8, 0, 62, 80, 0, 0xFF, 0x2F, 0)
+        val read = KiteMidi.read(MINIMAL_SMF.copyOf(14) + bytesOf(0x4D, 0x54, 0x72, 0x6B, 0, 0, 0, track.size) + track)
+        assertEquals(NoteOn(0, 62, 80), read.tracks[0].events[2].event)
+        assertEquals(read, KiteMidi.read(KiteMidi.write(read)))
+    }
 }

@@ -11,6 +11,9 @@ public object KiteMidi {
     /**
      * Reads a Standard MIDI File.
      *
+     * Some programs store a system message, such as a clock byte, directly in a track. The format
+     * has no such event, so it reads as an [SysExKind.F7] [SysExChunk] with the same bytes.
+     *
      * @throws MidiFormatException when the bytes are not a file this library can read. Nothing
      *   else is thrown: a truncated or hostile file ends here, not in an index error.
      */
