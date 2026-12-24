@@ -199,10 +199,9 @@ public object AudioKodec {
         source: AudioSource,
         options: DecodeOptions = DecodeOptions.DEFAULT,
     ): DecodedAudio {
-        // Whole-file decoding hands the caller one array to keep, so reusing
-        // the decoder's buffers would be wrong here whatever the caller asked
-        // for.
-        val decodeOptions = if (options.reuseBuffers) options.copy(reuseBuffers = false) else options
+        // Every block is copied into the result before the next one is read,
+        // so the decoder never needs a new buffer for it.
+        val decodeOptions = if (options.reuseBuffers) options else options.copy(reuseBuffers = true)
         // A failure to open has already closed the source.
         open(source, decodeOptions).use {
             val channels = it.format.channels
@@ -216,6 +215,7 @@ public object AudioKodec {
                 options.maxAllocationBytes / 4,
                 source.size.takeIf { size -> size >= 0 } ?: Long.MAX_VALUE,
             )
+            val stated = expected?.takeIf { frames -> frames <= MAX_GROWN_SAMPLES / channels }?.times(channels)
             val initialSamples = if (expected != null) {
                 if (expected < 0) {
                     throw CorruptStreamException("a decoder reported a negative duration of $expected frames")
@@ -243,7 +243,7 @@ public object AudioKodec {
                 val nextFrames = frames + block.frameCount
                 val needed = checkedDecodedSampleCount(nextFrames, channels, options)
                 if (needed > samples.size) {
-                    samples = samples.copyOf(grownCapacity(samples.size, needed, options))
+                    samples = samples.copyOf(grownCapacity(samples.size, needed, stated, options))
                 }
                 val destination = (frames * channels).toInt()
                 block.samples.copyInto(samples, destination, 0, block.sampleCount)
@@ -611,13 +611,17 @@ public object AudioKodec {
      *
      * Growth doubles, so the copies made while a result accumulates cost a
      * constant factor of its final size rather than one full copy per block.
-     * Doubling stops at the allocation ceiling and at the largest array every
+     * Once an eighth of the [stated] length was really decoded, the buffer
+     * takes that length at once, so an honest file ends in an array of the
+     * right size, and a header that lies costs at most eight times what the
+     * file delivered. Doubling stops at the allocation ceiling and at the largest array every
      * platform will hand out, and [needed] has already passed both checks in
      * [checkedDecodedSampleCount], so the fallback to exactly [needed] is
      * always allowed.
      */
-    private fun grownCapacity(current: Int, needed: Int, options: DecodeOptions): Int {
+    private fun grownCapacity(current: Int, needed: Int, stated: Long?, options: DecodeOptions): Int {
         val ceiling = minOf(options.maxAllocationBytes / 4, MAX_GROWN_SAMPLES)
+        if (stated != null && stated in needed..minOf(ceiling, needed * 8L)) return stated.toInt()
         val doubled = maxOf(current.toLong(), 1L) * 2
         val next = maxOf(needed.toLong(), minOf(doubled, ceiling))
         options.checkAllocation(next * 4, "growing the decode buffer")

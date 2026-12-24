@@ -41,7 +41,8 @@ public interface AudioSink : AutoCloseable {
  * An [AudioSink] that collects everything in memory.
  *
  * Call [toByteArray] once encoding is finished. The sink grows geometrically,
- * so writing a large file costs one copy per doubling.
+ * so writing a large file costs one copy per doubling. It holds up to about
+ * 2 GiB, the most one array can.
  */
 public class ByteArrayAudioSink(initialCapacity: Int = 8 * 1024) : AudioSink {
 
@@ -62,8 +63,8 @@ public class ByteArrayAudioSink(initialCapacity: Int = 8 * 1024) : AudioSink {
         require(offset >= 0 && count >= 0 && offset <= bytes.size - count) {
             "offset=$offset count=$count is out of bounds for a ${bytes.size}-byte array"
         }
-        if (count > Int.MAX_VALUE - length) {
-            throw IllegalStateException("a ByteArrayAudioSink cannot exceed ${Int.MAX_VALUE} bytes")
+        if (count > MAX_ARRAY_BYTES - length) {
+            throw IllegalStateException("a ByteArrayAudioSink cannot exceed $MAX_ARRAY_BYTES bytes")
         }
         ensure(length + count)
         bytes.copyInto(buffer, length, offset, offset + count)
@@ -88,11 +89,19 @@ public class ByteArrayAudioSink(initialCapacity: Int = 8 * 1024) : AudioSink {
     }
 
     private fun ensure(needed: Int) {
-        if (needed <= buffer.size) return
-        var next = buffer.size
-        while (next < needed) {
-            next = if (next > Int.MAX_VALUE / 2) Int.MAX_VALUE else next * 2
-        }
-        buffer = buffer.copyOf(next)
+        if (needed > buffer.size) buffer = buffer.copyOf(grownArraySize(buffer.size, needed))
     }
+}
+
+/** The largest array every platform hands out. Some virtual machines refuse the last few sizes. */
+internal const val MAX_ARRAY_BYTES: Int = Int.MAX_VALUE - 8
+
+/**
+ * The size for an array of [current] bytes that has to hold [needed]: twice as
+ * much until that passes the largest array, and half as much again from there.
+ */
+internal fun grownArraySize(current: Int, needed: Int): Int {
+    var next = maxOf(current, 1).toLong()
+    while (next < needed) next = minOf(if (next * 2 <= MAX_ARRAY_BYTES) next * 2 else next + next / 2, MAX_ARRAY_BYTES.toLong())
+    return next.toInt()
 }

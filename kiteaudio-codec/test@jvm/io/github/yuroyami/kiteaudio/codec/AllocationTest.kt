@@ -31,13 +31,25 @@ class AllocationTest {
             val allocated = threads.getThreadAllocatedBytes(thread) - before
             assertEquals(frames, decoded.frames)
             val result = frames.toLong() * 4
-            // Doubling from a megasample costs at most twice the result in
-            // copies, plus the result itself and the decoder's own blocks.
-            // The defect this guards against measured 96 and 481 times.
+            // The result, the buffers it outgrew before an eighth of it was
+            // there, and the decoder's own block. Growing by one block at a
+            // time measured 96 and 481 times.
             assertTrue(
-                allocated < result * 6,
+                allocated < result * 7 / 4,
                 "decoding $frames frames allocated $allocated bytes for a $result-byte result",
             )
         }
+    }
+
+    @Test
+    fun aMinuteOfWavAllocatesLittleMoreThanItsSamples() {
+        val format = AudioFormat(44_100, 2)
+        val bytes = AudioKodec.encode(FloatArray(60 * 44_100 * 2), format, EncodeTarget.wav())
+        val thread = Thread.currentThread().threadId()
+        val before = threads.getThreadAllocatedBytes(thread)
+        val decoded = AudioKodec.decode(bytes)
+        val allocated = threads.getThreadAllocatedBytes(thread) - before
+        val result = decoded.samples.size * 4L
+        assertTrue(allocated < result * 3 / 2, "$allocated bytes for a $result-byte result")
     }
 }

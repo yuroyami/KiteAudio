@@ -133,6 +133,10 @@
 - `LoudnessMeter` refuses sample rates below 4,000 Hz, where its filter does not work. Before, it reported silence or nonsense.
 - Matroska chapters come from the edition marked as default, and from the first one only when none
   is. The index of a Matroska file takes 12 bytes for each frame instead of 20.
+- `AudioKodec.decode` allocates little more than the samples it returns. One minute of 44.1 kHz
+  stereo WAV allocated 105.5 MB for 21.2 MB of samples, and now takes 25.6 MB.
+- Output in memory can pass 1 GiB on the JVM. `ByteArrayAudioSink` asked for an array of a size that
+  no JVM hands out there.
 
 ## 0.4.0 - 2026-12-05
 
