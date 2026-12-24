@@ -4,6 +4,8 @@ import android.bluetooth.BluetoothDevice
 import io.github.yuroyami.kiteaudio.midi.NoteOn
 import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -48,6 +50,27 @@ class AndroidMidiDevicesTest {
         devices.close()
         assertEquals(emptyList(), devices.ports.value)
         assertTrue(midi.stopped)
+    }
+
+    @Test
+    fun aScanThatFinishesLateDoesNotReplaceANewerList() {
+        val firstRead = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        midi.afterReading = {
+            midi.afterReading = {}
+            firstRead.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        // The first scan runs in the constructor, after the device callback is in place.
+        var devices: AndroidMidiDevices? = null
+        val creating = thread { devices = AndroidMidiDevices(midi, scope) }
+        assertTrue(firstRead.await(5, TimeUnit.SECONDS))
+        midi.attached = listOf(keys, midi.device(2))
+        assertNotNull(midi.onChange)()
+        release.countDown()
+        creating.join()
+        assertEquals(4, assertNotNull(devices).ports.value.size)
+        devices!!.close()
     }
 
     @Test

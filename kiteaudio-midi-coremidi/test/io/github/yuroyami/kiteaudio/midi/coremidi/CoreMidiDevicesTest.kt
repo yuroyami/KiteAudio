@@ -8,6 +8,8 @@ import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import io.github.yuroyami.kiteaudio.midi.devices.MidiInput
@@ -16,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -50,6 +53,33 @@ private class VirtualSource(name: String) {
 }
 
 class CoreMidiDevicesTest {
+    @Test
+    fun aScanThatFinishesLateDoesNotReplaceANewerList() {
+        fun port(id: String) = MidiPort(id, id, null, MidiDirection.INPUT, MidiTransport.USB)
+        val before = listOf(port("in:1"))
+        val after = listOf(port("in:1"), port("in:2"))
+        val reads = AtomicInteger()
+        val firstRead = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val list = CoreMidiPortList {
+            if (reads.incrementAndGet() == 1) {
+                firstRead.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                before
+            } else after
+        }
+        val first = thread { list.refresh() }
+        assertTrue(firstRead.await(5, TimeUnit.SECONDS))
+        list.refresh()
+        assertEquals(after, list.ports.value)
+        release.countDown()
+        first.join()
+        assertEquals(after, list.ports.value)
+        list.close()
+        list.refresh()
+        assertTrue(list.ports.value.isEmpty())
+    }
+
     @Test
     fun failedDisposalRetainsOwnershipAndNeverRunsTheFreeStep() = runBlocking {
         val resource = Any()

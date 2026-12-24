@@ -39,6 +39,8 @@
 - `kiteaudio-output` in a browser: `close()` from the `Started` event no longer leaves a page timer running.
 - `kiteaudio-output` in a browser: only the entry with the id `default`, or an empty id, has `isDefault`. A
   listed device that is not the default no longer plays on the system speakers. A list can hold no default.
+- MIDI on Android and Apple: when two scans of the device list overlap, the newest reading wins.
+  Before, an older one could finish last and leave a wrong `ports` list.
 
 ## 0.4.0 - 2026-12-05
 

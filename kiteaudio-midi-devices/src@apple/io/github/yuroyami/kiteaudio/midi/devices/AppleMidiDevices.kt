@@ -120,6 +120,7 @@ private class AppleMidiDevices(private val scope: CoroutineScope) : MidiDevices 
 
     private val lifecycle = NSRecursiveLock()
     private var shutdownQueued = false
+    private val scans = ScanOrder()
     private val portsState = MutableStateFlow<List<MidiPort>>(emptyList())
     override val ports: StateFlow<List<MidiPort>> = portsState.asStateFlow()
 
@@ -179,7 +180,11 @@ private class AppleMidiDevices(private val scope: CoroutineScope) : MidiDevices 
     init { refresh() }
 
     override fun refresh() {
-        if (closed.value) return
+        // CoreMIDI sends several notifications for one cable, so scans overlap.
+        val scan = lifecycle.locked {
+            if (closed.value) return
+            scans.start()
+        }
         val found = ArrayList<MidiPort>()
         val byId = HashMap<String, MIDIEndpointRef>()
 
@@ -207,7 +212,7 @@ private class AppleMidiDevices(private val scope: CoroutineScope) : MidiDevices 
         }
 
         lifecycle.locked {
-            if (!closed.value) {
+            if (!closed.value && scans.mayPublish(scan)) {
                 endpoints.value = byId
                 portsState.value = found
             }

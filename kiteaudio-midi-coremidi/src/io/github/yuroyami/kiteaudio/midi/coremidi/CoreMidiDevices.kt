@@ -36,8 +36,8 @@ public fun coreMidiDevices(scope: CoroutineScope, clientName: String = "KiteAudi
 internal class CoreMidiDevices(private val scope: CoroutineScope, clientName: String) : MidiDevices {
     private val arena = Arena.ofShared()
     private val client: Int
-    private val portsState = MutableStateFlow<List<MidiPort>>(emptyList())
-    override val ports: StateFlow<List<MidiPort>> = portsState.asStateFlow()
+    private val portList = CoreMidiPortList(::readPorts)
+    override val ports: StateFlow<List<MidiPort>> get() = portList.ports
     private val notifyStub = CoreMidi.notifyProcStub(this, "onNotification", arena)
     private val timebase: Double
     private val lock = Any()
@@ -91,14 +91,15 @@ internal class CoreMidiDevices(private val scope: CoroutineScope, clientName: St
         }
     }
 
-    override fun refresh() {
-        if (closed) return
+    override fun refresh() = portList.refresh()
+
+    private fun readPorts(): List<MidiPort> {
         val found = ArrayList<MidiPort>()
         val sources = CoreMidi.getNumberOfSources.invoke() as Long
         for (i in 0 until sources) found += describe(CoreMidi.getSource.invoke(i) as Int, MidiDirection.INPUT)
         val destinations = CoreMidi.getNumberOfDestinations.invoke() as Long
         for (i in 0 until destinations) found += describe(CoreMidi.getDestination.invoke(i) as Int, MidiDirection.OUTPUT)
-        synchronized(lock) { if (!closed) portsState.value = found }
+        return found
     }
 
     private fun describe(endpoint: Int, direction: MidiDirection): MidiPort {
@@ -181,7 +182,7 @@ internal class CoreMidiDevices(private val scope: CoroutineScope, clientName: St
         val handles = synchronized(lock) {
             if (closed) return
             closed = true
-            portsState.value = emptyList()
+            portList.close()
             inputs.toList() to outputs.toList()
         }
         handles.first.forEach { it.close() }
@@ -212,6 +213,40 @@ internal class CoreMidiDevices(private val scope: CoroutineScope, clientName: St
         finishCloseIfReady()
     }
 
+}
+
+/**
+ * The port list of a [CoreMidiDevices], filled by [read].
+ *
+ * CoreMIDI sends several notifications for one cable, so scans overlap. Each scan takes a number
+ * before it reads, and an older reading never replaces a newer one.
+ */
+internal class CoreMidiPortList(private val read: () -> List<MidiPort>) {
+    private val state = MutableStateFlow<List<MidiPort>>(emptyList())
+    val ports: StateFlow<List<MidiPort>> = state.asStateFlow()
+    private val lock = Any()
+    private var started = 0L
+    private var published = 0L
+    private var closed = false
+
+    fun refresh() {
+        val scan = synchronized(lock) {
+            if (closed) return
+            ++started
+        }
+        val found = read()
+        synchronized(lock) {
+            if (closed || scan < published) return
+            published = scan
+            state.value = found
+        }
+    }
+
+    /** Empties the list for good. */
+    fun close(): Unit = synchronized(lock) {
+        closed = true
+        state.value = emptyList()
+    }
 }
 
 internal class CoreMidiInput(

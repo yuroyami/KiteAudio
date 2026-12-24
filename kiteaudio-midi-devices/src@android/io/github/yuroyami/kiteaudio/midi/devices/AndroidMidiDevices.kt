@@ -76,6 +76,7 @@ public class AndroidMidiDevices internal constructor(
     private val lock = Any()
     private val openHandles = mutableSetOf<AutoCloseable>()
     private val pendingOpens = mutableSetOf<CancellableContinuation<AndroidMidiLink>>()
+    private val scans = ScanOrder()
     private var closed = false
 
     // Without this, the Job of a scope that lives on would keep a closed object in memory.
@@ -159,7 +160,13 @@ public class AndroidMidiDevices internal constructor(
         // Register the new ports before returning, so they can be opened without waiting for
         // the scan that the framework callback will trigger anyway.
         val fresh = opened.ports
-        fresh.forEach { refs[it.port.id] = it }
+        synchronized(lock) {
+            if (!closed) {
+                fresh.forEach { refs[it.port.id] = it }
+                // This counts as a scan, so one that read the list before the device came cannot drop it.
+                scans.mayPublish(scans.start())
+            }
+        }
         refresh()
         val connection = AndroidBluetoothConnection(opened, fresh.map { it.port }, ::forget)
         remember(connection)
@@ -211,11 +218,14 @@ public class AndroidMidiDevices internal constructor(
     }
 
     private fun updatePorts() {
-        val found = (midi ?: return).ports()
+        val service = midi ?: return
+        // The scan in the constructor and one on the private thread can overlap.
+        val scan = synchronized(lock) { scans.start() }
+        val found = service.ports()
         val fresh = found.associateBy { it.port.id }
         // Add before pruning, so a port that survived the scan is never missing for an instant.
         synchronized(lock) {
-            if (closed) return
+            if (closed || !scans.mayPublish(scan)) return
             refs.putAll(fresh)
             refs.keys.retainAll(fresh.keys)
             portState.value = found.map { it.port }
