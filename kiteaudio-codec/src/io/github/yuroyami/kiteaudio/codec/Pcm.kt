@@ -2,6 +2,7 @@ package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.codec.internal.dsp.ChannelMixing
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
+import kotlin.jvm.JvmOverloads
 import kotlin.math.roundToInt
 
 /**
@@ -71,18 +72,21 @@ public object Pcm {
      *
      * Throws [IllegalArgumentException] for a depth outside 1 through 32.
      */
+    @Throws(IllegalArgumentException::class)
     public fun scaleOf(bitDepth: Int): Double {
         require(bitDepth in 1..32) { "bitDepth must be 1..32, was $bitDepth" }
         return (1L shl (bitDepth - 1)).toDouble()
     }
 
     /** Lowest value a signed [bitDepth] sample can hold. */
+    @Throws(IllegalArgumentException::class)
     public fun minValueOf(bitDepth: Int): Int {
         require(bitDepth in 1..32) { "bitDepth must be 1..32, was $bitDepth" }
         return -(1L shl (bitDepth - 1)).toInt()
     }
 
     /** Highest value a signed [bitDepth] sample can hold. */
+    @Throws(IllegalArgumentException::class)
     public fun maxValueOf(bitDepth: Int): Int {
         require(bitDepth in 1..32) { "bitDepth must be 1..32, was $bitDepth" }
         return ((1L shl (bitDepth - 1)) - 1).toInt()
@@ -94,6 +98,8 @@ public object Pcm {
      * [into] is filled and returned when it is long enough, otherwise a new
      * array is allocated.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun floatFromInt(
         samples: IntArray,
         bitDepth: Int,
@@ -122,6 +128,8 @@ public object Pcm {
      * [into] is filled and returned when it is long enough, otherwise a new
      * array is allocated.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun intFromFloat(
         samples: FloatArray,
         bitDepth: Int,
@@ -161,6 +169,8 @@ public object Pcm {
      * [into] is filled and returned when it is long enough and is not one of
      * the [planes]. Otherwise a new array is allocated.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun interleave(
         planes: Array<FloatArray>,
         frameCount: Int,
@@ -190,6 +200,7 @@ public object Pcm {
     }
 
     /** Splits interleaved [samples] into one array per channel. */
+    @Throws(IllegalArgumentException::class)
     public fun deinterleave(
         samples: FloatArray,
         channels: Int,
@@ -224,6 +235,8 @@ public object Pcm {
      * layouts are the same: then the result is [samples] itself, and a change
      * to the result changes the input.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun remapChannels(
         samples: FloatArray,
         frameCount: Int,
@@ -276,6 +289,8 @@ public object Pcm {
      * This allocates its result; to convert a stream a block at a time
      * without allocating, use a [Resampler].
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun resample(
         samples: FloatArray,
         channels: Int,
@@ -309,6 +324,7 @@ public object Pcm {
      *   place in [to], such as one of unknown position or a height channel
      *   other than the top front pair, rather than guessing at one.
      */
+    @Throws(IllegalArgumentException::class)
     public fun mixMatrix(from: ChannelLayout, to: ChannelLayout): Array<FloatArray> =
         ChannelMixing.matrix(from, to).map { row -> FloatArray(row.size) { row[it].toFloat() } }.toTypedArray()
 
@@ -320,6 +336,8 @@ public object Pcm {
      * [into] is filled and returned when it is long enough and is not [samples].
      * Otherwise a new array is allocated.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun mixChannels(
         samples: FloatArray,
         frameCount: Int,
@@ -349,6 +367,7 @@ public object Pcm {
      * Multiplies each channel of interleaved [samples] by its own linear
      * gain in [gains], in place, and returns [samples].
      */
+    @Throws(IllegalArgumentException::class)
     public fun applyChannelGains(samples: FloatArray, frameCount: Int, gains: FloatArray): FloatArray {
         val channels = gains.size
         require(channels > 0) { "gains must not be empty" }
@@ -367,6 +386,8 @@ public object Pcm {
      * [into] is filled and returned when it is long enough, otherwise a new
      * array is allocated. It can be [samples], to convert in place.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun stereoToMidSide(samples: FloatArray, frameCount: Int, into: FloatArray? = null): FloatArray {
         val out = pairOutput(samples, frameCount, into)
         for (f in 0 until frameCount) {
@@ -385,6 +406,8 @@ public object Pcm {
      * [into] is filled and returned when it is long enough, otherwise a new
      * array is allocated. It can be [samples], to convert in place.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun midSideToStereo(samples: FloatArray, frameCount: Int, into: FloatArray? = null): FloatArray {
         val out = pairOutput(samples, frameCount, into)
         for (f in 0 until frameCount) {
@@ -403,6 +426,8 @@ public object Pcm {
     }
 
     /** Clamps every sample into -1.0 .. 1.0, in place. */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun clampInPlace(samples: FloatArray, count: Int = samples.size): FloatArray {
         require(count in 0..samples.size) {
             "count must be 0..${samples.size}, was $count"

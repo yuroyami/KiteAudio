@@ -40,13 +40,25 @@ public final class io/github/yuroyami/kiteaudio/core/AudioFormat {
 
 public final class io/github/yuroyami/kiteaudio/core/ChannelLayout {
 	public static final field Companion Lio/github/yuroyami/kiteaudio/core/ChannelLayout$Companion;
+	public static final fun canonical (I)Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
 	public fun equals (Ljava/lang/Object;)Z
+	public static final fun fromWaveMask (II)Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
 	public final fun getChannels ()Ljava/util/List;
 	public final fun getCount ()I
+	public static final fun getMONO ()Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
+	public static final fun getQUAD ()Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
+	public static final fun getSTEREO ()Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
+	public static final fun getSURROUND_3_0 ()Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
+	public static final fun getSURROUND_5_0 ()Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
+	public static final fun getSURROUND_5_1 ()Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
+	public static final fun getSURROUND_7_1 ()Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
 	public final fun getWaveMask ()I
 	public fun hashCode ()I
 	public final fun isPositional ()Z
+	public static final fun of (Ljava/util/List;)Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
+	public static final fun of ([Lio/github/yuroyami/kiteaudio/core/AudioChannel;)Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
 	public fun toString ()Ljava/lang/String;
+	public static final fun unknown (I)Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
 }
 
 public final class io/github/yuroyami/kiteaudio/core/ChannelLayout$Companion {

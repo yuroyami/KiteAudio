@@ -1,5 +1,7 @@
 package io.github.yuroyami.kiteaudio.core
 
+import kotlin.jvm.JvmStatic
+
 /**
  * One speaker position.
  *
@@ -69,9 +71,13 @@ public class ChannelLayout private constructor(
 
     public companion object {
         /** A layout with the given positions, in interleaving order. */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
         public fun of(vararg channels: AudioChannel): ChannelLayout = of(channels.toList())
 
         /** A layout with the given positions, in interleaving order. */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
         public fun of(channels: List<AudioChannel>): ChannelLayout {
             require(channels.isNotEmpty()) { "a channel layout must not be empty" }
             require(channels.size <= MAX_CHANNELS) {
@@ -85,6 +91,8 @@ public class ChannelLayout private constructor(
         }
 
         /** [count] channels whose positions the file did not state. */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
         public fun unknown(count: Int): ChannelLayout {
             require(count in 1..MAX_CHANNELS) {
                 "channel count must be 1..$MAX_CHANNELS, was $count"
@@ -92,29 +100,36 @@ public class ChannelLayout private constructor(
             return ChannelLayout(List(count) { AudioChannel.UNKNOWN })
         }
 
+        @JvmStatic
         public val MONO: ChannelLayout = of(AudioChannel.FRONT_CENTER)
 
+        @JvmStatic
         public val STEREO: ChannelLayout = of(AudioChannel.FRONT_LEFT, AudioChannel.FRONT_RIGHT)
 
+        @JvmStatic
         public val SURROUND_3_0: ChannelLayout = of(
             AudioChannel.FRONT_LEFT, AudioChannel.FRONT_RIGHT, AudioChannel.FRONT_CENTER,
         )
 
+        @JvmStatic
         public val QUAD: ChannelLayout = of(
             AudioChannel.FRONT_LEFT, AudioChannel.FRONT_RIGHT,
             AudioChannel.BACK_LEFT, AudioChannel.BACK_RIGHT,
         )
 
+        @JvmStatic
         public val SURROUND_5_0: ChannelLayout = of(
             AudioChannel.FRONT_LEFT, AudioChannel.FRONT_RIGHT, AudioChannel.FRONT_CENTER,
             AudioChannel.BACK_LEFT, AudioChannel.BACK_RIGHT,
         )
 
+        @JvmStatic
         public val SURROUND_5_1: ChannelLayout = of(
             AudioChannel.FRONT_LEFT, AudioChannel.FRONT_RIGHT, AudioChannel.FRONT_CENTER,
             AudioChannel.LOW_FREQUENCY, AudioChannel.BACK_LEFT, AudioChannel.BACK_RIGHT,
         )
 
+        @JvmStatic
         public val SURROUND_7_1: ChannelLayout = of(
             AudioChannel.FRONT_LEFT, AudioChannel.FRONT_RIGHT, AudioChannel.FRONT_CENTER,
             AudioChannel.LOW_FREQUENCY, AudioChannel.BACK_LEFT, AudioChannel.BACK_RIGHT,
@@ -129,6 +144,8 @@ public class ChannelLayout private constructor(
          * containers follow as well. Above eight channels there is no
          * convention, so the result is [unknown].
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
         public fun canonical(count: Int): ChannelLayout = when (count) {
             1 -> MONO
             2 -> STEREO
@@ -149,6 +166,8 @@ public class ChannelLayout private constructor(
          * the extra bits are ignored, because the channel count is what
          * decides how many samples a frame has.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
         public fun fromWaveMask(mask: Int, count: Int): ChannelLayout {
             require(count in 1..MAX_CHANNELS) {
                 "channel count must be 1..$MAX_CHANNELS, was $count"

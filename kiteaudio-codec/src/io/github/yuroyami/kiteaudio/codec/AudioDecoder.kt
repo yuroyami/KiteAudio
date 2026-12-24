@@ -45,6 +45,7 @@ public interface AudioDecoder : AutoCloseable {
      * The block size is the codec's own, so it varies between formats and can
      * vary within one file. Do not assume a fixed size.
      */
+    @Throws(AudioKodecException::class)
     public fun nextFrame(): AudioFrame?
 
     /**
@@ -66,7 +67,15 @@ public interface AudioDecoder : AutoCloseable {
      * Throws [UnsupportedFeatureException] when the stream has no seek table
      * and [DecodeOptions.allowSlowSeek] is off.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
     public fun seek(frameIndex: Long): Long
 
+    /**
+     * Releases the decoder and closes its source.
+     *
+     * A source that fails to close throws what it throws, and Swift cannot
+     * catch that: the compiler allows no other exceptions here than
+     * [AutoCloseable] declares, which is none.
+     */
     override fun close()
 }

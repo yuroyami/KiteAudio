@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteaudio.codec
 import io.github.yuroyami.kiteaudio.codec.internal.opus.OpusDecoder
 import io.github.yuroyami.kiteaudio.codec.internal.opus.OpusEncoder
 import io.github.yuroyami.kiteaudio.core.ExperimentalKiteAudioApi
+import kotlin.jvm.JvmOverloads
 
 /**
  * Encodes Float32 PCM at 48 kHz into single Opus packets, with one frame in each packet and no container.
@@ -29,7 +30,7 @@ import io.github.yuroyami.kiteaudio.core.ExperimentalKiteAudioApi
  * @throws IllegalArgumentException when a value is outside its range.
  */
 @ExperimentalKiteAudioApi
-public class OpusPacketEncoder(
+public class OpusPacketEncoder @Throws(IllegalArgumentException::class) @JvmOverloads public constructor(
     channels: Int = 1,
     bitrate: Int = 32_000,
     frameSamples: Int = 960,
@@ -68,6 +69,7 @@ public class OpusPacketEncoder(
      * @throws IllegalArgumentException when [pcm] holds less than one frame after [pcmOffset], or [out] is too
      * small.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
     public fun encode(pcm: FloatArray, pcmOffset: Int, out: ByteArray): Int {
         require(pcmOffset >= 0 && pcm.size - pcmOffset >= frameSamples * channels) {
             "a frame is ${frameSamples * channels} samples, and pcm holds ${pcm.size - pcmOffset} after the offset"
@@ -97,7 +99,7 @@ public class OpusPacketEncoder(
  * @throws IllegalArgumentException when a value is outside its range.
  */
 @ExperimentalKiteAudioApi
-public class OpusPacketDecoder(sampleRate: Int = 48_000, channels: Int = 1) {
+public class OpusPacketDecoder @Throws(IllegalArgumentException::class) @JvmOverloads public constructor(sampleRate: Int = 48_000, channels: Int = 1) {
     private val channels: Int = channels
     private val decoder = OpusDecoder(sampleRate, channels)
 
@@ -115,6 +117,7 @@ public class OpusPacketDecoder(sampleRate: Int = 48_000, channels: Int = 1) {
      * too small for the packet.
      * @throws CorruptStreamException when the packet breaks the rules of the Opus format.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
     public fun decode(packet: ByteArray, offset: Int, length: Int, pcm: FloatArray): Int {
         requirePacket(packet, offset, length)
         return decoder.decode(packet, offset, length, pcm, pcm.size / channels, decodeFec = false)
@@ -128,6 +131,7 @@ public class OpusPacketDecoder(sampleRate: Int = 48_000, channels: Int = 1) {
      *
      * @throws IllegalArgumentException when [frameSamples] is not a multiple of 2.5 ms, or [pcm] is too small.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
     public fun conceal(frameSamples: Int, pcm: FloatArray): Int {
         requireRoom(frameSamples, pcm)
         return decoder.decode(null, 0, 0, pcm, frameSamples, decodeFec = false)
@@ -151,6 +155,7 @@ public class OpusPacketDecoder(sampleRate: Int = 48_000, channels: Int = 1) {
      * [frameSamples] is not a multiple of 2.5 ms, or [pcm] is too small.
      * @throws CorruptStreamException when the packet breaks the rules of the Opus format.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
     public fun recover(nextPacket: ByteArray, offset: Int, length: Int, frameSamples: Int, pcm: FloatArray): Int {
         requirePacket(nextPacket, offset, length)
         requireRoom(frameSamples, pcm)

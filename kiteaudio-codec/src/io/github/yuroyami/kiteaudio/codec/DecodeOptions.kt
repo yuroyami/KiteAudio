@@ -1,5 +1,8 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import kotlin.jvm.JvmOverloads
+import kotlin.jvm.JvmStatic
+
 /**
  * Knobs that change how a decoder handles a stream.
  *
@@ -7,7 +10,7 @@ package io.github.yuroyami.kiteaudio.codec
  * buffers for every block, and a one gibibyte ceiling on any single
  * allocation.
  */
-public class DecodeOptions(
+public class DecodeOptions @Throws(IllegalArgumentException::class) public constructor(
     /**
      * How to treat a stream that ends early or goes bad partway through.
      *
@@ -74,6 +77,9 @@ public class DecodeOptions(
      */
     public val g722Mode: Int = 1,
 ) {
+    /** Options that differ from the defaults in [tolerant] only, for Java. Continue with [copy] for the others. */
+    public constructor(tolerant: Boolean) : this(tolerant, reuseBuffers = false)
+
     init {
         require(maxChannels in 1..4096) { "maxChannels must be 1..4096, was $maxChannels" }
         require(g722Mode in 1..3) { "g722Mode must be 1, 2 or 3, was $g722Mode" }
@@ -88,6 +94,7 @@ public class DecodeOptions(
      *
      * Call this before sizing any buffer from a value the file supplied.
      */
+    @Throws(AudioKodecException::class)
     public fun checkAllocation(bytes: Long, what: String) {
         if (bytes < 0 || bytes > maxAllocationBytes) {
             throw AllocationGuardException(what, bytes, maxAllocationBytes)
@@ -95,6 +102,8 @@ public class DecodeOptions(
     }
 
     /** Throws when a header's channel count or sample rate is out of bounds. */
+    @Throws(AudioKodecException::class)
+    @JvmOverloads
     public fun checkStreamShape(sampleRate: Int, channels: Int, offset: Long = -1L) {
         if (channels !in 1..maxChannels) {
             throw CorruptStreamException(
@@ -109,6 +118,8 @@ public class DecodeOptions(
     }
 
     /** A copy with the named values replaced. */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun copy(
         tolerant: Boolean = this.tolerant,
         reuseBuffers: Boolean = this.reuseBuffers,
@@ -129,6 +140,7 @@ public class DecodeOptions(
 
     public companion object {
         /** The defaults. */
+        @JvmStatic
         public val DEFAULT: DecodeOptions = DecodeOptions()
     }
 }

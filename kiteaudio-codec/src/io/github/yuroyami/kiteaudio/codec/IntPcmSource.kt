@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.core.AudioFormat
+import kotlin.jvm.JvmOverloads
 
 /**
  * A stream of exact signed integer PCM going into an encoder.
@@ -46,6 +47,8 @@ public interface IntPcmSource {
  * [bitDepth] describes the input range, even for unsigned 8-bit WAV output.
  * Changing the array during encoding changes the samples that reader sees.
  */
+@Throws(IllegalArgumentException::class)
+@JvmOverloads
 public fun IntArray.asIntPcmSource(
     format: AudioFormat,
     bitDepth: Int,

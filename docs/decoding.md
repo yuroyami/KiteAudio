@@ -120,6 +120,13 @@ fun AudioDecoder.frames(): Flow<AudioFrame> = flow {
 }
 ```
 
+Java and Swift see what each function throws. Java has to handle `AudioKodecException`, which is
+a checked exception there, and Swift calls the functions with `try`. Closing a decoder is the
+exception: a source that fails to close cannot be caught in Swift. Java can leave out arguments
+from the end, as in `AudioKodec.INSTANCE.decode(file)`, and calls the factories directly, as in
+`EncodeTarget.flac()` and `DecodeOptions.getDEFAULT()`. `new DecodeOptions(true)` is tolerant,
+and `copy` sets the other options.
+
 Nothing in the decoder suspends, so it also works on a plain thread and on
 targets that have neither threads nor coroutines.
 

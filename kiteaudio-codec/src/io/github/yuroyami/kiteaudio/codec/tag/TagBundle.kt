@@ -8,6 +8,8 @@ import io.github.yuroyami.kiteaudio.codec.internal.tag.Id3StoredFrame
 import io.github.yuroyami.kiteaudio.codec.internal.tag.Loudness
 import io.github.yuroyami.kiteaudio.codec.internal.tag.StoredItem
 import io.github.yuroyami.kiteaudio.codec.internal.tag.TagMapping
+import kotlin.jvm.JvmOverloads
+import kotlin.jvm.JvmStatic
 
 /**
  * A tag format, meaning the way a block of metadata is laid out.
@@ -96,6 +98,7 @@ public enum class PictureType {
 
     public companion object {
         /** The type a stored code names, or [OTHER] when the code is unknown. */
+        @JvmStatic
         public fun fromCode(code: Int): PictureType =
             entries.getOrNull(code) ?: OTHER
     }
@@ -110,7 +113,7 @@ public enum class PictureType {
  *
  * Two pictures are equal when every property and every image byte is.
  */
-public class TagPicture(
+public class TagPicture @Throws(IllegalArgumentException::class) @JvmOverloads public constructor(
     /** What the picture depicts. */
     public val type: PictureType = PictureType.FRONT_COVER,
     /** Media type, such as `image/jpeg`. */
@@ -166,7 +169,7 @@ public class TagPicture(
  * Audiobooks and podcasts carry these. ID3v2 stores them in `CHAP` frames and
  * MP4 in a chapter track or a `chpl` atom, and both end up here.
  */
-public class TagChapter(
+public class TagChapter @Throws(IllegalArgumentException::class) @JvmOverloads public constructor(
     /** Identifier the file used, which is unique within the file. */
     public val id: String,
     /** Start time in milliseconds from the beginning. */
@@ -207,6 +210,8 @@ public class TagChapter(
      * Unreadable identities raise [io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException].
      * Construct a new [TagChapter] to replace all chapter metadata deliberately.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun copy(
         id: String = this.id,
         startMillis: Long = this.startMillis,
@@ -240,7 +245,7 @@ public class TagChapter(
  * reference they used, because applying one as though it were the other is a
  * 5 dB mistake.
  */
-public class ReplayGain(
+public class ReplayGain @Throws(IllegalArgumentException::class) @JvmOverloads public constructor(
     /** Track gain in decibels, or null when the file does not state one. */
     public val trackGainDb: Double? = null,
     /** Track peak as a sample value, where 1.0 is full scale. */
@@ -290,7 +295,7 @@ public class ReplayGain(
  * Two entries are equal when they hold the same content and were read the same
  * way, so an unreadable comment does not equal a readable one.
  */
-public class RawTagEntry(
+public class RawTagEntry @Throws(IllegalArgumentException::class) @JvmOverloads public constructor(
     /** The key the file used, such as `TPE2`, `ALBUMARTIST` or `aART`. */
     public val key: String,
     /** The value as text, or null when it is binary. */
@@ -449,7 +454,7 @@ public class RawTagEntry(
 }
 
 /** One tag block found in a file, with its entries as they were stored. */
-public class RawTagBlock(
+public class RawTagBlock @Throws(IllegalArgumentException::class) public constructor(
     /** Which format the block is in. */
     public val format: TagFormat,
     /** Byte offset of the block within the file. */
@@ -508,6 +513,7 @@ public class RawTags(
     override fun hashCode(): Int = blocks.hashCode()
 
     public companion object {
+        @JvmStatic
         public val EMPTY: RawTags = RawTags(emptyList())
     }
 }
@@ -523,7 +529,7 @@ public class RawTags(
  * Two bundles are equal when their fields, pictures, chapters, loudness and
  * raw blocks are, so an editor can ask whether anything changed.
  */
-public class TagBundle(
+public class TagBundle @JvmOverloads public constructor(
     /** Merged fields, each of which can hold several values. */
     fields: Map<TagField, List<String>>,
     /** Distinct artwork across all blocks, with equivalent stored copies merged. */
@@ -640,6 +646,7 @@ public class TagBundle(
 
     public companion object {
         /** No tags at all. */
+        @JvmStatic
         public val EMPTY: TagBundle = TagBundle(emptyMap())
     }
 }
@@ -708,6 +715,7 @@ public class TagEditor internal constructor(private val original: TagBundle) {
      * stands for a [TagField], a loudness value or a picture, because it would
      * be read back as that.
      */
+    @Throws(IllegalArgumentException::class)
     public fun setCustom(name: String, values: List<String>) {
         CustomValues.requireName(name)
         for (value in values) require(value.isNotEmpty() && '\u0000' !in value) {
@@ -719,6 +727,7 @@ public class TagEditor internal constructor(private val original: TagBundle) {
     }
 
     /** Replaces the custom values stored under [name] with [value]. */
+    @Throws(IllegalArgumentException::class)
     public fun setCustom(name: String, value: String) {
         setCustom(name, listOf(value))
     }
@@ -761,6 +770,7 @@ public class TagEditor internal constructor(private val original: TagBundle) {
     }
 
     /** Removes every picture, or every picture of [type] when one is given. */
+    @JvmOverloads
     public fun removePictures(type: PictureType? = null) {
         discardRaw { format, entry -> holdsPicture(format, entry, type) }
         if (type == null) pictures.clear() else pictures.removeAll { it.type == type }

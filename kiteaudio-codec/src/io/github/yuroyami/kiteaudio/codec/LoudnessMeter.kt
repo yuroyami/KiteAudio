@@ -3,6 +3,8 @@ package io.github.yuroyami.kiteaudio.codec
 import io.github.yuroyami.kiteaudio.codec.tag.ReplayGain
 import io.github.yuroyami.kiteaudio.core.AudioChannel
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
+import kotlin.jvm.JvmOverloads
+import kotlin.jvm.JvmStatic
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.log10
@@ -45,7 +47,7 @@ import kotlin.math.tan
  * and by one per second for the loudness range; everything else is
  * allocated once.
  */
-public class LoudnessMeter(
+public class LoudnessMeter @Throws(IllegalArgumentException::class) @JvmOverloads public constructor(
     public val sampleRate: Int,
     public val layout: ChannelLayout,
     /**
@@ -57,6 +59,8 @@ public class LoudnessMeter(
     public val measureTruePeak: Boolean = true,
 ) {
     /** A meter for [channels] channels in the canonical layout for that count. */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public constructor(sampleRate: Int, channels: Int, measureTruePeak: Boolean = true) :
         this(sampleRate, ChannelLayout.canonical(channels), measureTruePeak)
 
@@ -148,6 +152,8 @@ public class LoudnessMeter(
     }
 
     /** Adds [frameCount] frames of interleaved [samples], from frame [offset]. */
+    @Throws(IllegalArgumentException::class, IllegalStateException::class)
+    @JvmOverloads
     public fun add(samples: FloatArray, offset: Int = 0, frameCount: Int = samples.size / channels - offset) {
         check(!finished) { "this meter was finished" }
         require(offset >= 0 && frameCount >= 0) { "offset and frameCount must not be negative" }
@@ -193,6 +199,7 @@ public class LoudnessMeter(
      * input by a few milliseconds, and this lets it reach the end. Nothing
      * can be added afterwards.
      */
+    @Throws(IllegalStateException::class)
     public fun finish() {
         check(!finished) { "this meter was already finished" }
         finished = true
@@ -263,6 +270,7 @@ public class LoudnessMeter(
      *
      * @throws IllegalStateException when the meter does not [measureTruePeak].
      */
+    @Throws(IllegalStateException::class)
     public fun truePeak(channel: Int): Double {
         check(measureTruePeak) { "this meter does not measure the true peak" }
         return maxOf(truePeaks[channel], samplePeaks[channel])
@@ -408,6 +416,8 @@ public class LoudnessMeter(
          * and the largest peak, true or sample as each meter measures it,
          * alongside each track's own values.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
         public fun albumReplayGain(tracks: List<LoudnessMeter>): List<ReplayGain?> {
             var sum = 0.0
             var count = 0

@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.codec.internal.dsp.SpeexResampler
+import kotlin.jvm.JvmOverloads
 
 /** How [Resampler] converts between sample rates. */
 public enum class ResampleQuality {
@@ -62,6 +63,8 @@ public class Resampler internal constructor(
     sincQuality: Int,
 ) {
     /** A resampler from [inputRate] to [outputRate] for [channels] interleaved channels. */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public constructor(
         inputRate: Int,
         outputRate: Int,
@@ -114,6 +117,7 @@ public class Resampler internal constructor(
      * The most frames one call to [process] with [inputFrames] frames can
      * write.
      */
+    @Throws(IllegalArgumentException::class)
     public fun maxOutputFrames(inputFrames: Int): Int {
         require(inputFrames >= 0) { "inputFrames must not be negative, was $inputFrames" }
         val frames = (inputFrames.toLong() * den + num - 1) / num + 1
@@ -134,6 +138,7 @@ public class Resampler internal constructor(
      * output trails the input by half the filter, so the last frames of a
      * stream come out of [flush].
      */
+    @Throws(IllegalArgumentException::class, IllegalStateException::class)
     public fun process(
         input: FloatArray,
         inputOffset: Int,
@@ -175,6 +180,8 @@ public class Resampler internal constructor(
      * Ends the stream: writes the [pendingOutputFrames] frames still held
      * back into [output] from frame [outputOffset], and returns how many.
      */
+    @Throws(IllegalArgumentException::class, IllegalStateException::class)
+    @JvmOverloads
     public fun flush(output: FloatArray, outputOffset: Int = 0): Int {
         check(!flushed) { "this resampler was already flushed" }
         val pending = pendingOutputFrames

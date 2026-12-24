@@ -36,6 +36,16 @@ C.
    The output, input and MIDI device modules have public API that only Android has, so they
    have an Android dump as well: `./kotlin do updateAndroidAbi` writes it.
 
+A public function or constructor that gains a parameter keeps its old signatures, because a
+library compiled against the previous release links to them. Add the parameter last, with a
+default, and mark it `@IntroducedAt("<next version>")`; the compiler generates the older
+signatures and the dumps change by added lines only. A function can have `@JvmOverloads` as
+well. On a constructor the two clash, so a type that grows, such as `DecodeOptions` or
+`TagWriteOptions`, has no `@JvmOverloads` there and gives Java short constructors by hand.
+
+A public function that throws as a normal outcome declares it with `@Throws`. Without it the
+exception ends a Swift program, and Java cannot catch `AudioKodecException`.
+
 A decoder ships before its encoder, always. The decoder is the encoder's first
 test harness, and an encoder whose output nothing can read is untestable.
 

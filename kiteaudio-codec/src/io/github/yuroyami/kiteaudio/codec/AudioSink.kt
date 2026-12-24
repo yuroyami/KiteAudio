@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.core.PcmSource
+import kotlin.jvm.JvmOverloads
 
 /**
  * A sink for bytes an encoder or a tag writer produces.
@@ -44,7 +45,7 @@ public interface AudioSink : AutoCloseable {
  * so writing a large file costs one copy per doubling. It holds up to about
  * 2 GiB, the most one array can.
  */
-public class ByteArrayAudioSink(initialCapacity: Int = 8 * 1024) : AudioSink {
+public class ByteArrayAudioSink @Throws(IllegalArgumentException::class) @JvmOverloads public constructor(initialCapacity: Int = 8 * 1024) : AudioSink {
 
     init {
         require(initialCapacity >= 0) {

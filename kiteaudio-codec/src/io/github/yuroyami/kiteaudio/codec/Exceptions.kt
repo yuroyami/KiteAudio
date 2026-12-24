@@ -1,5 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import kotlin.jvm.JvmOverloads
+
 /**
  * Base class for every failure AudioKodec reports.
  *
@@ -8,7 +10,7 @@ package io.github.yuroyami.kiteaudio.codec
  * thrown by caller-supplied sources or sinks are not disguised as file
  * corruption.
  */
-public open class AudioKodecException(
+public open class AudioKodecException @JvmOverloads public constructor(
     message: String,
     cause: Throwable? = null,
 ) : Exception(message, cause)
@@ -21,7 +23,7 @@ public open class AudioKodecException(
  * operation takes it for a sign that the file is damaged or has no tags.
  * An exception of any other type a source throws is passed on as it is.
  */
-public class AudioSourceException(
+public class AudioSourceException @JvmOverloads public constructor(
     message: String,
     cause: Throwable? = null,
 ) : AudioKodecException(message, cause)
@@ -56,7 +58,7 @@ public class UnsupportedFormatException(
  * approximate audio: a partially decoded stream that sounds wrong is worse
  * than an error a caller can handle.
  */
-public class UnsupportedFeatureException(
+public class UnsupportedFeatureException @JvmOverloads public constructor(
     public val feature: String,
     message: String = "Unsupported feature: $feature",
 ) : AudioKodecException(message)
@@ -74,6 +76,7 @@ public class CorruptStreamException internal constructor(
     cause: Throwable?,
 ) : AudioKodecException(if (offset >= 0) "$message (at byte $offset)" else message, cause) {
 
+    @JvmOverloads
     public constructor(message: String, offset: Long = -1L) : this(message, offset, null)
 
     /** The message without the position that the constructor appends. */
@@ -96,7 +99,7 @@ public class CorruptStreamException internal constructor(
  * With [DecodeOptions.tolerant] set, a decoder emits every complete frame it
  * managed to read and only throws this when nothing at all could be decoded.
  */
-public class TruncatedStreamException(
+public class TruncatedStreamException @JvmOverloads public constructor(
     message: String,
     public val offset: Long = -1L,
 ) : AudioKodecException(if (offset >= 0) "$message (at byte $offset)" else message)

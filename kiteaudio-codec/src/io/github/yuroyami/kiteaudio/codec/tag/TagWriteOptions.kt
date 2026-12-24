@@ -1,5 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec.tag
 
+import kotlin.jvm.JvmStatic
+
 /**
  * How to write tags back into a file.
  *
@@ -7,7 +9,7 @@ package io.github.yuroyami.kiteaudio.codec.tag
  * an existing ID3v1 block kept in step, and the container's own metadata
  * chunks used where it has them.
  */
-public class TagWriteOptions(
+public class TagWriteOptions @Throws(IllegalArgumentException::class) public constructor(
     /**
      * Which ID3v2 version to write, 3 or 4.
      *
@@ -78,6 +80,14 @@ public class TagWriteOptions(
     /** Which tag formats to write, or null to use what suits the container. */
     public val formats: Set<TagFormat>? = formats?.toSet()
 
+    /** Options that differ from the defaults in [id3Version] only, for Java. */
+    @Throws(IllegalArgumentException::class)
+    public constructor(id3Version: Int) : this(id3Version, padding = 1024)
+
+    /** Options that differ from the defaults in [formats] only, for Java. */
+    @Throws(IllegalArgumentException::class)
+    public constructor(formats: Set<TagFormat>?) : this(id3Version = 4, formats = formats)
+
     init {
         require(id3Version == 3 || id3Version == 4) {
             "AudioKodec writes ID3v2.3 or ID3v2.4, not 2.$id3Version"
@@ -94,6 +104,7 @@ public class TagWriteOptions(
 
     public companion object {
         /** The defaults. */
+        @JvmStatic
         public val DEFAULT: TagWriteOptions = TagWriteOptions()
     }
 }

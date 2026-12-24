@@ -23,6 +23,7 @@ import kotlin.random.Random
  * Cleanup errors are suppressed onto that failure. If cleanup fails after a
  * successful replacement, it is reported without reverting the new file.
  */
+@Throws(Exception::class)
 public fun Path.writeAudioAtomically(block: (AudioSink) -> Unit) {
     val directory = parent ?: Path(".")
     if (SystemFileSystem.metadataOrNull(directory)?.isDirectory != true) {

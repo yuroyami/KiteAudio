@@ -15,7 +15,7 @@ import io.github.yuroyami.kiteaudio.core.AudioFormat
  * uses 576 or 1152 frames depending on its version, FLAC uses up to 65,535,
  * and uncompressed formats are returned in fixed-size chunks.
  */
-public class AudioFrame(
+public class AudioFrame @Throws(IllegalArgumentException::class) public constructor(
     /** Sample rate and channel layout of these samples. */
     public val format: AudioFormat,
     /**
@@ -49,6 +49,7 @@ public class AudioFrame(
     public val sampleCount: Int get() = (frameCount.toLong() * format.channels).toInt()
 
     /** Reads one sample. [frame] counts from the start of this block. */
+    @Throws(IndexOutOfBoundsException::class)
     public operator fun get(frame: Int, channel: Int): Float {
         if (frame !in 0 until frameCount) {
             throw IndexOutOfBoundsException("frame $frame is outside 0 until $frameCount")
@@ -73,7 +74,7 @@ public class AudioFrame(
  * offer this view, and a caller that must prove a bit-exact round trip reads
  * it instead of [AudioFrame].
  */
-public class IntAudioFrame(
+public class IntAudioFrame @Throws(IllegalArgumentException::class) public constructor(
     /** Sample rate and channel layout of these samples. */
     public val format: AudioFormat,
     /**
@@ -128,5 +129,6 @@ public interface IntPcmAccess {
      * both. They advance the same cursor, and interleaving the two calls
      * would read each block into only one of the two forms.
      */
+    @Throws(AudioKodecException::class)
     public fun nextIntFrame(): IntAudioFrame?
 }

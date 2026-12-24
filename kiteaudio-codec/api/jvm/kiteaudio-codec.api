@@ -118,15 +118,23 @@ public final class io/github/yuroyami/kiteaudio/codec/AudioInfo {
 public final class io/github/yuroyami/kiteaudio/codec/AudioKodec {
 	public static final field INSTANCE Lio/github/yuroyami/kiteaudio/codec/AudioKodec;
 	public static final field SNIFF_HEADER_BYTES I
+	public final fun decode (Lio/github/yuroyami/kiteaudio/codec/AudioSource;)Lio/github/yuroyami/kiteaudio/codec/DecodedAudio;
 	public final fun decode (Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Lio/github/yuroyami/kiteaudio/codec/DecodedAudio;
+	public final fun decode ([B)Lio/github/yuroyami/kiteaudio/codec/DecodedAudio;
 	public final fun decode ([BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Lio/github/yuroyami/kiteaudio/codec/DecodedAudio;
 	public static synthetic fun decode$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/DecodedAudio;
 	public static synthetic fun decode$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/DecodedAudio;
+	public final fun encode (Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;)[B
+	public final fun encode (Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/AudioSink;)V
 	public final fun encode (Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/AudioSink;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)V
 	public final fun encode (Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)[B
+	public final fun encode (Lio/github/yuroyami/kiteaudio/core/PcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;)[B
+	public final fun encode (Lio/github/yuroyami/kiteaudio/core/PcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/AudioSink;)V
 	public final fun encode (Lio/github/yuroyami/kiteaudio/core/PcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/AudioSink;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)V
 	public final fun encode (Lio/github/yuroyami/kiteaudio/core/PcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)[B
+	public final fun encode ([FLio/github/yuroyami/kiteaudio/core/AudioFormat;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;)[B
 	public final fun encode ([FLio/github/yuroyami/kiteaudio/core/AudioFormat;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)[B
+	public final fun encode ([ILio/github/yuroyami/kiteaudio/core/AudioFormat;ILio/github/yuroyami/kiteaudio/codec/EncodeTarget;)[B
 	public final fun encode ([ILio/github/yuroyami/kiteaudio/core/AudioFormat;ILio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)[B
 	public static synthetic fun encode$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/AudioSink;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;ILjava/lang/Object;)V
 	public static synthetic fun encode$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;ILjava/lang/Object;)[B
@@ -134,25 +142,36 @@ public final class io/github/yuroyami/kiteaudio/codec/AudioKodec {
 	public static synthetic fun encode$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/core/PcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;ILjava/lang/Object;)[B
 	public static synthetic fun encode$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[FLio/github/yuroyami/kiteaudio/core/AudioFormat;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;ILjava/lang/Object;)[B
 	public static synthetic fun encode$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[ILio/github/yuroyami/kiteaudio/core/AudioFormat;ILio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;ILjava/lang/Object;)[B
+	public final fun open (Lio/github/yuroyami/kiteaudio/codec/AudioSource;)Lio/github/yuroyami/kiteaudio/codec/AudioDecoder;
 	public final fun open (Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Lio/github/yuroyami/kiteaudio/codec/AudioDecoder;
+	public final fun open ([B)Lio/github/yuroyami/kiteaudio/codec/AudioDecoder;
 	public final fun open ([BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Lio/github/yuroyami/kiteaudio/codec/AudioDecoder;
 	public static synthetic fun open$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/AudioDecoder;
 	public static synthetic fun open$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/AudioDecoder;
+	public final fun probe (Lio/github/yuroyami/kiteaudio/codec/AudioSource;)Lio/github/yuroyami/kiteaudio/codec/AudioInfo;
 	public final fun probe (Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Lio/github/yuroyami/kiteaudio/codec/AudioInfo;
+	public final fun probe ([B)Lio/github/yuroyami/kiteaudio/codec/AudioInfo;
 	public final fun probe ([BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Lio/github/yuroyami/kiteaudio/codec/AudioInfo;
 	public static synthetic fun probe$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/AudioInfo;
 	public static synthetic fun probe$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/AudioInfo;
+	public final fun readTags (Lio/github/yuroyami/kiteaudio/codec/AudioSource;)Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;
 	public final fun readTags (Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;
+	public final fun readTags ([B)Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;
 	public final fun readTags ([BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;
 	public static synthetic fun readTags$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;
 	public static synthetic fun readTags$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;
 	public final fun sniff ([B)Lio/github/yuroyami/kiteaudio/codec/AudioContainer;
+	public final fun verifyFlacMd5 (Lio/github/yuroyami/kiteaudio/codec/AudioSource;)Ljava/lang/Boolean;
 	public final fun verifyFlacMd5 (Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Ljava/lang/Boolean;
+	public final fun verifyFlacMd5 ([B)Ljava/lang/Boolean;
 	public final fun verifyFlacMd5 ([BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;)Ljava/lang/Boolean;
 	public static synthetic fun verifyFlacMd5$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Ljava/lang/Boolean;
 	public static synthetic fun verifyFlacMd5$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Ljava/lang/Boolean;
+	public final fun writeTags (Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/AudioSink;)V
+	public final fun writeTags (Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/AudioSink;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;)V
 	public final fun writeTags (Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/AudioSink;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)V
-	public final synthetic fun writeTags ([BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;)[B
+	public final fun writeTags ([BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)[B
+	public final fun writeTags ([BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;)[B
 	public final fun writeTags ([BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)[B
 	public static synthetic fun writeTags$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/AudioSink;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)V
 	public static synthetic fun writeTags$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;ILjava/lang/Object;)[B
@@ -160,6 +179,7 @@ public final class io/github/yuroyami/kiteaudio/codec/AudioKodec {
 }
 
 public class io/github/yuroyami/kiteaudio/codec/AudioKodecException : java/lang/Exception {
+	public fun <init> (Ljava/lang/String;)V
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
@@ -186,6 +206,7 @@ public abstract interface class io/github/yuroyami/kiteaudio/codec/AudioSource :
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/AudioSourceException : io/github/yuroyami/kiteaudio/codec/AudioKodecException {
+	public fun <init> (Ljava/lang/String;)V
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
@@ -216,6 +237,7 @@ public final class io/github/yuroyami/kiteaudio/codec/ByteArrayAudioSink : io/gi
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/CorruptStreamException : io/github/yuroyami/kiteaudio/codec/AudioKodecException {
+	public fun <init> (Ljava/lang/String;)V
 	public fun <init> (Ljava/lang/String;J)V
 	public synthetic fun <init> (Ljava/lang/String;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getOffset ()J
@@ -224,14 +246,24 @@ public final class io/github/yuroyami/kiteaudio/codec/CorruptStreamException : i
 public final class io/github/yuroyami/kiteaudio/codec/DecodeOptions {
 	public static final field Companion Lio/github/yuroyami/kiteaudio/codec/DecodeOptions$Companion;
 	public fun <init> ()V
+	public fun <init> (Z)V
 	public fun <init> (ZZZIIJI)V
 	public synthetic fun <init> (ZZZIIJIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun checkAllocation (JLjava/lang/String;)V
+	public final fun checkStreamShape (II)V
 	public final fun checkStreamShape (IIJ)V
 	public static synthetic fun checkStreamShape$default (Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;IIJILjava/lang/Object;)V
+	public final fun copy ()Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
+	public final fun copy (Z)Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
+	public final fun copy (ZZ)Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
+	public final fun copy (ZZZ)Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
+	public final fun copy (ZZZI)Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
+	public final fun copy (ZZZII)Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
+	public final fun copy (ZZZIIJ)Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
 	public final fun copy (ZZZIIJI)Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
 	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ZZZIIJIILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
 	public final fun getAllowSlowSeek ()Z
+	public static final fun getDEFAULT ()Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;
 	public final fun getG722Mode ()I
 	public final fun getMaxAllocationBytes ()J
 	public final fun getMaxChannels ()I
@@ -274,6 +306,27 @@ public final class io/github/yuroyami/kiteaudio/codec/Dither$Tpdf : io/github/yu
 
 public final class io/github/yuroyami/kiteaudio/codec/EncodeTarget {
 	public static final field Companion Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;
+	public static final fun aiff ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun aiff (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun aiff (ILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun aiffALaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun aiffFloat ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun aiffFloat (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun aiffMuLaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun alac ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun alac (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun alac (ILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun au ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun au (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun au (ILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun auALaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun auFloat ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun auFloat (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun auMuLaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun flac ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun flac (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun flac (II)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun flac (IILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun getBitDepth ()I
 	public final fun getBitrate ()I
 	public final fun getBitrateMode ()Lio/github/yuroyami/kiteaudio/codec/BitrateMode;
@@ -282,44 +335,100 @@ public final class io/github/yuroyami/kiteaudio/codec/EncodeTarget {
 	public final fun getContainer ()Lio/github/yuroyami/kiteaudio/codec/AudioContainer;
 	public final fun getDither ()Lio/github/yuroyami/kiteaudio/codec/Dither;
 	public final fun getQuality ()Ljava/lang/Float;
+	public static final fun mp3 ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun mp3 (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun mp3 (IZ)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun mp3Vbr ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun mp3Vbr (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun mp3Vbr (IZ)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun opus ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun opus (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun opus (IZ)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun opus (IZZ)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun opus (IZZI)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public fun toString ()Ljava/lang/String;
+	public static final fun vorbis ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun vorbis (F)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wav ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wav (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wav (ILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavALaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavFloat ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavFloat (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavImaAdpcm ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavImaAdpcm (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavMsAdpcm ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavMsAdpcm (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavMuLaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavPack ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavPack (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavPack (II)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public static final fun wavPack (IILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion {
+	public final fun aiff ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun aiff (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun aiff (ILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun aiff$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;ILio/github/yuroyami/kiteaudio/codec/Dither;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun aiffALaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun aiffFloat ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun aiffFloat (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun aiffFloat$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun aiffMuLaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun alac ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun alac (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun alac (ILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun alac$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;ILio/github/yuroyami/kiteaudio/codec/Dither;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun au ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun au (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun au (ILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun au$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;ILio/github/yuroyami/kiteaudio/codec/Dither;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun auALaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun auFloat ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun auFloat (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun auFloat$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun auMuLaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun flac ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun flac (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun flac (II)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun flac (IILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun flac$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IILio/github/yuroyami/kiteaudio/codec/Dither;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun mp3 ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun mp3 (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun mp3 (IZ)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun mp3$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IZILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun mp3Vbr ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun mp3Vbr (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun mp3Vbr (IZ)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun mp3Vbr$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IZILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun opus ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun opus (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun opus (IZ)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun opus (IZZ)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun opus (IZZI)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun opus$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IZZIILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun vorbis ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun vorbis (F)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun vorbis$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;FILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun wav ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun wav (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun wav (ILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun wav$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;ILio/github/yuroyami/kiteaudio/codec/Dither;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun wavALaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun wavFloat ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun wavFloat (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun wavFloat$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun wavImaAdpcm ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun wavImaAdpcm (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun wavImaAdpcm$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun wavMsAdpcm ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun wavMsAdpcm (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun wavMsAdpcm$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun wavMuLaw ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun wavPack ()Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun wavPack (I)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
+	public final fun wavPack (II)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public final fun wavPack (IILio/github/yuroyami/kiteaudio/codec/Dither;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 	public static synthetic fun wavPack$default (Lio/github/yuroyami/kiteaudio/codec/EncodeTarget$Companion;IILio/github/yuroyami/kiteaudio/codec/Dither;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;
 }
@@ -355,6 +464,7 @@ public abstract interface class io/github/yuroyami/kiteaudio/codec/IntPcmSource 
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/IntPcmSourceKt {
+	public static final fun asIntPcmSource ([ILio/github/yuroyami/kiteaudio/core/AudioFormat;I)Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;
 	public static final fun asIntPcmSource ([ILio/github/yuroyami/kiteaudio/core/AudioFormat;II)Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;
 	public static synthetic fun asIntPcmSource$default ([ILio/github/yuroyami/kiteaudio/core/AudioFormat;IIILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;
 }
@@ -370,26 +480,41 @@ public final class io/github/yuroyami/kiteaudio/codec/LevelScan {
 
 public final class io/github/yuroyami/kiteaudio/codec/Levels {
 	public static final field INSTANCE Lio/github/yuroyami/kiteaudio/codec/Levels;
+	public final fun applyGain ([FID)[F
+	public final fun applyGain ([FIDI)[F
 	public final fun applyGain ([FIDII)[F
 	public static synthetic fun applyGain$default (Lio/github/yuroyami/kiteaudio/codec/Levels;[FIDIIILjava/lang/Object;)[F
+	public final fun fadeIn ([FIII)[F
 	public final fun fadeIn ([FIIILio/github/yuroyami/kiteaudio/codec/FadeCurve;)[F
 	public static synthetic fun fadeIn$default (Lio/github/yuroyami/kiteaudio/codec/Levels;[FIIILio/github/yuroyami/kiteaudio/codec/FadeCurve;ILjava/lang/Object;)[F
+	public final fun fadeOut ([FIII)[F
 	public final fun fadeOut ([FIIILio/github/yuroyami/kiteaudio/codec/FadeCurve;)[F
 	public static synthetic fun fadeOut$default (Lio/github/yuroyami/kiteaudio/codec/Levels;[FIIILio/github/yuroyami/kiteaudio/codec/FadeCurve;ILjava/lang/Object;)[F
+	public final fun findSilence ([FI)Lio/github/yuroyami/kiteaudio/codec/SilenceBounds;
+	public final fun findSilence ([FID)Lio/github/yuroyami/kiteaudio/codec/SilenceBounds;
+	public final fun findSilence ([FIDI)Lio/github/yuroyami/kiteaudio/codec/SilenceBounds;
 	public final fun findSilence ([FIDII)Lio/github/yuroyami/kiteaudio/codec/SilenceBounds;
 	public static synthetic fun findSilence$default (Lio/github/yuroyami/kiteaudio/codec/Levels;[FIDIIILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/SilenceBounds;
+	public final fun scan ([FI)Lio/github/yuroyami/kiteaudio/codec/LevelScan;
+	public final fun scan ([FII)Lio/github/yuroyami/kiteaudio/codec/LevelScan;
+	public final fun scan ([FIII)Lio/github/yuroyami/kiteaudio/codec/LevelScan;
 	public final fun scan ([FIIIF)Lio/github/yuroyami/kiteaudio/codec/LevelScan;
 	public static synthetic fun scan$default (Lio/github/yuroyami/kiteaudio/codec/Levels;[FIIIFILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/LevelScan;
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/LoudnessMeter {
 	public static final field Companion Lio/github/yuroyami/kiteaudio/codec/LoudnessMeter$Companion;
+	public fun <init> (II)V
 	public fun <init> (IIZ)V
 	public synthetic fun <init> (IIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ILio/github/yuroyami/kiteaudio/core/ChannelLayout;)V
 	public fun <init> (ILio/github/yuroyami/kiteaudio/core/ChannelLayout;Z)V
 	public synthetic fun <init> (ILio/github/yuroyami/kiteaudio/core/ChannelLayout;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun add ([F)V
+	public final fun add ([FI)V
 	public final fun add ([FII)V
 	public static synthetic fun add$default (Lio/github/yuroyami/kiteaudio/codec/LoudnessMeter;[FIIILjava/lang/Object;)V
+	public static final fun albumReplayGain (Ljava/util/List;)Ljava/util/List;
 	public final fun finish ()V
 	public final fun getIntegratedLoudness ()D
 	public final fun getLayout ()Lio/github/yuroyami/kiteaudio/core/ChannelLayout;
@@ -409,6 +534,7 @@ public final class io/github/yuroyami/kiteaudio/codec/LoudnessMeter$Companion {
 
 public final class io/github/yuroyami/kiteaudio/codec/OpusPacketDecoder {
 	public fun <init> ()V
+	public fun <init> (I)V
 	public fun <init> (II)V
 	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun conceal (I[F)I
@@ -421,6 +547,10 @@ public final class io/github/yuroyami/kiteaudio/codec/OpusPacketEncoder {
 	public static final field Companion Lio/github/yuroyami/kiteaudio/codec/OpusPacketEncoder$Companion;
 	public static final field MAX_PACKET_BYTES I
 	public fun <init> ()V
+	public fun <init> (I)V
+	public fun <init> (II)V
+	public fun <init> (III)V
+	public fun <init> (IIII)V
 	public fun <init> (IIIIZ)V
 	public synthetic fun <init> (IIIIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun encode ([FI[B)I
@@ -434,32 +564,45 @@ public final class io/github/yuroyami/kiteaudio/codec/OpusPacketEncoder$Companio
 public final class io/github/yuroyami/kiteaudio/codec/Pcm {
 	public static final field INSTANCE Lio/github/yuroyami/kiteaudio/codec/Pcm;
 	public final fun applyChannelGains ([FI[F)[F
+	public final fun clampInPlace ([F)[F
 	public final fun clampInPlace ([FI)[F
 	public static synthetic fun clampInPlace$default (Lio/github/yuroyami/kiteaudio/codec/Pcm;[FIILjava/lang/Object;)[F
 	public final fun deinterleave ([FII)[[F
+	public final fun floatFromInt ([II)[F
+	public final fun floatFromInt ([III)[F
 	public final fun floatFromInt ([III[F)[F
 	public static synthetic fun floatFromInt$default (Lio/github/yuroyami/kiteaudio/codec/Pcm;[III[FILjava/lang/Object;)[F
+	public final fun intFromFloat ([FI)[I
+	public final fun intFromFloat ([FII)[I
+	public final fun intFromFloat ([FII[I)[I
 	public final fun intFromFloat ([FII[ILio/github/yuroyami/kiteaudio/codec/Dither;)[I
 	public static synthetic fun intFromFloat$default (Lio/github/yuroyami/kiteaudio/codec/Pcm;[FII[ILio/github/yuroyami/kiteaudio/codec/Dither;ILjava/lang/Object;)[I
+	public final fun interleave ([[FI)[F
 	public final fun interleave ([[FI[F)[F
 	public static synthetic fun interleave$default (Lio/github/yuroyami/kiteaudio/codec/Pcm;[[FI[FILjava/lang/Object;)[F
 	public final fun maxValueOf (I)I
+	public final fun midSideToStereo ([FI)[F
 	public final fun midSideToStereo ([FI[F)[F
 	public static synthetic fun midSideToStereo$default (Lio/github/yuroyami/kiteaudio/codec/Pcm;[FI[FILjava/lang/Object;)[F
 	public final fun minValueOf (I)I
+	public final fun mixChannels ([FILio/github/yuroyami/kiteaudio/core/ChannelLayout;Lio/github/yuroyami/kiteaudio/core/ChannelLayout;)[F
 	public final fun mixChannels ([FILio/github/yuroyami/kiteaudio/core/ChannelLayout;Lio/github/yuroyami/kiteaudio/core/ChannelLayout;[F)[F
 	public static synthetic fun mixChannels$default (Lio/github/yuroyami/kiteaudio/codec/Pcm;[FILio/github/yuroyami/kiteaudio/core/ChannelLayout;Lio/github/yuroyami/kiteaudio/core/ChannelLayout;[FILjava/lang/Object;)[F
 	public final fun mixMatrix (Lio/github/yuroyami/kiteaudio/core/ChannelLayout;Lio/github/yuroyami/kiteaudio/core/ChannelLayout;)[[F
+	public final fun remapChannels ([FILio/github/yuroyami/kiteaudio/core/ChannelLayout;Lio/github/yuroyami/kiteaudio/core/ChannelLayout;)[F
 	public final fun remapChannels ([FILio/github/yuroyami/kiteaudio/core/ChannelLayout;Lio/github/yuroyami/kiteaudio/core/ChannelLayout;[F)[F
 	public static synthetic fun remapChannels$default (Lio/github/yuroyami/kiteaudio/codec/Pcm;[FILio/github/yuroyami/kiteaudio/core/ChannelLayout;Lio/github/yuroyami/kiteaudio/core/ChannelLayout;[FILjava/lang/Object;)[F
+	public final fun resample ([FIII)[F
 	public final fun resample ([FIIILio/github/yuroyami/kiteaudio/codec/ResampleQuality;)[F
 	public static synthetic fun resample$default (Lio/github/yuroyami/kiteaudio/codec/Pcm;[FIIILio/github/yuroyami/kiteaudio/codec/ResampleQuality;ILjava/lang/Object;)[F
 	public final fun scaleOf (I)D
+	public final fun stereoToMidSide ([FI)[F
 	public final fun stereoToMidSide ([FI[F)[F
 	public static synthetic fun stereoToMidSide$default (Lio/github/yuroyami/kiteaudio/codec/Pcm;[FI[FILjava/lang/Object;)[F
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/PcmSourceKt {
+	public static final fun asPcmSource ([FLio/github/yuroyami/kiteaudio/core/AudioFormat;)Lio/github/yuroyami/kiteaudio/core/PcmSource;
 	public static final fun asPcmSource ([FLio/github/yuroyami/kiteaudio/core/AudioFormat;I)Lio/github/yuroyami/kiteaudio/core/PcmSource;
 	public static synthetic fun asPcmSource$default ([FLio/github/yuroyami/kiteaudio/core/AudioFormat;IILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/core/PcmSource;
 }
@@ -473,8 +616,10 @@ public final class io/github/yuroyami/kiteaudio/codec/ResampleQuality : java/lan
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/Resampler {
+	public fun <init> (III)V
 	public fun <init> (IIILio/github/yuroyami/kiteaudio/codec/ResampleQuality;)V
 	public synthetic fun <init> (IIILio/github/yuroyami/kiteaudio/codec/ResampleQuality;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun flush ([F)I
 	public final fun flush ([FI)I
 	public static synthetic fun flush$default (Lio/github/yuroyami/kiteaudio/codec/Resampler;[FIILjava/lang/Object;)I
 	public final fun getChannels ()I
@@ -491,10 +636,15 @@ public final class io/github/yuroyami/kiteaudio/codec/Signals {
 	public static final field INSTANCE Lio/github/yuroyami/kiteaudio/codec/Signals;
 	public final fun dbToLinear (D)D
 	public final fun silence (II)[F
+	public final fun sine (IIID)[F
+	public final fun sine (IIIDF)[F
 	public final fun sine (IIIDFD)[F
 	public static synthetic fun sine$default (Lio/github/yuroyami/kiteaudio/codec/Signals;IIIDFDILjava/lang/Object;)[F
+	public final fun square (IIID)[F
 	public final fun square (IIIDF)[F
 	public static synthetic fun square$default (Lio/github/yuroyami/kiteaudio/codec/Signals;IIIDFILjava/lang/Object;)[F
+	public final fun whiteNoise (II)[F
+	public final fun whiteNoise (IIF)[F
 	public final fun whiteNoise (IIFI)[F
 	public static synthetic fun whiteNoise$default (Lio/github/yuroyami/kiteaudio/codec/Signals;IIFIILjava/lang/Object;)[F
 }
@@ -506,12 +656,14 @@ public final class io/github/yuroyami/kiteaudio/codec/SilenceBounds {
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/TruncatedStreamException : io/github/yuroyami/kiteaudio/codec/AudioKodecException {
+	public fun <init> (Ljava/lang/String;)V
 	public fun <init> (Ljava/lang/String;J)V
 	public synthetic fun <init> (Ljava/lang/String;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getOffset ()J
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/UnsupportedFeatureException : io/github/yuroyami/kiteaudio/codec/AudioKodecException {
+	public fun <init> (Ljava/lang/String;)V
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getFeature ()Ljava/lang/String;
@@ -525,12 +677,17 @@ public final class io/github/yuroyami/kiteaudio/codec/UnsupportedFormatException
 public final class io/github/yuroyami/kiteaudio/codec/WaveformReducer {
 	public static final field Companion Lio/github/yuroyami/kiteaudio/codec/WaveformReducer$Companion;
 	public fun <init> (II)V
+	public static final fun bucketCount (JI)J
 	public final fun finish ()V
 	public final fun getAvailableBuckets ()I
 	public final fun getChannels ()I
 	public final fun getFramesPerBucket ()I
+	public final fun pull ([F[F[F)I
+	public final fun pull ([F[F[FI)I
 	public final fun pull ([F[F[FII)I
 	public static synthetic fun pull$default (Lio/github/yuroyami/kiteaudio/codec/WaveformReducer;[F[F[FIIILjava/lang/Object;)I
+	public final fun push ([F)V
+	public final fun push ([FI)V
 	public final fun push ([FII)V
 	public static synthetic fun push$default (Lio/github/yuroyami/kiteaudio/codec/WaveformReducer;[FIIILjava/lang/Object;)V
 	public final fun reset ()V
@@ -563,6 +720,7 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/PictureType : java/lan
 	public static final field PUBLISHER_LOGO Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;
 	public static final field RECORDING_LOCATION Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;
 	public static final field SCREEN_CAPTURE Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;
+	public static final fun fromCode (I)Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;
 	public static fun values ()[Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;
@@ -584,6 +742,11 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/RawTagBlock {
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/tag/RawTagEntry {
+	public fun <init> (Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;[B)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;[BLjava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;)V
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;Ljava/lang/Integer;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
@@ -603,6 +766,7 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/RawTags {
 	public final fun blocksOf (Lio/github/yuroyami/kiteaudio/codec/tag/TagFormat;)Ljava/util/List;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBlocks ()Ljava/util/List;
+	public static final fun getEMPTY ()Lio/github/yuroyami/kiteaudio/codec/tag/RawTags;
 	public final fun getFormats ()Ljava/util/List;
 	public fun hashCode ()I
 }
@@ -613,6 +777,10 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/RawTags$Companion {
 
 public final class io/github/yuroyami/kiteaudio/codec/tag/ReplayGain {
 	public fun <init> ()V
+	public fun <init> (Ljava/lang/Double;)V
+	public fun <init> (Ljava/lang/Double;Ljava/lang/Double;)V
+	public fun <init> (Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;)V
+	public fun <init> (Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;)V
 	public fun <init> (Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Z)V
 	public synthetic fun <init> (Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;Ljava/lang/Double;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
@@ -628,6 +796,10 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/ReplayGain {
 
 public final class io/github/yuroyami/kiteaudio/codec/tag/TagBundle {
 	public static final field Companion Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle$Companion;
+	public fun <init> (Ljava/util/Map;)V
+	public fun <init> (Ljava/util/Map;Ljava/util/List;)V
+	public fun <init> (Ljava/util/Map;Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Ljava/util/Map;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kiteaudio/codec/tag/ReplayGain;)V
 	public fun <init> (Ljava/util/Map;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kiteaudio/codec/tag/ReplayGain;Lio/github/yuroyami/kiteaudio/codec/tag/RawTags;)V
 	public synthetic fun <init> (Ljava/util/Map;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kiteaudio/codec/tag/ReplayGain;Lio/github/yuroyami/kiteaudio/codec/tag/RawTags;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun all (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;)Ljava/util/List;
@@ -638,6 +810,7 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagBundle {
 	public final fun getChapters ()Ljava/util/List;
 	public final fun getCover ()Lio/github/yuroyami/kiteaudio/codec/tag/TagPicture;
 	public final fun getCustom ()Ljava/util/Map;
+	public static final fun getEMPTY ()Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;
 	public final fun getFields ()Ljava/util/Map;
 	public final fun getPictures ()Ljava/util/List;
 	public final fun getRaw ()Lio/github/yuroyami/kiteaudio/codec/tag/RawTags;
@@ -653,8 +826,16 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagBundle$Companion {
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/tag/TagChapter {
+	public fun <init> (Ljava/lang/String;J)V
+	public fun <init> (Ljava/lang/String;JJ)V
+	public fun <init> (Ljava/lang/String;JJLjava/lang/String;)V
 	public fun <init> (Ljava/lang/String;JJLjava/lang/String;Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/lang/String;JJLjava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun copy ()Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;
+	public final fun copy (Ljava/lang/String;)Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;
+	public final fun copy (Ljava/lang/String;J)Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;
+	public final fun copy (Ljava/lang/String;JJ)Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;
+	public final fun copy (Ljava/lang/String;JJLjava/lang/String;)Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;
 	public final fun copy (Ljava/lang/String;JJLjava/lang/String;Ljava/util/List;)Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;
 	public static synthetic fun copy$default (Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;Ljava/lang/String;JJLjava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kiteaudio/codec/tag/TagChapter;
 	public fun equals (Ljava/lang/Object;)Z
@@ -675,6 +856,7 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagEditor {
 	public final fun remove (Lio/github/yuroyami/kiteaudio/codec/tag/TagField;Ljava/lang/String;)V
 	public final fun removeCustom (Ljava/lang/String;)V
 	public final fun removePicture (Lio/github/yuroyami/kiteaudio/codec/tag/TagPicture;)V
+	public final fun removePictures ()V
 	public final fun removePictures (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;)V
 	public static synthetic fun removePictures$default (Lio/github/yuroyami/kiteaudio/codec/tag/TagEditor;Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;ILjava/lang/Object;)V
 	public final fun removeRaw (Lkotlin/jvm/functions/Function1;)V
@@ -764,8 +946,14 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagFormat : java/lang/
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/tag/TagPicture {
+	public fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;Ljava/lang/String;Ljava/lang/String;[B)V
+	public fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;Ljava/lang/String;Ljava/lang/String;[BI)V
+	public fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;Ljava/lang/String;Ljava/lang/String;[BII)V
+	public fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;Ljava/lang/String;Ljava/lang/String;[BIII)V
 	public fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;Ljava/lang/String;Ljava/lang/String;[BIIII)V
 	public synthetic fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;Ljava/lang/String;Ljava/lang/String;[BIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/yuroyami/kiteaudio/codec/tag/PictureType;Ljava/lang/String;[B)V
+	public fun <init> (Ljava/lang/String;[B)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBytes ()[B
 	public final fun getColourCount ()I
@@ -782,8 +970,11 @@ public final class io/github/yuroyami/kiteaudio/codec/tag/TagPicture {
 public final class io/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions {
 	public static final field Companion Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions$Companion;
 	public fun <init> ()V
+	public fun <init> (I)V
 	public fun <init> (IIZLjava/util/Set;)V
 	public synthetic fun <init> (IIZLjava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/Set;)V
+	public static final fun getDEFAULT ()Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;
 	public final fun getFormats ()Ljava/util/Set;
 	public final fun getId3Version ()I
 	public final fun getKeepId3v1 ()Z

@@ -1,5 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import kotlin.jvm.JvmOverloads
+import kotlin.jvm.JvmStatic
 import kotlin.math.sqrt
 
 /**
@@ -18,7 +20,7 @@ import kotlin.math.sqrt
  * blocks: one block or many give identical buckets. A sample that is not a
  * finite number counts as zero.
  */
-public class WaveformReducer(
+public class WaveformReducer @Throws(IllegalArgumentException::class) public constructor(
     public val channels: Int,
     public val framesPerBucket: Int,
 ) {
@@ -50,6 +52,8 @@ public class WaveformReducer(
     }
 
     /** Adds [frameCount] frames of interleaved [samples], from frame [offset]. */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun push(samples: FloatArray, offset: Int = 0, frameCount: Int = samples.size / channels - offset) {
         check(!finished) { "this reducer was finished" }
         require(offset >= 0 && frameCount >= 0) { "offset and frameCount must not be negative" }
@@ -88,6 +92,8 @@ public class WaveformReducer(
      * Moves up to [maxBuckets] finished buckets into [min], [max] and [rms],
      * each by bucket then channel from bucket [offset], and returns how many.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun pull(min: FloatArray, max: FloatArray, rms: FloatArray, offset: Int = 0, maxBuckets: Int = Int.MAX_VALUE): Int {
         require(offset >= 0 && maxBuckets >= 0) { "offset and maxBuckets must not be negative" }
         val room = minOf(min.size, max.size, rms.size) / channels - offset
@@ -159,6 +165,8 @@ public class WaveformReducer(
          * last one partly filled, so a canvas can be sized before any audio
          * is read. [AudioInfo.durationFrames] gives the frame count of a file.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
         public fun bucketCount(totalFrames: Long, framesPerBucket: Int): Long {
             require(totalFrames >= 0) { "totalFrames must not be negative, was $totalFrames" }
             require(framesPerBucket > 0) { "framesPerBucket must be positive, was $framesPerBucket" }

@@ -237,6 +237,12 @@
 - Vorbis encodes single instruments, drums and speech much smaller. Twelve rendered items at the default quality
   take 88 kbit/s in the mean, down from 134, with less than half the measured error, and quality 0 now takes
   half of that. The files differ from those of earlier versions.
+- Every function of the codec and its file module that can fail says so with `@Throws`. A bad file
+  no longer ends a Swift program, where these are now `throws` methods and need `try`, and Java can
+  catch `AudioKodecException`. Java code that ignored it has to handle it now.
+- Java callers can leave out default arguments and reach the factories and constants of companions
+  without `Companion`: `AudioKodec.INSTANCE.decode(file)`, `new DecodeOptions(true)`,
+  `EncodeTarget.flac()`.
 
 ## 0.4.0 - 2026-12-05
 

@@ -486,7 +486,9 @@ final class io.github.yuroyami.kiteaudio.codec.tag/TagPicture { // io.github.yur
 }
 
 final class io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions { // io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions|null[0]
+    constructor <init>(kotlin.collections/Set<io.github.yuroyami.kiteaudio.codec.tag/TagFormat>?) // io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions.<init>|<init>(kotlin.collections.Set<io.github.yuroyami.kiteaudio.codec.tag.TagFormat>?){}[0]
     constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/Set<io.github.yuroyami.kiteaudio.codec.tag/TagFormat>? = ...) // io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.collections.Set<io.github.yuroyami.kiteaudio.codec.tag.TagFormat>?){}[0]
+    constructor <init>(kotlin/Int) // io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions.<init>|<init>(kotlin.Int){}[0]
 
     final val formats // io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions.formats|{}formats[0]
         final fun <get-formats>(): kotlin.collections/Set<io.github.yuroyami.kiteaudio.codec.tag/TagFormat>? // io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions.formats.<get-formats>|<get-formats>(){}[0]
@@ -584,6 +586,7 @@ final class io.github.yuroyami.kiteaudio.codec/CorruptStreamException : io.githu
 
 final class io.github.yuroyami.kiteaudio.codec/DecodeOptions { // io.github.yuroyami.kiteaudio.codec/DecodeOptions|null[0]
     constructor <init>(kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Int = ...) // io.github.yuroyami.kiteaudio.codec/DecodeOptions.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Int){}[0]
+    constructor <init>(kotlin/Boolean) // io.github.yuroyami.kiteaudio.codec/DecodeOptions.<init>|<init>(kotlin.Boolean){}[0]
 
     final val allowSlowSeek // io.github.yuroyami.kiteaudio.codec/DecodeOptions.allowSlowSeek|{}allowSlowSeek[0]
         final fun <get-allowSlowSeek>(): kotlin/Boolean // io.github.yuroyami.kiteaudio.codec/DecodeOptions.allowSlowSeek.<get-allowSlowSeek>|<get-allowSlowSeek>(){}[0]

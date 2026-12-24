@@ -1,5 +1,8 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import kotlin.jvm.JvmOverloads
+import kotlin.jvm.JvmStatic
+
 /**
  * What to write, and how.
  *
@@ -60,6 +63,9 @@ public class EncodeTarget private constructor(
          * what the format requires. [dither] is worth setting when the source
          * is float or a deeper integer than the target.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun wav(bitDepth: Int = 16, dither: Dither = Dither.None): EncodeTarget {
             require(bitDepth == 8 || bitDepth == 16 || bitDepth == 24 || bitDepth == 32) {
                 "PCM in WAV is 8, 16, 24 or 32 bits, not $bitDepth"
@@ -68,6 +74,9 @@ public class EncodeTarget private constructor(
         }
 
         /** WAV holding IEEE float samples, 32 or 64 bits. */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun wavFloat(bitDepth: Int = 32): EncodeTarget {
             require(bitDepth == 32 || bitDepth == 64) {
                 "float in WAV is 32 or 64 bits, not $bitDepth"
@@ -76,10 +85,12 @@ public class EncodeTarget private constructor(
         }
 
         /** WAV holding G.711 mu-law, the coding North American telephony uses. */
+        @JvmStatic
         public fun wavMuLaw(): EncodeTarget =
             EncodeTarget(AudioContainer.WAV, AudioCodec.MU_LAW, 8, 0, Dither.None)
 
         /** WAV holding G.711 A-law, the coding the rest of the world uses. */
+        @JvmStatic
         public fun wavALaw(): EncodeTarget =
             EncodeTarget(AudioContainer.WAV, AudioCodec.A_LAW, 8, 0, Dither.None)
 
@@ -91,6 +102,9 @@ public class EncodeTarget private constructor(
          * four-byte groups per channel. Zero, the default, chooses a valid
          * size close to 1024 bytes after the channel count is known.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun wavImaAdpcm(blockAlign: Int = 0): EncodeTarget {
             require(blockAlign == 0 || blockAlign in 8..0xFFFF) {
                 "an IMA ADPCM block is 8..65535 bytes, or 0 for automatic; not $blockAlign"
@@ -104,6 +118,9 @@ public class EncodeTarget private constructor(
          * WAV holding Microsoft ADPCM, at the same size as IMA with a
          * slightly better predictor.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun wavMsAdpcm(blockAlign: Int = 1024): EncodeTarget {
             require(blockAlign in 15..0xFFFF) {
                 "a Microsoft ADPCM block is 15..65535 bytes, not $blockAlign"
@@ -114,6 +131,9 @@ public class EncodeTarget private constructor(
         }
 
         /** AIFF holding big-endian integer PCM at [bitDepth] bits. */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun aiff(bitDepth: Int = 16, dither: Dither = Dither.None): EncodeTarget {
             require(bitDepth == 8 || bitDepth == 16 || bitDepth == 24 || bitDepth == 32) {
                 "PCM in AIFF is 8, 16, 24 or 32 bits, not $bitDepth"
@@ -127,6 +147,9 @@ public class EncodeTarget private constructor(
          * Float samples need the AIFF-C form, because plain AIFF has no way
          * to say the samples are not integers.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun aiffFloat(bitDepth: Int = 32): EncodeTarget {
             require(bitDepth == 32 || bitDepth == 64) {
                 "float in AIFF-C is 32 or 64 bits, not $bitDepth"
@@ -135,14 +158,19 @@ public class EncodeTarget private constructor(
         }
 
         /** AIFF-C holding G.711 mu-law. */
+        @JvmStatic
         public fun aiffMuLaw(): EncodeTarget =
             EncodeTarget(AudioContainer.AIFF, AudioCodec.MU_LAW, 8, 0, Dither.None)
 
         /** AIFF-C holding G.711 A-law. */
+        @JvmStatic
         public fun aiffALaw(): EncodeTarget =
             EncodeTarget(AudioContainer.AIFF, AudioCodec.A_LAW, 8, 0, Dither.None)
 
         /** AU holding big-endian integer PCM at [bitDepth] bits. */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun au(bitDepth: Int = 16, dither: Dither = Dither.None): EncodeTarget {
             require(bitDepth == 8 || bitDepth == 16 || bitDepth == 24 || bitDepth == 32) {
                 "PCM in AU is 8, 16, 24 or 32 bits, not $bitDepth"
@@ -151,6 +179,9 @@ public class EncodeTarget private constructor(
         }
 
         /** AU holding IEEE float samples. */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun auFloat(bitDepth: Int = 32): EncodeTarget {
             require(bitDepth == 32 || bitDepth == 64) {
                 "float in AU is 32 or 64 bits, not $bitDepth"
@@ -159,10 +190,12 @@ public class EncodeTarget private constructor(
         }
 
         /** AU holding G.711 mu-law, which is what the format was built for. */
+        @JvmStatic
         public fun auMuLaw(): EncodeTarget =
             EncodeTarget(AudioContainer.AU, AudioCodec.MU_LAW, 8, 0, Dither.None)
 
         /** AU holding G.711 A-law. */
+        @JvmStatic
         public fun auALaw(): EncodeTarget =
             EncodeTarget(AudioContainer.AU, AudioCodec.A_LAW, 8, 0, Dither.None)
 
@@ -179,6 +212,9 @@ public class EncodeTarget private constructor(
          * Reducing depth is the only lossy step in writing a FLAC file, and it
          * happens before the coding rather than inside it.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun flac(
             bitDepth: Int = 16,
             effort: Int = 5,
@@ -232,6 +268,9 @@ public class EncodeTarget private constructor(
          * sources are refused; pass float PCM. Like any lossy coding it does
          * not return the input exactly.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun opus(
             bitrate: Int = 128_000,
             vbr: Boolean = true,
@@ -274,6 +313,9 @@ public class EncodeTarget private constructor(
          * APEv2 tag after the audio. [dither] applies when the source is
          * float or deeper than [bitDepth].
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun wavPack(
             bitDepth: Int = 16,
             effort: Int = 1,
@@ -301,6 +343,9 @@ public class EncodeTarget private constructor(
          * list and chapters into a Nero `chpl` list. [dither] applies when the
          * source is float or deeper than [bitDepth].
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun alac(bitDepth: Int = 16, dither: Dither = Dither.None): EncodeTarget {
             require(bitDepth == 16 || bitDepth == 20 || bitDepth == 24 || bitDepth == 32) {
                 "AudioKodec writes 16, 20, 24 or 32-bit ALAC, not $bitDepth"
@@ -323,6 +368,9 @@ public class EncodeTarget private constructor(
          * length is exactly the source's. Tags go into the Vorbis comment
          * header, pictures included; chapters are refused.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun vorbis(quality: Float = 4f): EncodeTarget {
             require(quality in 0f..10f) { "the Vorbis quality is 0 to 10, not $quality" }
             return EncodeTarget(AudioContainer.OGG, AudioCodec.VORBIS, 0, 0, Dither.None, quality)
@@ -354,6 +402,9 @@ public class EncodeTarget private constructor(
          * past full scale keep their level, and a NaN becomes silence. See
          * `docs/encoding.md` for what each bitrate measured.
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun mp3(bitrate: Int = 192_000, jointStereo: Boolean = true): EncodeTarget {
             require(bitrate % 1_000 == 0 && bitrate / 1_000 in MP3_BITRATES) {
                 "an MP3 bit rate is one of ${MP3_BITRATES.joinToString()} kbit/s, not $bitrate bit/s"
@@ -377,6 +428,9 @@ public class EncodeTarget private constructor(
          * frame count, a seek table and the gapless numbers. Everything else
          * is as for [mp3].
          */
+        @JvmStatic
+        @Throws(IllegalArgumentException::class)
+        @JvmOverloads
         public fun mp3Vbr(quality: Int = 3, jointStereo: Boolean = true): EncodeTarget {
             require(quality in 0..9) { "the MP3 VBR quality is 0 to 9, not $quality" }
             return EncodeTarget(

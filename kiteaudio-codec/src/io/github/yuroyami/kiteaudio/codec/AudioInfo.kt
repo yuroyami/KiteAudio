@@ -11,7 +11,7 @@ import io.github.yuroyami.kiteaudio.core.AudioFormat
  * sample payload is never decoded by probing. [AudioDecoder.info] may refine
  * the duration when opening needs a packet decoded, as CAF ALAC does.
  */
-public class AudioInfo(
+public class AudioInfo @Throws(IllegalArgumentException::class) public constructor(
     /** The container the file is wrapped in. */
     public val container: AudioContainer,
     /** The coding of the samples inside it. */

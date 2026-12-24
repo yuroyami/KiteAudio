@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import kotlin.jvm.JvmOverloads
 import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.sin
@@ -12,6 +13,8 @@ import kotlin.random.Random
 public object Signals {
 
     /** [frames] frames of a sine of [frequency] Hz at [amplitude], starting at [phase] radians. */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun sine(
         frames: Int,
         channels: Int,
@@ -27,6 +30,8 @@ public object Signals {
      * [frames] frames of a square wave of [frequency] Hz at [amplitude]: the
      * first half of each period high, the second low, so it starts high.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun square(
         frames: Int,
         channels: Int,
@@ -42,6 +47,8 @@ public object Signals {
      * [frames] frames of white noise, uniform between -[amplitude] and
      * [amplitude], independent in each channel, the same for the same [seed].
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun whiteNoise(frames: Int, channels: Int, amplitude: Float = 1f, seed: Int = 0): FloatArray {
         val out = allocate(frames, channels)
         val random = Random(seed)
@@ -50,6 +57,7 @@ public object Signals {
     }
 
     /** [frames] frames of silence. */
+    @Throws(IllegalArgumentException::class)
     public fun silence(frames: Int, channels: Int): FloatArray = allocate(frames, channels)
 
     /** A level in decibels relative to full scale, as a linear amplitude. */

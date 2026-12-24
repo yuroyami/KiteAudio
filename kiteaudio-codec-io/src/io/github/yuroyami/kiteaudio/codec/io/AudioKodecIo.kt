@@ -12,6 +12,7 @@ import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readByteArray
+import kotlin.jvm.JvmOverloads
 
 /**
  * Bridges AudioKodec to kotlinx-io.
@@ -29,6 +30,8 @@ import kotlinx.io.readByteArray
  * unexpectedly large file from becoming an unexpectedly large allocation. The
  * source is closed once it has been read.
  */
+@Throws(AudioKodecException::class, IOException::class, IllegalArgumentException::class)
+@JvmOverloads
 public fun RawSource.readAudioSource(maxBytes: Long = 512L * 1024 * 1024): AudioSource {
     require(maxBytes >= 0) { "maxBytes must not be negative, was $maxBytes" }
     val bytes = buffered().use { source ->
@@ -67,6 +70,8 @@ public fun RawSource.readAudioSource(maxBytes: Long = 512L * 1024 * 1024): Audio
  * The default ceiling is 512 MiB. Use [openAudioSource] for a seekable file
  * handle whose memory use is independent of file size.
  */
+@Throws(AudioKodecException::class, IOException::class, IllegalArgumentException::class)
+@JvmOverloads
 public fun Path.readAudioSource(maxBytes: Long = 512L * 1024 * 1024): AudioSource =
     SystemFileSystem.source(this).readAudioSource(maxBytes)
 

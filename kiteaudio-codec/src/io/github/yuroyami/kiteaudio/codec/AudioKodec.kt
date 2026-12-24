@@ -35,6 +35,7 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagWriteOptions
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import io.github.yuroyami.kiteaudio.core.PcmSource
+import kotlin.jvm.JvmOverloads
 
 /**
  * The entry point to AudioKodec.
@@ -48,6 +49,7 @@ import io.github.yuroyami.kiteaudio.core.PcmSource
  * println("${audio.format.sampleRate} Hz, ${audio.durationSeconds} s")
  * ```
  */
+@OptIn(ExperimentalVersionOverloading::class)
 public object AudioKodec {
 
     /** Recommended initial [sniff] window. Leading metadata can require more bytes. */
@@ -83,6 +85,8 @@ public object AudioKodec {
      *
      * The source is not closed.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun probe(source: AudioSource, options: DecodeOptions = DecodeOptions.DEFAULT): AudioInfo {
         val detected = containerOf(SourceReader(source, options))
         val reader = detected.reader
@@ -108,6 +112,8 @@ public object AudioKodec {
     }
 
     /** Reads what an in-memory file's header says. */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun probe(bytes: ByteArray, options: DecodeOptions = DecodeOptions.DEFAULT): AudioInfo =
         probe(bytes.asAudioSource(), options)
 
@@ -123,6 +129,8 @@ public object AudioKodec {
      * Opening CAF ALAC decodes its final packet once to resolve a possibly
      * overstated packet-table duration; [probe] reports the metadata value.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun open(
         source: AudioSource,
         options: DecodeOptions = DecodeOptions.DEFAULT,
@@ -178,6 +186,8 @@ public object AudioKodec {
     }
 
     /** Opens a decoder over an in-memory file. */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun open(
         bytes: ByteArray,
         options: DecodeOptions = DecodeOptions.DEFAULT,
@@ -194,6 +204,8 @@ public object AudioKodec {
      * The source is closed when decoding finishes, whether or not it
      * succeeded. Use [probe] when you want to keep reading from it afterwards.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun decode(
         source: AudioSource,
         options: DecodeOptions = DecodeOptions.DEFAULT,
@@ -259,6 +271,8 @@ public object AudioKodec {
     }
 
     /** Decodes a whole in-memory file. */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun decode(
         bytes: ByteArray,
         options: DecodeOptions = DecodeOptions.DEFAULT,
@@ -278,6 +292,8 @@ public object AudioKodec {
      * The source is closed when verification finishes, whether or not it
      * succeeds.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun verifyFlacMd5(
         source: AudioSource,
         options: DecodeOptions = DecodeOptions.DEFAULT,
@@ -297,6 +313,8 @@ public object AudioKodec {
     }
 
     /** Checks an in-memory FLAC file against the MD5 its encoder stored. */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun verifyFlacMd5(
         bytes: ByteArray,
         options: DecodeOptions = DecodeOptions.DEFAULT,
@@ -316,6 +334,8 @@ public object AudioKodec {
      *
      * The source is not closed.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun readTags(source: AudioSource, options: DecodeOptions = DecodeOptions.DEFAULT): TagBundle {
         val reader = SourceReader(source, options)
         val detected = try {
@@ -337,6 +357,8 @@ public object AudioKodec {
     }
 
     /** Reads the tags of an in-memory file. */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun readTags(bytes: ByteArray, options: DecodeOptions = DecodeOptions.DEFAULT): TagBundle =
         readTags(bytes.asAudioSource(), options)
 
@@ -353,6 +375,8 @@ public object AudioKodec {
      *
      * Neither the source nor the sink is closed.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun writeTags(
         source: AudioSource,
         tags: TagBundle,
@@ -380,25 +404,19 @@ public object AudioKodec {
      * [decodeOptions] bounds what reading the old tags may allocate, which is
      * worth lowering for a file from an untrusted source.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun writeTags(
         bytes: ByteArray,
         tags: TagBundle,
         options: TagWriteOptions = TagWriteOptions.DEFAULT,
-        decodeOptions: DecodeOptions = DecodeOptions.DEFAULT,
+        @IntroducedAt("0.5.0") decodeOptions: DecodeOptions = DecodeOptions.DEFAULT,
     ): ByteArray {
         val capacity = if (bytes.size <= Int.MAX_VALUE - 8192) bytes.size + 8192 else bytes.size
         val sink = ByteArrayAudioSink(capacity)
         writeTags(bytes.asAudioSource(), tags, sink, options, decodeOptions)
         return sink.toByteArray()
     }
-
-    /** The signature of 0.4.0, kept for code compiled against it. */
-    @Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
-    public fun writeTags(
-        bytes: ByteArray,
-        tags: TagBundle,
-        options: TagWriteOptions = TagWriteOptions.DEFAULT,
-    ): ByteArray = writeTags(bytes, tags, options, DecodeOptions.DEFAULT)
 
     /**
      * Encodes [pcm] into [sink] in the shape [target] describes.
@@ -419,6 +437,8 @@ public object AudioKodec {
      * chunk so fields their native text chunks cannot express are retained.
      * AU has no structured tag format and rejects a non-empty bundle.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun encode(
         pcm: PcmSource,
         target: EncodeTarget,
@@ -439,6 +459,8 @@ public object AudioKodec {
      * A [DecodedAudio] is read from the beginning without advancing its
      * direct-read cursor. Other sources are consumed through their own cursor.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun encode(
         pcm: PcmSource,
         target: EncodeTarget,
@@ -450,6 +472,8 @@ public object AudioKodec {
     }
 
     /** Encodes interleaved Float32 samples and returns the file as a byte array. */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun encode(
         samples: FloatArray,
         format: AudioFormat,
@@ -467,6 +491,8 @@ public object AudioKodec {
      * Tags follow the Float32 overload's rules.
      * Other target codings are refused before output or source consumption.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun encode(
         pcm: IntPcmSource,
         target: EncodeTarget,
@@ -477,6 +503,8 @@ public object AudioKodec {
     }
 
     /** Encodes exact signed integer [pcm] and returns the file as a byte array. */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun encode(
         pcm: IntPcmSource,
         target: EncodeTarget,
@@ -493,6 +521,8 @@ public object AudioKodec {
      * [bitDepth] describes right-justified input values, independently of the
      * target depth. See [IntPcmSource] for conversion and dither rules.
      */
+    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @JvmOverloads
     public fun encode(
         samples: IntArray,
         format: AudioFormat,

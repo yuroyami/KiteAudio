@@ -2,6 +2,7 @@ package io.github.yuroyami.kiteaudio.codec
 
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.PcmSource
+import kotlin.jvm.JvmOverloads
 
 /**
  * Reads an array of interleaved samples as a [PcmSource].
@@ -9,6 +10,8 @@ import io.github.yuroyami.kiteaudio.core.PcmSource
  * The array is not copied. Changing it while an encoder is running changes
  * what gets encoded.
  */
+@Throws(IllegalArgumentException::class)
+@JvmOverloads
 public fun FloatArray.asPcmSource(
     format: AudioFormat,
     frameCount: Int = size / format.channels,
@@ -64,7 +67,7 @@ private class FloatArrayPcmSource(
  * The sample array is not copied for encoding. Changing it during an
  * encoding operation changes the samples that operation reads.
  */
-public class DecodedAudio(
+public class DecodedAudio @Throws(IllegalArgumentException::class) public constructor(
     /** Sample rate and channel layout. */
     public override val format: AudioFormat,
     /** Interleaved samples. Its length is `frames * format.channels`. */

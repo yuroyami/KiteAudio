@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import kotlin.jvm.JvmOverloads
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -60,6 +61,8 @@ public object Levels {
      *
      * A sample that is not a finite number counts as zero.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun scan(
         samples: FloatArray,
         channels: Int,
@@ -101,6 +104,8 @@ public object Levels {
      * [from]: a frame is sound when any of its samples rises above
      * [thresholdDb], relative to full scale, and silence otherwise.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun findSilence(
         samples: FloatArray,
         channels: Int,
@@ -123,6 +128,8 @@ public object Levels {
     }
 
     /** Multiplies [frameCount] frames of [samples] from [from] by [gainDb] decibels, in place, and returns [samples]. */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun applyGain(
         samples: FloatArray,
         channels: Int,
@@ -142,6 +149,8 @@ public object Levels {
      * [curve]'s gain at k / [frameCount], so the fade reaches full level on
      * the frame after it.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun fadeIn(
         samples: FloatArray,
         channels: Int,
@@ -159,6 +168,8 @@ public object Levels {
      * place, and returns [samples]: the mirror image of [fadeIn], so the
      * last frame of the fade is silent.
      */
+    @Throws(IllegalArgumentException::class)
+    @JvmOverloads
     public fun fadeOut(
         samples: FloatArray,
         channels: Int,

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteaudio.codec.io
 
+import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.AudioSource
 import io.github.yuroyami.kiteaudio.codec.AudioSourceException
 import kotlinx.io.IOException
@@ -18,6 +19,7 @@ import kotlinx.io.files.Path
  * takes ownership and closes it with the decoder. Opening failures throw
  * [IOException]; read failures throw [AudioSourceException].
  */
+@Throws(AudioKodecException::class, IOException::class, IllegalArgumentException::class)
 public fun Path.openAudioSource(): AudioSource {
     require('\u0000' !in toString()) { "a file path must not contain a null character" }
     val handle = openFileReadHandle(this)
