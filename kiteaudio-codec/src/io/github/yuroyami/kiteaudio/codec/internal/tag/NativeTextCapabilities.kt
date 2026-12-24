@@ -43,7 +43,9 @@ internal object NativeTextCapabilities {
     /** Text read with another code page has to be encoded again. */
     private fun keepsStoredText(tags: TagBundle, format: TagFormat, riffCodePage: Int?): Boolean =
         format != TagFormat.RIFF_INFO ||
-            tags.raw.blocksOf(format).all { block -> block.entries.all { it.storedItem?.codePage == riffCodePage } }
+            tags.raw.blocksOf(format).all { block ->
+                block.entries.all { it.isUnreadableItem || it.storedItem?.codePage == riffCodePage }
+            }
 
     /** RIFF INFO has no key for a total, but a file can state it as `3/12`. */
     private fun joinsTotal(tags: TagBundle, format: TagFormat): Boolean =

@@ -132,8 +132,9 @@ frame does not change that frame's meaning.
 --8<-- "EditTagsSample.kt:options"
 ```
 
-`padding` is the space left behind an ID3 tag, or in a `PADDING` block of a
-FLAC file, which holds at most 16,777,215 bytes. Other formats have none.
+`padding` is the space left behind an ID3 tag, in a `free` box of an MP4 file,
+or in a `PADDING` block of a FLAC file, which holds at most 16,777,215 bytes.
+Other formats have none.
 
 An Ogg file without the page that marks the end of its stream, which is what
 an interrupted recording leaves, can be edited with

@@ -167,6 +167,14 @@ class ApePreservationTest {
     }
 
     @Test
+    fun aCustomValueReplacesABinaryItemOfItsName() {
+        val file = wavPack + ape(item("Title", "T"), item("foo", byteArrayOf(0, 1), flags = 2))
+        assertKept(file, edit(file))
+        val out = items(edit(file) { setCustom("Foo", "text") })
+        assertEquals(listOf("text"), out.filter { it.key.equals("foo", ignoreCase = true) }.map { it.value.decodeToString() })
+    }
+
+    @Test
     fun aCoverNobodyChangedKeepsItsItem() {
         val image = byteArrayOf(-1, -40, -1, -32) + ByteArray(40)
         val file = wavPack + ape(item("Cover Art (Front)", latin1("Caf\u00e9.jpg") + 0 + image, flags = 2), item("Title", "T"))

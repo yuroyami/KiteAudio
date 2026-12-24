@@ -340,6 +340,8 @@ internal class Id3FramePlan(private val tags: TagBundle, private val major: Int)
         if (own.isEmpty() && hiddenByUnreadable(field)) return
         val requested = TagValueIndex<String>(naturalOrder())
         for (value in tags.all(field)) requested.add(value)
+        // An empty text is no value, and its description may still say something.
+        if (stored.holds(field, tags) || everything.holds(field, tags)) requested.add("")
         val identities = compareBy<Pair<String, String>> { it.first }.thenBy { it.second }
         val reserved = TagValueIndex(identities)
         val kept = own.filter { item -> item.entries.any { it.text != null && it.text in requested } }

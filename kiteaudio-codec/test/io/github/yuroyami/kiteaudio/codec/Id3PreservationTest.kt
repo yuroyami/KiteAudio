@@ -293,10 +293,20 @@ class Id3PreservationTest {
             val changed = AudioKodec.writeTags(file, tags.edit { set(field, listOf("first", "third")) }, options)
             for (out in listOf(edit(file, major), rewritten, moved)) assertEquals(both, AudioKodec.readTags(out).all(field))
             assertEquals(listOf("first", "third"), AudioKodec.readTags(changed).all(field))
-            for (out in listOf(rewritten, moved, changed)) {
+            for (out in listOf(edit(file, major), rewritten, moved, changed)) {
                 val identities = AudioKodec.readTags(out).raw.blocks.single().entries.filter { it.key == id }.map { it.language to it.description }
                 assertEquals(identities.distinct(), identities)
             }
+        }
+    }
+
+    @Test
+    fun aCommentWithADescriptionAndNoTextStays() {
+        for (major in listOf(3, 4)) for ((id, field) in listOf("COMM" to TagField.COMMENT, "USLT" to TagField.LYRICS)) {
+            val body = byteArrayOf(0) + latin1("eng") + latin1("rated") + 0
+            val file = id3(major, frameFor(major, id, body), frameFor(major, id, byteArrayOf(0) + latin1("eng") + 0 + latin1("text"))) + audio
+            assertTrue(bodies(edit(file, major), id).any { it.contentEquals(body) }, id)
+            assertTrue(bodies(edit(file, major) { remove(field) }, id).isEmpty(), id)
         }
     }
 

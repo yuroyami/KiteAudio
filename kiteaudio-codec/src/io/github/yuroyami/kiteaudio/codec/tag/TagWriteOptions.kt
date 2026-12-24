@@ -26,9 +26,9 @@ public class TagWriteOptions(
     public val id3Version: Int = 4,
 
     /**
-     * Bytes of empty space to leave after the ID3 frames, or in the
-     * `PADDING` block of a FLAC file, which holds at most 16,777,215.
-     * Other formats have no such space.
+     * Bytes of empty space to leave after the ID3 frames, in the `free` box
+     * behind the tags of an MP4 file, or in the `PADDING` block of a FLAC
+     * file, which holds at most 16,777,215. Other formats have no such space.
      *
      * Padding lets the next program that edits the tags write a longer value
      * without moving the audio, which turns a rewrite of the whole file into

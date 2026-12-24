@@ -360,7 +360,7 @@ internal object ApeTag {
         val out = ItemList(pieces)
         for ((what, value) in plan.loudnessToWrite()) out.addText(what.replayGainName, listOf(LoudnessText.of(what, value)))
 
-        for ((name, values) in tags.customEdits.toList()) out.addText(name, values)
+        for ((name, values) in tags.customEdits.toList()) out.addText(name, values, replaces = true)
 
         val unique = TagPictureMerge()
         for (picture in wanted.left()) unique.add(picture)
@@ -453,10 +453,11 @@ internal object ApeTag {
             if (known == null) byKey[key.uppercase()] = slot
         }
 
-        fun addText(key: String, values: List<String>) {
+        /** With [replaces], the text takes the place of an item that holds none, because a key can occur once. */
+        fun addText(key: String, values: List<String>, replaces: Boolean = false) {
             if (values.isEmpty()) return
             val known = byKey[key.uppercase()]
-            if (known != null && known.values.isNotEmpty()) {
+            if (known != null && (replaces || known.values.isNotEmpty())) {
                 known.values.addAll(values)
                 known.item = null
                 return

@@ -843,11 +843,17 @@ internal object TagWriter {
     ): ByteArray? {
         if (!valuesPreservedInId3) NativeTextCapabilities.requireComplete(tags, TagFormat.RIFF_INFO, codePage)
         val entries = ArrayList<Pair<String, ByteArray>>()
+        // Bytes that are no entry go behind the entries, where they were.
+        var unread = ByteArray(0)
         val plan = FlatTagPlan(tags, tags.raw.blocksOf(TagFormat.RIFF_INFO), TagMapping::riffInfoKeyFor, joinsTotals = false)
         for (piece in plan.pieces(isPicture = { false }, keepsPicture = { true })) when (piece) {
             is FlatTagPlan.Piece.Stored -> {
                 val key = piece.entry.key
                 val item = piece.entry.storedItem
+                if (piece.entry.isUnreadableItem) {
+                    unread += piece.entry.binary ?: ByteArray(0)
+                    continue
+                }
                 if (key.length != 4 || key.any { it.code !in 0x20..0x7E }) continue
                 if (item != null && item.codePage == codePage) {
                     entries.add(key to item.bytes)
@@ -867,9 +873,10 @@ internal object TagWriter {
                 }
             }
         }
-        if (entries.isEmpty()) return null
+        if (entries.isEmpty() && unread.isEmpty()) return null
+        if (unread.size % 2 == 1) unread += 0
 
-        var body = 4L
+        var body = 4L + unread.size
         for ((_, value) in entries) {
             body = checkedAdd(
                 body,
@@ -901,6 +908,8 @@ internal object TagWriter {
             // An odd value is followed by a pad byte, which is zero already.
             position += value.size + value.size % 2
         }
+        unread.copyInto(out, position)
+        position += unread.size
         return out.copyOf(position)
     }
 

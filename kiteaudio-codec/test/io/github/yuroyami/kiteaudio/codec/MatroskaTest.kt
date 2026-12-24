@@ -127,6 +127,13 @@ class MatroskaTest {
     }
 
     @Test
+    fun aPartNumberCanStateItsTotal() {
+        val file = matroska(track = pcmTrack(), blocks = listOf(listOf(pcm(0, 100))), tags = listOf("PART_NUMBER" to "3/12"))
+        val tags = AudioKodec.readTags(file)
+        assertEquals("3" to "12", tags[TagField.TRACK_NUMBER] to tags[TagField.TRACK_TOTAL])
+    }
+
+    @Test
     fun damagedAndUnsupportedFilesAreRefused() {
         val good = matroska(track = pcmTrack(), blocks = List(3) { listOf(pcm(it * 100, 100)) })
         // Cut inside the last frame.

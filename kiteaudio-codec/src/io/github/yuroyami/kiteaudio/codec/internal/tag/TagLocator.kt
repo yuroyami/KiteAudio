@@ -517,6 +517,10 @@ internal object TagLocator {
             reader.options.checkAllocation((retainedEntries + 1L) * 64L, "remembering RIFF INFO entries")
             reader.options.checkAllocation((item.to - item.from).toLong(), "reading a RIFF INFO value")
             val body = list.copyOfRange(item.from, item.to)
+            if (item.key == RiffInfoList.UNREAD_KEY) {
+                entries.add(RawTagEntry(item.key, binary = body).markUnreadableItem())
+                break
+            }
             val text = NativeTextEncoding.decode(body, codePage, reader.options).trim()
             entries.add(
                 RawTagEntry(item.key, text = text)

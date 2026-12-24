@@ -125,6 +125,36 @@ class ChunkPreservationTest {
     }
 
     @Test
+    fun entriesBehindExtraZerosAreRead() {
+        for (zeros in 1..5) {
+            val file = withInfo(entry("INAM", "Old1") + ByteArray(zeros) + entry("IART", "Artist") + ByteArray(zeros))
+            assertEquals("Artist", AudioKodec.readTags(file)[TagField.ARTIST], "$zeros zeros")
+            assertEquals(listOf("INAM" to "Old1\u0000", "IART" to "Artist\u0000", "IPRD" to "X\u0000"), info(edit(file) { set(TagField.ALBUM, "X") }))
+        }
+    }
+
+    @Test
+    fun bytesThatAreNoEntryStayBehindTheEntries() {
+        val rests = listOf(
+            byteArrayOf(1, 2, 3, 4) + le32(2) + latin1("ab") + entry("IART", "Artist"),
+            byteArrayOf(0, 0, 0, 9, 9), latin1("IAR"),
+        )
+        for (rest in rests) {
+            val file = withInfo(entry("INAM", "Title") + rest)
+            val unread = AudioKodec.readTags(file).raw.blocks.single().entries.last()
+            assertEquals(null, unread.text)
+            assertContentEquals(rest, unread.binary)
+            var out = file
+            repeat(3) { out = edit(out) { set(TagField.ALBUM, "Album $it") } }
+            val list = chunks(out).single { it.first == "LIST" }.second
+            assertContentEquals(rest, list.copyOfRange(list.size - rest.size - rest.size % 2, list.size - rest.size % 2))
+            assertEquals("Title" to "Album 2", AudioKodec.readTags(out).let { it[TagField.TITLE] to it[TagField.ALBUM] })
+            val dropped = edit(file) { removeRaw { it.binary != null } }
+            assertEquals(listOf("INAM" to "Title\u0000", "IGNR" to "Rock\u0000"), info(edit(dropped)))
+        }
+    }
+
+    @Test
     fun anId3ChunkThatCannotBeReadIsNotDropped() {
         val tag = id3(4, frame("TIT2", text("My title")))
         val files = listOf(
