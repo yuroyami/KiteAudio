@@ -309,7 +309,15 @@ internal class OggReader(
     }
 
     /** Reads packets out of the pages of one logical stream. */
-    fun packets(serial: Int, from: Long, until: Long = Long.MAX_VALUE): PacketReader = PacketReader(serial, from, until)
+    fun packets(serial: Int, from: Long, until: Long = Long.MAX_VALUE): PacketReader =
+        PacketReader(serial, from, until, skipFinished = false)
+
+    /**
+     * Reads the packets after the last one that finishes on the page at
+     * [page]. The first of them is the one that page leaves open, if any.
+     */
+    fun packetsAfter(serial: Int, page: Long, until: Long): PacketReader =
+        PacketReader(serial, page, until, skipFinished = true)
 
     /**
      * Reassembles the packets of one logical stream.
@@ -318,7 +326,13 @@ internal class OggReader(
      * spanning three pages arrives whole. It also reports where each packet
      * ended, which is what a seek needs in order to resume cleanly.
      */
-    inner class PacketReader(private val serial: Int, from: Long, private val until: Long) {
+    inner class PacketReader(
+        private val serial: Int,
+        from: Long,
+        private val until: Long,
+        /** Drops every packet that finishes on the first page. */
+        private var skipFinished: Boolean,
+    ) {
 
         private var nextPageOffset = from
         private var pending: ByteArray = ByteArray(0)
@@ -333,10 +347,6 @@ internal class OggReader(
         private var lastSequence = 0
         private var eosPageLoaded = false
         private var discardingContinuation = false
-
-        /** Granule position of the page the last returned packet finished on. */
-        var lastGranule: Long = -1L
-            private set
 
         /** True once the end-of-stream page has been consumed. */
         var atEnd: Boolean = false
@@ -393,16 +403,9 @@ internal class OggReader(
                     val endsPage = segmentIndex >= page.segments.size
                     val pageEndOffset = checkedOffset(page.offset, page.byteLength)
                     clearPending()
-                    // The granule position belongs to the page a packet ends
-                    // on, so it is read after the packet is complete.
-                    val granule = if (endsPage) {
-                        page.granulePosition
-                    } else {
-                        -1L
-                    }
-                    if (endsPage && page.granulePosition >= 0) {
-                        lastGranule = page.granulePosition
-                    }
+                    // A page's granule position is where the last packet that
+                    // finishes on it ends, even if another one starts behind.
+                    val granule = if (page.finishesAPacket(from = segmentIndex)) -1L else page.granulePosition
                     val isLast = endsPage && page.isLast
                     if (isLast) atEnd = true
                     return Packet(
@@ -495,7 +498,10 @@ internal class OggReader(
                 payloadOffset = 0
                 eosPageLoaded = page.isLast
 
-                if (discardFirstPacket || discardingContinuation) {
+                if (skipFinished) {
+                    skipFinished = false
+                    skipFinishedPackets(page)
+                } else if (discardFirstPacket || discardingContinuation) {
                     discardLeadingContinuation(page)
                 }
                 return page
@@ -521,6 +527,13 @@ internal class OggReader(
                     return
                 }
             }
+        }
+
+        /** Moves behind the last packet that finishes on [page]. */
+        private fun skipFinishedPackets(page: OggPage) {
+            segmentIndex = page.segments.indexOfLast { it != 255 } + 1
+            for (i in 0 until segmentIndex) payloadOffset += page.segments[i]
+            if (segmentIndex > 0) discardingContinuation = false
         }
 
         private fun append(source: ByteArray, offset: Int, count: Int) {
@@ -560,7 +573,10 @@ internal class OggReader(
     class Packet(
         val bytes: ByteArray,
         val length: Int,
-        /** Granule position of the page this packet finished on, or -1. */
+        /**
+         * Granule position of the page this packet finished on, or -1 when a
+         * later packet finishes on that page too, or the page states none.
+         */
         val granule: Long,
         /** True when this packet ended on a page marked end of stream. */
         val isLast: Boolean,

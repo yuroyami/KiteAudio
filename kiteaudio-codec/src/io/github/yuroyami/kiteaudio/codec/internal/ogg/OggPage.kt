@@ -131,6 +131,9 @@ internal class OggPage(
     val endsAPacket: Boolean
         get() = segments.isNotEmpty() && segments.last() != 255
 
+    /** True when the last packet on this page continues on the next one. */
+    val leavesPacketOpen: Boolean get() = segments.isNotEmpty() && segments.last() == 255
+
     /** How many packets finish on this page, one that began on an earlier page included. */
     val finishedPackets: Int get() = segments.count { it != 255 }
 
@@ -139,7 +142,19 @@ internal class OggPage(
      * left open behind it. Such a page states a position: the end of the last
      * packet that finishes on it.
      */
-    val finishesAPacket: Boolean get() = segments.any { it != 255 }
+    val finishesAPacket: Boolean get() = finishesAPacket(from = 0)
+
+    /** [finishesAPacket] for the segments from index [from] on. */
+    fun finishesAPacket(from: Int): Boolean {
+        for (i in from until segments.size) if (segments[i] != 255) return true
+        return false
+    }
+
+    /**
+     * True when a packet both begins and finishes on this page, so that a
+     * decoder that overlaps its packets can start here and has a position.
+     */
+    val holdsAWholePacket: Boolean get() = finishedPackets > if (isContinued) 1 else 0
 
     companion object {
         const val FLAG_CONTINUED = 0x01

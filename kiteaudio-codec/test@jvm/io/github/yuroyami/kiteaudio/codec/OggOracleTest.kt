@@ -132,6 +132,66 @@ class OggOracleTest {
         }
     }
 
+    /**
+     * A frame of eight channels at 24 bits is larger than a page, so the
+     * reference encoder ends almost every page inside a frame. Such a page
+     * still states where the last frame that finishes on it ends.
+     */
+    @Test
+    fun aSeekInFlacWithFramesLargerThanAPageReadsOnlyAFewPages() {
+        val flac = flac ?: return skip()
+        val channels = 8
+        val frames = 48_000 * 8
+        val random = kotlin.random.Random(234)
+        val pcm = ByteArray(frames * channels * 3).also { random.nextBytes(it) }
+        // One bit less than full scale, so that the encoder predicts and does not store.
+        for (i in 2 until pcm.size step 3) pcm[i] = (pcm[i].toInt() shr 1).toByte()
+        val raw = temp("large_frames.raw").also { it.writeBytes(pcm) }
+        val file = temp("large_frames.oga")
+        run(listOf(flac, "--silent", "--force", "--ogg", "--force-raw-format", "--endian=little", "--sign=signed",
+            "--channels=$channels", "--bps=24", "--sample-rate=48000", "-o", file.absolutePath, raw.absolutePath), "flac")
+        val bytes = file.readBytes()
+        val pages = OggDamageFixtures.pages(bytes)
+        val open = pages.count { bytes[it.first + 26 + (bytes[it.first + 26].toInt() and 255)].toInt() == -1 }
+        assertTrue(open > pages.size * 3 / 4, "$open of ${pages.size} pages end inside a frame")
+
+        val source = OggChainFixtures.CountingSource(bytes, true)
+        // The size halves with each step of the search down to 64 KiB, and a step reads at most four times.
+        val bound = 4 * (64 - (bytes.size / 65_536L).countLeadingZeroBits()) + 8
+        AudioKodec.open(source, DecodeOptions(allowSlowSeek = false)).use { decoder ->
+            val integers = decoder as IntPcmAccess
+            for (target in listOf(frames / 4, frames / 2, frames * 3 / 4, frames * 99 / 100, 5_000, 1, 0, frames - 1)) {
+                val before = source.reads
+                assertEquals(target.toLong(), decoder.seek(target.toLong()))
+                val forSeek = source.reads - before
+                val block = assertNotNull(integers.nextIntFrame())
+                val forFrame = source.reads - before - forSeek
+                println("Ogg FLAC seek to $target of $frames in ${bytes.size} bytes: $forSeek reads, then $forFrame for the frame")
+                assertTrue(forSeek <= bound, "a seek to $target took $forSeek reads, over $bound")
+                assertTrue(forFrame <= 8, "the frame after a seek to $target took $forFrame reads")
+                assertEquals(target.toLong(), block.positionFrames)
+                for (i in 0 until block.sampleCount) {
+                    val at = (target * channels + i) * 3
+                    val wanted = (pcm[at].toInt() and 255) or ((pcm[at + 1].toInt() and 255) shl 8) or (pcm[at + 2].toInt() shl 16)
+                    if (wanted != block.samples[i]) throw AssertionError("sample $i after a seek to $target is ${block.samples[i]}, not $wanted")
+                }
+            }
+        }
+
+        // Without positions only a scan can seek, which the caller can rule out.
+        val unstated = OggPageTools.join(OggPageTools.split(bytes).mapIndexed { index, page ->
+            val header = (6 until 14).all { page[it].toInt() == 0 }
+            if (header || index == pages.lastIndex) page else page.also { it.fill(-1, 6, 14) }.let(OggPageTools::fix)
+        })
+        AudioKodec.open(unstated, DecodeOptions(allowSlowSeek = false)).use { decoder ->
+            assertFailsWith<UnsupportedFeatureException> { decoder.seek(frames / 2L) }
+        }
+        AudioKodec.open(unstated).use { decoder ->
+            assertEquals(frames / 2L, decoder.seek(frames / 2L))
+            assertEquals(frames / 2L, assertNotNull(decoder.nextFrame()).positionFrames)
+        }
+    }
+
     @Test
     fun aSharedFinalHeaderPageCannotDeleteReferenceEncodedOpusPacketsDuringATagEdit() {
         val ffmpeg = ffmpeg ?: return skip()

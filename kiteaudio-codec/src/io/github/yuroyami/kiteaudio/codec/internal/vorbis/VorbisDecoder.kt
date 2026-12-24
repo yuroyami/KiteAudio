@@ -180,7 +180,7 @@ internal class VorbisDecoder(
                 started = false
             }
             if (page.isLast || next >= parsed.lastPacketEnd) return 0L
-            if (page.endsAPacket && produced > 0) {
+            if (page.finishesAPacket && page.granulePosition >= 0 && produced > 0) {
                 val trim = produced - (page.granulePosition - parsed.startGranule)
                 return if (trim > 0) trim else 0L
             }
@@ -303,7 +303,7 @@ internal class VorbisDecoder(
                 target = target,
                 options = options,
                 granuleOffset = parsed.startGranule,
-                requireFreshStart = true,
+                requireWholePacket = true,
             )
         }
 

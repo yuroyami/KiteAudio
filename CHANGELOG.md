@@ -211,6 +211,8 @@
   position comes from the last page that states one. `probe` falls back to STREAMINFO for Ogg FLAC, as `open` did.
 - Speex keeps its start trim and full length when another stream shares the Ogg file. It played 5 to 20 ms
   late with a cut end.
+- Seeks in Ogg streams whose packets are larger than a page read a few pages. A seek in 6-channel 24-bit
+  FLAC read most of the file. With `allowSlowSeek = false`, a seek that would have to scan is refused.
 
 ## 0.4.0 - 2026-12-05
 

@@ -178,8 +178,8 @@ internal class OggOpusDecoder(
      * Opus carries state from packet to packet, so decoding cannot simply
      * resume at the target: it starts earlier and throws away what comes out
      * until the target, by which point the state has converged. RFC 7845
-     * section 6.1 recommends at least 80 ms of this run-up. The restart is on
-     * a page that ends with a whole packet, whose granule position is exactly
+     * section 6.1 recommends at least 80 ms of this run-up. The restart is
+     * after a packet whose page states a granule position, which is exactly
      * where the next packet's output begins.
      */
     override fun seek(frameIndex: Long): Long {
@@ -209,7 +209,7 @@ internal class OggOpusDecoder(
             pendingDiscard = stream.preSkip + target
             return target
         }
-        packets = ogg.packets(stream.serialNumber, landing.pageOffset, parsed.streamEndOffset)
+        packets = landing.packetsAfter(ogg, stream.serialNumber, parsed.streamEndOffset)
         pendingDiscard = target + granuleBase - landing.startFrame
         return target
     }

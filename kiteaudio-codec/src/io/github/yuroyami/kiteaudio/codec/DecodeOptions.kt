@@ -37,7 +37,8 @@ public class DecodeOptions(
      * False makes an unindexed seek throw [UnsupportedFeatureException].
      * MPEG seeks can use a stored Xing/Info TOC or the index built by playback.
      * Refining the quantised TOC can read a suffix of frame headers; it keeps
-     * the resulting seek sample accurate.
+     * the resulting seek sample accurate. An Ogg seek needs a page with a
+     * position close before the target.
      */
     public val allowSlowSeek: Boolean = true,
 

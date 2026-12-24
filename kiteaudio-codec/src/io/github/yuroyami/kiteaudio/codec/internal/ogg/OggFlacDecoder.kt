@@ -11,6 +11,7 @@ import io.github.yuroyami.kiteaudio.codec.IntAudioFrame
 import io.github.yuroyami.kiteaudio.codec.IntPcmAccess
 import io.github.yuroyami.kiteaudio.codec.Pcm
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
+import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacFrameReader
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacMetadata
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
@@ -229,7 +230,7 @@ internal class OggFlacDecoder(
             options = options,
             granuleOffset = parsed.startGranule,
         )
-        packets = ogg.packets(stream.serialNumber, landing.pageOffset, parsed.streamEndOffset)
+        packets = landing.packetsAfter(ogg, stream.serialNumber, parsed.streamEndOffset)
         pendingSkip = (target - landing.startFrame).coerceAtLeast(0L)
         positionFrames = target
         return target
@@ -279,9 +280,10 @@ internal class OggFlacDecoder(
  * Finding a position in an Ogg stream.
  *
  * Ogg records positions only as the granule position of each page, and a page's
- * granule position is where the last packet finishing on it ends. So the page
- * to resume from is the one after the last page whose granule is at or below the
- * target, and the position to resume at is that page's granule.
+ * granule position is where the last packet finishing on it ends, even when
+ * another packet starts behind that one. So decoding resumes behind the last
+ * packet finished on the last page whose granule is at or below the target, and
+ * the position to resume at is that page's granule.
  *
  * Pages vary in size, so the search is a bisection over byte offsets rather than
  * arithmetic. That is what every Ogg reader does, and it is why the page
@@ -297,7 +299,14 @@ internal object OggSeek {
         val startFrame: Long,
         /** Offset of the page itself, for a decoder that has to re-read it. */
         val pageStart: Long,
-    )
+        /** True when a packet starts on the page and continues past it. */
+        private val leavesPacketOpen: Boolean = false,
+    ) {
+        /** The packets from [startFrame] on. */
+        fun packetsAfter(ogg: OggReader, serialNumber: Int, until: Long): OggReader.PacketReader =
+            if (leavesPacketOpen) ogg.packetsAfter(serialNumber, pageStart, until)
+            else ogg.packets(serialNumber, pageOffset, until)
+    }
 
     fun pageAtOrBefore(
         ogg: OggReader,
@@ -309,14 +318,14 @@ internal object OggSeek {
         /** Subtracted from every granule position to compare logical positions. */
         granuleOffset: Long = 0L,
         /**
-         * When true, only a page that no packet continues onto counts as a
+         * When true, only a page that holds a whole packet counts as a
          * landing.
          *
-         * A codec whose blocks overlap has to restart on a page whose first
-         * packet also starts there, because the tail of a packet carried over
-         * from the page before is not something it can begin reading.
+         * A codec whose blocks overlap restarts on the page itself, to have
+         * a predecessor for the block after the position. The tail of a
+         * packet from the page before is not something it can begin with.
          */
-        requireFreshStart: Boolean = false,
+        requireWholePacket: Boolean = false,
     ): Landing {
         require(from >= 0) { "the Ogg seek start must not be negative, was $from" }
         require(target >= 0) { "the Ogg seek target must not be negative, was $target" }
@@ -337,7 +346,7 @@ internal object OggSeek {
                 middle,
                 high,
                 serialNumber,
-                requireFreshStart,
+                requireWholePacket,
             )
             if (page == null) {
                 // Nothing useful in the upper half, so look lower.
@@ -347,7 +356,7 @@ internal object OggSeek {
             val granule = adjustedGranule(page, granuleOffset)
             if (granule <= target) {
                 val pageEnd = pageEnd(page)
-                best = Landing(pageEnd, granule, page.offset)
+                best = Landing(pageEnd, granule, page.offset, page.leavesPacketOpen)
                 low = pageEnd
             } else {
                 high = page.offset
@@ -358,8 +367,17 @@ internal object OggSeek {
         // at or before the target. The bisection gets close; this is exact.
         var at = best.pageOffset
         var landing = best
+        var unusablePages = false
         while (true) {
             if (to in 1..at) break
+            // Pages that finish packets but state no usable position leave
+            // only decoding from far back, which the caller may have ruled out.
+            if (unusablePages && !options.allowSlowSeek && at - landing.pageOffset > SLOW_SEEK_BYTES) {
+                throw UnsupportedFeatureException(
+                    "seeking an Ogg stream whose pages state no usable position",
+                    "no page near granule position $target can be decoded from, and slow seeking is off",
+                )
+            }
             val page = try {
                 ogg.pageAt(at)
             } catch (e: CorruptStreamException) {
@@ -367,12 +385,15 @@ internal object OggSeek {
                 ogg.findPageFrom(checkedAdvance(at, 4), to)
             } ?: break
             at = pageEnd(page)
-            if (page.serialNumber != serialNumber || !page.endsAPacket) continue
-            if (requireFreshStart && page.isContinued) continue
-            if (page.granulePosition < 0) continue
+            if (page.serialNumber != serialNumber || !page.finishesAPacket) continue
             val granule = adjustedGranule(page, granuleOffset)
-            if (granule > target) break
-            landing = Landing(at, granule, page.offset)
+            if (page.granulePosition >= 0 && granule > target) break
+            if (!isUsable(page, requireWholePacket)) {
+                unusablePages = true
+                continue
+            }
+            unusablePages = false
+            landing = Landing(at, granule, page.offset, page.leavesPacketOpen)
         }
         return landing
     }
@@ -382,25 +403,29 @@ internal object OggSeek {
         from: Long,
         to: Long,
         serialNumber: Int,
-        requireFreshStart: Boolean,
+        requireWholePacket: Boolean,
     ): OggPage? {
         var at = from
         while (at < to) {
             val page = ogg.findPageFrom(at, to) ?: return null
-            if (page.serialNumber == serialNumber &&
-                page.endsAPacket &&
-                (!requireFreshStart || !page.isContinued) &&
-                page.granulePosition >= 0
-            ) {
-                return page
-            }
+            // The search window can reach past the end. A page found there
+            // says nothing about this half, and would not narrow the search.
+            if (page.offset >= to) return null
+            if (page.serialNumber == serialNumber && isUsable(page, requireWholePacket)) return page
             at = pageEnd(page)
         }
         return null
     }
 
+    /** Whether decoding can resume from [page] at a known position. */
+    private fun isUsable(page: OggPage, requireWholePacket: Boolean): Boolean =
+        page.granulePosition >= 0 && if (requireWholePacket) page.holdsAWholePacket else page.finishesAPacket
+
     private fun adjustedGranule(page: OggPage, offset: Long): Long =
         (page.granulePosition - offset).coerceAtLeast(0L)
+
+    /** How far behind the target decoding may resume before a seek counts as slow. */
+    private const val SLOW_SEEK_BYTES = 256L * 1024
 
     private fun pageEnd(page: OggPage): Long =
         checkedAdvance(page.offset, page.byteLength)

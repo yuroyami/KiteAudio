@@ -171,7 +171,6 @@ internal class OggSpeexDecoder(
                 to = parsed.streamEndOffset,
                 target = runUp,
                 options = options,
-                requireFreshStart = true,
             )
         }
         if (landing == null || landing.pageOffset <= parsed.audioStartOffset) {
@@ -179,7 +178,7 @@ internal class OggSpeexDecoder(
             pendingDiscard = decodedTarget
             return target
         }
-        packets = ogg.packets(stream.serialNumber, landing.pageOffset, parsed.streamEndOffset)
+        packets = landing.packetsAfter(ogg, stream.serialNumber, parsed.streamEndOffset)
         pendingDiscard = decodedTarget - (landing.startFrame + granuleToDecoded)
         return target
     }
