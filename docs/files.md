@@ -46,6 +46,8 @@ kotlinx-io. The parent directory must exist.
 - A cleanup error after a successful replacement is reported with the new file already in
   place.
 
+`encodeAudioAtomically` and `writeTagsAtomically` do an encode or a tag edit this way in one call.
+
 Atomicity follows the platform filesystem. WASI cannot verify that guarantee.
 
 ## Streaming output

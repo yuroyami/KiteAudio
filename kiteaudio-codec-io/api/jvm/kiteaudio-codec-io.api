@@ -1,5 +1,15 @@
 public final class io/github/yuroyami/kiteaudio/codec/io/AtomicAudioFileKt {
+	public static final fun encodeAudioAtomically (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;)V
+	public static final fun encodeAudioAtomically (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)V
+	public static final fun encodeAudioAtomically (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/core/PcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;)V
+	public static final fun encodeAudioAtomically (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/core/PcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)V
+	public static synthetic fun encodeAudioAtomically$default (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/codec/IntPcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;ILjava/lang/Object;)V
+	public static synthetic fun encodeAudioAtomically$default (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/core/PcmSource;Lio/github/yuroyami/kiteaudio/codec/EncodeTarget;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;ILjava/lang/Object;)V
 	public static final fun writeAudioAtomically (Lkotlinx/io/files/Path;Lkotlin/jvm/functions/Function1;)V
+	public static final fun writeTagsAtomically (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;)V
+	public static final fun writeTagsAtomically (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;)V
+	public static final fun writeTagsAtomically (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)V
+	public static synthetic fun writeTagsAtomically$default (Lkotlinx/io/files/Path;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)V
 }
 
 public final class io/github/yuroyami/kiteaudio/codec/io/AudioKodecIoKt {

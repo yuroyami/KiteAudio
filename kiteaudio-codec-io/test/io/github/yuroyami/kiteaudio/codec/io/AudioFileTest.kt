@@ -1,9 +1,13 @@
 package io.github.yuroyami.kiteaudio.codec.io
 
 import io.github.yuroyami.kiteaudio.codec.AudioKodec
+import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.ByteArrayAudioSink
 import io.github.yuroyami.kiteaudio.codec.EncodeTarget
+import io.github.yuroyami.kiteaudio.codec.asIntPcmSource
 import io.github.yuroyami.kiteaudio.codec.asPcmSource
+import io.github.yuroyami.kiteaudio.codec.tag.TagBundle
+import io.github.yuroyami.kiteaudio.codec.tag.TagField
 import io.github.yuroyami.kiteaudio.core.AudioChannel
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
@@ -182,6 +186,26 @@ class AudioFileTest {
         }
         assertContentEquals(oldBytes, read(child))
         assertEquals(listOf(destination.name), SystemFileSystem.list(directory).map { it.name })
+    }
+
+    @Test
+    fun oneCallEncodesAndTagsAFile() = withDirectory { directory ->
+        val path = Path(directory, "one-call.flac")
+        val tags = TagBundle(mapOf(TagField.TITLE to listOf("first")))
+        path.encodeAudioAtomically(samples.asPcmSource(format), EncodeTarget.flac(), tags)
+        assertContentEquals(AudioKodec.encode(samples, format, EncodeTarget.flac(), tags), read(path))
+        path.writeTagsAtomically(tags.edit { set(TagField.TITLE, "second") })
+        assertEquals("second", AudioKodec.readTags(read(path))[TagField.TITLE])
+        assertEquals(samples.size / 2, AudioKodec.decode(read(path)).frames)
+
+        val integers = IntArray(200) { it * 9 }
+        path.encodeAudioAtomically(integers.asIntPcmSource(format, 16), EncodeTarget.wav())
+        assertContentEquals(AudioKodec.encode(integers, format, 16, EncodeTarget.wav()), read(path))
+        assertEquals(listOf(path.name), SystemFileSystem.list(directory).map { it.name }, "a temporary file is left")
+
+        write(path, oldBytes)
+        assertFailsWith<AudioKodecException> { path.writeTagsAtomically(tags) }
+        assertContentEquals(oldBytes, read(path))
     }
 
     @Test

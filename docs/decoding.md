@@ -128,11 +128,16 @@ fun AudioDecoder.frames(): Flow<AudioFrame> = flow {
 ```
 
 Java and Swift see what each function throws. Java has to handle `AudioKodecException`, which is
-a checked exception there, and Swift calls the functions with `try`. Closing a decoder is the
-exception: a source that fails to close cannot be caught in Swift. Java can leave out arguments
-from the end, as in `AudioKodec.INSTANCE.decode(file)`, and calls the factories directly, as in
-`EncodeTarget.flac()` and `DecodeOptions.getDEFAULT()`. `new DecodeOptions(true)` is tolerant,
-and `copy` sets the other options.
+a checked exception there, and Swift calls the functions with `try`. Closing is the exception:
+it declares nothing. When the source of a decoder or a sink fails to close, Swift cannot catch
+that and Java has to catch `Exception`. The sink of a file writes its last 64 KiB there, so
+write files from Swift with `encodeAudioAtomically` and `writeTagsAtomically`, which report a
+full disk like any other failure. Functions that write to a sink pass on whatever the sink
+throws, so Java has to handle `Exception` for them.
+
+Java can leave out arguments from the end, as in `AudioKodec.INSTANCE.decode(file)`, and calls
+the factories directly, as in `EncodeTarget.flac()` and `DecodeOptions.getDEFAULT()`. `new
+DecodeOptions(true)` is tolerant, and `copy` sets the other options.
 
 Nothing in the decoder suspends, so it also works on a plain thread and on
 targets that have neither threads nor coroutines.

@@ -374,8 +374,11 @@ public object AudioKodec {
      * operation safe against a crash halfway through.
      *
      * Neither the source nor the sink is closed.
+     *
+     * A failure of the sink arrives as the sink threw it, so any exception is
+     * declared here.
      */
-    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @Throws(Exception::class)
     @JvmOverloads
     public fun writeTags(
         source: AudioSource,
@@ -436,8 +439,11 @@ public object AudioKodec {
      * the front of MP3; WAV and AIFF also receive an ID3v2.4
      * chunk so fields their native text chunks cannot express are retained.
      * AU has no structured tag format and rejects a non-empty bundle.
+     *
+     * A failure of the sink arrives as the sink threw it, so any exception is
+     * declared here.
      */
-    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @Throws(Exception::class)
     @JvmOverloads
     public fun encode(
         pcm: PcmSource,
@@ -490,8 +496,11 @@ public object AudioKodec {
      * can leave totals unknown.
      * Tags follow the Float32 overload's rules.
      * Other target codings are refused before output or source consumption.
+     *
+     * A failure of the sink arrives as the sink threw it, so any exception is
+     * declared here.
      */
-    @Throws(AudioKodecException::class, IllegalArgumentException::class)
+    @Throws(Exception::class)
     @JvmOverloads
     public fun encode(
         pcm: IntPcmSource,
