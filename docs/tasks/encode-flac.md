@@ -35,4 +35,5 @@ Dither is worth adding whenever the source is deeper than the target, as when a 
 float recording goes to 16 bits.
 
 To write to a file instead of a byte array, see [Use kotlinx-io](kotlinx-io.md). The
-[Encoding guide](../encoding.md) covers WAV, AIFF, AU and Apple Lossless as well.
+[Encoding guide](../encoding.md) covers WavPack, WAV, AIFF, AU, Apple Lossless, Ogg Vorbis,
+Ogg Opus and MP3 as well.

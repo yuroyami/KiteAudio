@@ -186,7 +186,7 @@ loses nothing, and an unusual entry is still reachable.
 |---|---|
 | Float32 interleaved as the interchange form | ✅ |
 | Integer view for lossless codings, through `IntPcmAccess` | ✅ |
-| Exact integer encoder input through `IntPcmSource` and `IntArray` | ✅ integer WAV, AIFF and AU at 8, 16, 24 and 32 bits, and FLAC at 8, 16 and 24 bits |
+| Exact integer encoder input through `IntPcmSource` and `IntArray` | ✅ integer WAV, AIFF, AU and WavPack at 8, 16, 24 and 32 bits, FLAC at 8, 16 and 24 bits, and ALAC at 16, 20, 24 and 32 bits |
 | Conversion between Float32 and 8, 16, 24 and 32-bit integers | ✅ exact for 8, 16 and 24 |
 | TPDF dither, deterministic from a seed | ✅ |
 | Interleave and split | ✅ |

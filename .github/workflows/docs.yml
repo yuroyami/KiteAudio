@@ -64,6 +64,10 @@ jobs:
           key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
           restore-keys: kotlin-toolchain-${{ runner.os }}-
 
+      # A change that touches only docs/ starts no other workflow, so this test runs here as well.
+      - name: Check the lists of written formats
+        run: ./kotlin test -m docs-samples --include-classes='*.EncodeFormatListTest'
+
       - name: Build the Dokka site
         run: |
           # `do` is a command of the kotlin script here, not the shell keyword.

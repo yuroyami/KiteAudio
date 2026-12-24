@@ -1,8 +1,8 @@
 # AudioKodec
 
 Audio containers, codecs and tags written in Kotlin for Kotlin Multiplatform. AudioKodec decodes
-22 containers to Float32 PCM, writes FLAC, WAV, AIFF, AU and Apple Lossless, and edits tags
-without touching the audio. The same code runs on every target.
+22 containers to Float32 PCM, writes FLAC, WavPack, WAV, AIFF, AU, Apple Lossless, Ogg Vorbis,
+Ogg Opus and MP3, and edits tags without touching the audio. The same code runs on every target.
 
 ## Install
 
@@ -53,7 +53,8 @@ code sample on those pages is included from a test that runs in the build.
 
 - [Decoding](decoding.md): decode a file, read a header, stream and seek, handle bad input
   and play the result.
-- [Encoding](encoding.md): write FLAC, WAV, AIFF, AU and Apple Lossless, with tags and artwork.
+- [Encoding](encoding.md): write FLAC, WavPack, WAV, AIFF, AU, Apple Lossless, Ogg Vorbis, Ogg Opus
+  and MP3, with tags and artwork.
 - [Exact integer PCM](integer-pcm.md): encode integer samples without a round trip through
   floats.
 - [Tags](tags.md): read and edit every tag format, with pictures, chapters and loudness values.
