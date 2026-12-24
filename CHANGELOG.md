@@ -25,6 +25,8 @@
 - `kiteaudio-input`: the event observer can call `start()` from inside `Stopped`. Before, the call threw.
 - `kiteaudio-output` and `kiteaudio-input`: on the JVM and Android, a `start()` after `DeviceLost` or after a
   failed start opens a new line, `AudioTrack` or `AudioRecord`. Before, it used the dead one again and failed.
+- `kiteaudio-input` on iOS: an interruption or a `stop()` while the microphone starts no longer leaves the
+  input stuck, possibly with the microphone on. `Started` now comes from the event queue, always before `Stopped`.
 
 ## 0.4.0 - 2026-12-05
 

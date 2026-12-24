@@ -162,7 +162,7 @@ The module never asks for a permission and never changes the audio setup of the 
 | --- | --- | --- |
 | JVM | `javax.sound.sampled.TargetDataLine` | Java 21 or later. A Java Sound input line for 48 kHz mono signed 16-bit PCM. The line holds 80 ms. The repository has tests with a fake line, and tests with a real line that are skipped on a machine with none. |
 | Android | `AudioRecord` | minSdk 23. The record holds at least 80 ms. The repository has host tests that drive the input with a fake record. They are not a device test. |
-| iOS arm64 | `AVAudioEngine` with a tap on the input node | `.github/scripts/apple_frameworks.py` links a dynamic framework named `KiteAudioInput`. An `AVAudioConverter` changes the hardware rate to 48 kHz mono. Each `start` builds a new engine. There are no iOS tests. |
+| iOS arm64 | `AVAudioEngine` with a tap on the input node | `.github/scripts/apple_frameworks.py` links a dynamic framework named `KiteAudioInput`. An `AVAudioConverter` changes the hardware rate to 48 kHz mono. Each `start` builds a new engine. The order of starts, stops and system notices has tests with a fake engine that run on the JVM. There are no tests on iOS itself. |
 | iOS simulator arm64 | `AVAudioEngine` | The script links the same framework. The simulator does not show how a physical device behaves. |
 
 iOS x64, macOS, tvOS, watchOS, native Linux and Windows, and the web platforms are not configured.
@@ -178,6 +178,7 @@ microphone hears sound.
   logging, waits or locks. A slow callback makes the platform drop sound.
 - The JVM and Android read on a worker thread of their own, one for each stream. iOS calls the
   callback from the tap block of `AVAudioEngine`.
+- iOS sends the events from a private queue, and `Started` can arrive just after `start()` returns.
 - The event observer can run on the capture thread. Move UI work to the UI thread.
 - `stop()` ends the stream and sends `Stopped` once. `isRunning` is false when `stop()` returns. It is
   safe from any thread, also from the callback, and safe when the stream is already stopped. A callback
