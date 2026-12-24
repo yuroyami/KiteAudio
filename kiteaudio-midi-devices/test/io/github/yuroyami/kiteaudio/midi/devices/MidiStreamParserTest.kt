@@ -9,6 +9,7 @@ import io.github.yuroyami.kiteaudio.midi.TimingClock
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -154,4 +155,70 @@ class MidiStreamParserTest {
         assertContentEquals(bytes(1, 2), (messages.last() as SysEx).data)
     }
 
+    /** Collects messages, but throws on the ones that [fails] picks. */
+    private class Thrower(private val fails: (MidiMessage) -> Boolean) {
+        val messages = ArrayList<MidiMessage>()
+        var failures = 0
+        val parser = MidiStreamParser { message ->
+            if (fails(message)) error("one failure in the application")
+            messages.add(message)
+        }
+        fun feed(vararg v: Int) {
+            try { parser.feed(ByteArray(v.size) { v[it].toByte() }) } catch (error: IllegalStateException) { failures++ }
+        }
+    }
+
+    @Test
+    fun aCallbackThatThrowsOnANoteLeavesTheNextNotesRight() {
+        val t = Thrower { it == NoteOn(0, 60, 64) }
+        t.feed(0x90, 60, 64)
+        t.feed(62, 100)
+        t.feed(65, 100)
+        t.feed(67, 100)
+        assertEquals(1, t.failures)
+        assertEquals<List<MidiMessage>>(listOf(NoteOn(0, 62, 100), NoteOn(0, 65, 100), NoteOn(0, 67, 100)), t.messages)
+    }
+
+    @Test
+    fun aCallbackThatThrowsLosesOnlyThatMessage() {
+        val cases = listOf(
+            intArrayOf(0xF0, 1, 2, 0xF7),
+            intArrayOf(0xF6),
+            intArrayOf(0xF2, 3, 4),
+            intArrayOf(0xF1, 5),
+        )
+        for (case in cases) {
+            // Byte by byte, and as one buffer with what follows.
+            val single = Thrower { it !is NoteOn }
+            for (byte in case) single.feed(byte)
+            single.feed(1, 2)
+            single.feed(0x90, 60, 100)
+            single.feed(62, 100)
+            val whole = Thrower { it !is NoteOn }
+            whole.feed(*case, 1, 2, 0x90, 60, 100, 62, 100)
+            for (t in listOf(single, whole)) {
+                assertEquals(1, t.failures)
+                assertEquals<List<MidiMessage>>(listOf(NoteOn(0, 60, 100), NoteOn(0, 62, 100)), t.messages)
+            }
+        }
+    }
+
+    @Test
+    fun aCallbackThatThrowsOnAClockByteInsideANoteLeavesTheNoteWhole() {
+        val t = Thrower { it == TimingClock }
+        t.feed(0x90, 60, 0xF8, 100, 62)
+        t.feed(100)
+        assertEquals(1, t.failures)
+        assertEquals<List<MidiMessage>>(listOf(NoteOn(0, 60, 100), NoteOn(0, 62, 100)), t.messages)
+    }
+
+    @Test
+    fun severalFailuresInOneFeedThrowTheFirst() {
+        val seen = ArrayList<MidiMessage>()
+        val parser = MidiStreamParser { seen += it; error("failure ${seen.size}") }
+        val error = assertFailsWith<IllegalStateException> { parser.feed(bytes(0x90, 60, 100, 62, 100)) }
+        assertEquals("failure 1", error.message)
+        assertEquals(listOf("failure 2"), error.suppressedExceptions.map { it.message })
+        assertEquals(2, seen.size)
+    }
 }

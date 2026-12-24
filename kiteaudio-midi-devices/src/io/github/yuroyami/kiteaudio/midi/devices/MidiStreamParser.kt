@@ -33,9 +33,11 @@ import io.github.yuroyami.kiteaudio.midi.TuneRequest
  * system exclusive message can be any length, so it can be split over many reads.
  *
  * Malformed MIDI bytes are discarded: stray data and abandoned SysEx messages do not throw.
- * Invalid feed bounds or a negative buffer limit throw [IllegalArgumentException]. Exceptions
- * from [onMessage] propagate to a standalone parser caller; native backends contain and log
- * their application callbacks at the native boundary.
+ * Invalid feed bounds or a negative buffer limit throw [IllegalArgumentException].
+ *
+ * An exception from [onMessage] costs that one message. [feed] still reads the rest of its bytes
+ * and then throws the first exception, with any later ones suppressed inside it. An input from
+ * [MidiDevices] instead logs the exception and goes on.
  *
  * SysEx buffers at most [maxSysExBytes] payload bytes (1 MiB by default). On overflow,
  * the entire message is discarded; subsequent data is ignored until a fresh status arrives.
@@ -64,9 +66,18 @@ public class MidiStreamParser @Throws(IllegalArgumentException::class) public co
         require(offset >= 0 && count >= 0 && offset <= buffer.size && count <= buffer.size - offset) {
             "offset $offset and count $count do not fit a buffer of ${buffer.size}"
         }
+        var failure: Throwable? = null
         for (index in offset until offset + count) {
-            feedByte(buffer[index].toInt() and 0xFF)
+            // Every state change below comes before the call to the application, so the parser is
+            // ready for the next byte even when that call throws.
+            try {
+                feedByte(buffer[index].toInt() and 0xFF)
+            } catch (error: Throwable) {
+                val first = failure
+                if (first == null) failure = error else if (first !== error) first.addSuppressed(error)
+            }
         }
+        failure?.let { throw it }
     }
 
     /**
@@ -133,9 +144,9 @@ public class MidiStreamParser @Throws(IllegalArgumentException::class) public co
                     status = byte
                     expected = dataBytesFor(byte)
                     if (expected == 0) {
-                        emit()
                         // System common does not set running status.
                         status = -1
+                        messageOf(byte)?.let(onMessage)
                     }
                 }
             }
@@ -147,37 +158,33 @@ public class MidiStreamParser @Throws(IllegalArgumentException::class) public co
         if (status < 0) return
         data.add(byte)
         if (data.size >= expected) {
-            emit()
+            val message = messageOf(status)
             data.clear()
             // Running status survives a channel message and nothing else.
             if (status > 0xEF) status = -1
+            message?.let(onMessage)
         }
     }
 
-    private fun emit() {
-        val s = status
-        if (s < 0) return
-        val message: MidiMessage = when {
-            s <= 0xEF -> {
-                val channel = s and 0x0F
-                when (s and 0xF0) {
-                    0x80 -> NoteOff(channel, data[0], data[1])
-                    0x90 -> NoteOn(channel, data[0], data[1])
-                    0xA0 -> PolyPressure(channel, data[0], data[1])
-                    0xB0 -> ControlChange(channel, data[0], data[1])
-                    0xC0 -> ProgramChange(channel, data[0])
-                    0xD0 -> ChannelPressure(channel, data[0])
-                    0xE0 -> PitchBend(channel, ((data[1] shl 7) or data[0]) - 8192)
-                    else -> return
-                }
+    /** The message that status byte [s] makes with the collected data, or null when it has none. */
+    private fun messageOf(s: Int): MidiMessage? = when {
+        s <= 0xEF -> {
+            val channel = s and 0x0F
+            when (s and 0xF0) {
+                0x80 -> NoteOff(channel, data[0], data[1])
+                0x90 -> NoteOn(channel, data[0], data[1])
+                0xA0 -> PolyPressure(channel, data[0], data[1])
+                0xB0 -> ControlChange(channel, data[0], data[1])
+                0xC0 -> ProgramChange(channel, data[0])
+                0xD0 -> ChannelPressure(channel, data[0])
+                else -> PitchBend(channel, ((data[1] shl 7) or data[0]) - 8192)
             }
-            s == 0xF1 -> TimeCodeQuarterFrame(data[0])
-            s == 0xF2 -> SongPosition((data[1] shl 7) or data[0])
-            s == 0xF3 -> SongSelect(data[0])
-            s == 0xF6 -> TuneRequest
-            else -> return
         }
-        onMessage(message)
+        s == 0xF1 -> TimeCodeQuarterFrame(data[0])
+        s == 0xF2 -> SongPosition((data[1] shl 7) or data[0])
+        s == 0xF3 -> SongSelect(data[0])
+        s == 0xF6 -> TuneRequest
+        else -> null
     }
 
     private fun realTime(byte: Int): MidiMessage? = when (byte) {
