@@ -287,10 +287,7 @@ internal open class PacketStreamDecoder(
             ended = true
             if (options.tolerant && decodedAny) return null
             val at = reader.absoluteOffset(index.offsets[nextPacket - 1])
-            throw CorruptStreamException(
-                (failure.message ?: "a damaged packet").removeSuffix(" (at byte ${failure.offset})"),
-                at,
-            )
+            throw failure.movedTo(at)
         }
     }
 

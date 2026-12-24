@@ -203,6 +203,8 @@
 - New: `TagBundle.custom` and `TagEditor.setCustom` hold text under a name of your own in every tag
   format. `TagEditor.remove(field, value)`, `removePicture`, `removeCustom` and `removeRaw` drop one
   thing.
+- An error in a damaged packet names one position, the one in the file. The text also held a second one,
+  an offset inside the packet. The first exception is now the cause.
 
 ## 0.4.0 - 2026-12-05
 

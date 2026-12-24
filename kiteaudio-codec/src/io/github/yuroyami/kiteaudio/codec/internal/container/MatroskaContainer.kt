@@ -140,7 +140,7 @@ internal object MatroskaContainer {
                 try {
                     counter.samples(head, head.size, size)
                 } catch (failure: CorruptStreamException) {
-                    throw CorruptStreamException(failure.message ?: "a damaged Matroska frame", reader.absoluteOffset(frames.offsets[i]))
+                    throw failure.movedTo(reader.absoluteOffset(frames.offsets[i]))
                 }
             }
             // What the last Block discards is trimmed off the whole below.

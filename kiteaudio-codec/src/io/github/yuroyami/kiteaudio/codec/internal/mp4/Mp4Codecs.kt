@@ -146,7 +146,7 @@ internal object Mp4Codecs {
         try {
             options.checkStreamShape(rate, channels)
         } catch (failure: CorruptStreamException) {
-            throw CorruptStreamException("the '${entry.format}' sample entry: ${failure.message}", entry.offset)
+            throw failure.movedTo(entry.offset, context = "the '${entry.format}' sample entry: ")
         }
     }
 
@@ -216,7 +216,7 @@ internal object Mp4Codecs {
             try {
                 MpegPacketCodec.headerOf(bytes, size)
             } catch (failure: CorruptStreamException) {
-                throw CorruptStreamException(failure.message ?: "a damaged MPEG frame header", absolute)
+                throw failure.movedTo(absolute)
             }
         }
         val rate = first?.sampleRate ?: entry.sampleRate

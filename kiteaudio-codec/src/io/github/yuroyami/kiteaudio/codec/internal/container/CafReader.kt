@@ -90,7 +90,7 @@ internal object CafReader {
             return stream.validFrames
         } catch (failure: CorruptStreamException) {
             if (!options.tolerant) {
-                throw CorruptStreamException("the final ALAC packet is damaged: ${failure.message}", reader.absoluteOffset(index.offsets[last]))
+                throw failure.movedTo(reader.absoluteOffset(index.offsets[last]), context = "the final ALAC packet is damaged: ")
             }
             // Leave tolerant recovery to sequential decoding, so earlier valid
             // packets are still available even when the final one is damaged.

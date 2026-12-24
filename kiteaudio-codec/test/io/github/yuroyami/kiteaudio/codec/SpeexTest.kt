@@ -102,6 +102,9 @@ class SpeexTest {
     /** The smallest fixture, for the shared hostile-input sweep. */
     internal fun hostileFixture(): ByteArray = decode(TINY)
 
+    /** The mono 8 kHz fixture, with 160 samples in each packet. */
+    internal fun narrowband(): ByteArray = decode(NARROWBAND)
+
     /** [bytes] with every Ogg page's checksum made right again, so that damage reaches the decoder. */
     private fun fixCrc(bytes: ByteArray): ByteArray {
         var at = 0

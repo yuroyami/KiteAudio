@@ -332,7 +332,7 @@ internal class WavPackFile private constructor(
             try {
                 stream.initialise(block, 0, firstHeader, 0, facts)
             } catch (failure: CorruptStreamException) {
-                throw CorruptStreamException(failure.message ?: "the first WavPack block is damaged", reader.absoluteOffset(firstAt))
+                throw failure.movedTo(reader.absoluteOffset(firstAt))
             }
             val flags = firstHeader.flags
             val channels = if (facts.channels != 0) facts.channels else firstHeader.channels

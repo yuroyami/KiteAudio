@@ -68,10 +68,27 @@ public class UnsupportedFeatureException(
  * [offset] is the byte position in the source where the problem was detected,
  * or -1 when the position is not meaningful.
  */
-public class CorruptStreamException(
+public class CorruptStreamException internal constructor(
     message: String,
-    public val offset: Long = -1L,
-) : AudioKodecException(if (offset >= 0) "$message (at byte $offset)" else message)
+    public val offset: Long,
+    cause: Throwable?,
+) : AudioKodecException(if (offset >= 0) "$message (at byte $offset)" else message, cause) {
+
+    public constructor(message: String, offset: Long = -1L) : this(message, offset, null)
+
+    /** The message without the position that the constructor appends. */
+    internal val description: String
+        get() = message.orEmpty().removeSuffix(" (at byte $offset)")
+
+    /**
+     * This failure at another [position], with this one as its cause.
+     *
+     * A codec knows a position inside one packet, and its container knows where
+     * the packet lies in the file. [context], if any, goes before the text.
+     */
+    internal fun movedTo(position: Long, context: String = ""): CorruptStreamException =
+        CorruptStreamException(context + description, position, this)
+}
 
 /**
  * The stream ended in the middle of something AudioKodec still needed.

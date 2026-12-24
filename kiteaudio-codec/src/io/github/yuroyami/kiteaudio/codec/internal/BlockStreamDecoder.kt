@@ -238,8 +238,7 @@ internal open class BlockStreamDecoder(
     /** [failure] with its offset moved from the read buffer to the source. */
     private fun locate(failure: CorruptStreamException, bufferStart: Long): CorruptStreamException {
         if (failure.offset < 0) return failure
-        val message = failure.message.orEmpty().removeSuffix(" (at byte ${failure.offset})")
-        return CorruptStreamException(message, reader.absoluteOffset(bufferStart) + failure.offset)
+        return failure.movedTo(reader.absoluteOffset(bufferStart) + failure.offset)
     }
 
     /** Reads and decodes the next run of blocks as stored integers. */

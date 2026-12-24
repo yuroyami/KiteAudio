@@ -137,7 +137,7 @@ internal class OggOpusDecoder(
             } catch (failure: CorruptStreamException) {
                 exhausted = true
                 if (options.tolerant && decodedAny) return null
-                throw CorruptStreamException(failure.message ?: "a damaged Opus packet", packet.startOffset)
+                throw failure.movedTo(packet.startOffset)
             }
             var from = 0
             var count = produced
