@@ -321,6 +321,8 @@ final class io.github.yuroyami.kiteaudio.codec.tag/RawTagBlock { // io.github.yu
     final val size // io.github.yuroyami.kiteaudio.codec.tag/RawTagBlock.size|{}size[0]
         final fun <get-size>(): kotlin/Long // io.github.yuroyami.kiteaudio.codec.tag/RawTagBlock.size.<get-size>|<get-size>(){}[0]
 
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kiteaudio.codec.tag/RawTagBlock.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kiteaudio.codec.tag/RawTagBlock.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kiteaudio.codec.tag/RawTagBlock.toString|toString(){}[0]
 }
 
@@ -340,6 +342,8 @@ final class io.github.yuroyami.kiteaudio.codec.tag/RawTagEntry { // io.github.yu
     final val text // io.github.yuroyami.kiteaudio.codec.tag/RawTagEntry.text|{}text[0]
         final fun <get-text>(): kotlin/String? // io.github.yuroyami.kiteaudio.codec.tag/RawTagEntry.text.<get-text>|<get-text>(){}[0]
 
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kiteaudio.codec.tag/RawTagEntry.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kiteaudio.codec.tag/RawTagEntry.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kiteaudio.codec.tag/RawTagEntry.toString|toString(){}[0]
 }
 
@@ -352,6 +356,8 @@ final class io.github.yuroyami.kiteaudio.codec.tag/RawTags { // io.github.yuroya
         final fun <get-formats>(): kotlin.collections/List<io.github.yuroyami.kiteaudio.codec.tag/TagFormat> // io.github.yuroyami.kiteaudio.codec.tag/RawTags.formats.<get-formats>|<get-formats>(){}[0]
 
     final fun blocksOf(io.github.yuroyami.kiteaudio.codec.tag/TagFormat): kotlin.collections/List<io.github.yuroyami.kiteaudio.codec.tag/RawTagBlock> // io.github.yuroyami.kiteaudio.codec.tag/RawTags.blocksOf|blocksOf(io.github.yuroyami.kiteaudio.codec.tag.TagFormat){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kiteaudio.codec.tag/RawTags.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kiteaudio.codec.tag/RawTags.hashCode|hashCode(){}[0]
 
     final object Companion { // io.github.yuroyami.kiteaudio.codec.tag/RawTags.Companion|null[0]
         final val EMPTY // io.github.yuroyami.kiteaudio.codec.tag/RawTags.Companion.EMPTY|{}EMPTY[0]
@@ -375,6 +381,8 @@ final class io.github.yuroyami.kiteaudio.codec.tag/ReplayGain { // io.github.yur
     final val trackPeak // io.github.yuroyami.kiteaudio.codec.tag/ReplayGain.trackPeak|{}trackPeak[0]
         final fun <get-trackPeak>(): kotlin/Double? // io.github.yuroyami.kiteaudio.codec.tag/ReplayGain.trackPeak.<get-trackPeak>|<get-trackPeak>(){}[0]
 
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kiteaudio.codec.tag/ReplayGain.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kiteaudio.codec.tag/ReplayGain.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kiteaudio.codec.tag/ReplayGain.toString|toString(){}[0]
 }
 
@@ -398,7 +406,9 @@ final class io.github.yuroyami.kiteaudio.codec.tag/TagBundle { // io.github.yuro
 
     final fun all(io.github.yuroyami.kiteaudio.codec.tag/TagField): kotlin.collections/List<kotlin/String> // io.github.yuroyami.kiteaudio.codec.tag/TagBundle.all|all(io.github.yuroyami.kiteaudio.codec.tag.TagField){}[0]
     final fun edit(kotlin/Function1<io.github.yuroyami.kiteaudio.codec.tag/TagEditor, kotlin/Unit>): io.github.yuroyami.kiteaudio.codec.tag/TagBundle // io.github.yuroyami.kiteaudio.codec.tag/TagBundle.edit|edit(kotlin.Function1<io.github.yuroyami.kiteaudio.codec.tag.TagEditor,kotlin.Unit>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kiteaudio.codec.tag/TagBundle.equals|equals(kotlin.Any?){}[0]
     final fun get(io.github.yuroyami.kiteaudio.codec.tag/TagField): kotlin/String? // io.github.yuroyami.kiteaudio.codec.tag/TagBundle.get|get(io.github.yuroyami.kiteaudio.codec.tag.TagField){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kiteaudio.codec.tag/TagBundle.hashCode|hashCode(){}[0]
     final fun number(io.github.yuroyami.kiteaudio.codec.tag/TagField): kotlin/Int? // io.github.yuroyami.kiteaudio.codec.tag/TagBundle.number|number(io.github.yuroyami.kiteaudio.codec.tag.TagField){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kiteaudio.codec.tag/TagBundle.toString|toString(){}[0]
 
@@ -423,6 +433,8 @@ final class io.github.yuroyami.kiteaudio.codec.tag/TagChapter { // io.github.yur
         final fun <get-title>(): kotlin/String? // io.github.yuroyami.kiteaudio.codec.tag/TagChapter.title.<get-title>|<get-title>(){}[0]
 
     final fun copy(kotlin/String = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/String? = ..., kotlin.collections/List<io.github.yuroyami.kiteaudio.codec.tag/TagPicture> = ...): io.github.yuroyami.kiteaudio.codec.tag/TagChapter // io.github.yuroyami.kiteaudio.codec.tag/TagChapter.copy|copy(kotlin.String;kotlin.Long;kotlin.Long;kotlin.String?;kotlin.collections.List<io.github.yuroyami.kiteaudio.codec.tag.TagPicture>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kiteaudio.codec.tag/TagChapter.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kiteaudio.codec.tag/TagChapter.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kiteaudio.codec.tag/TagChapter.toString|toString(){}[0]
 }
 
@@ -459,6 +471,8 @@ final class io.github.yuroyami.kiteaudio.codec.tag/TagPicture { // io.github.yur
     final val width // io.github.yuroyami.kiteaudio.codec.tag/TagPicture.width|{}width[0]
         final fun <get-width>(): kotlin/Int // io.github.yuroyami.kiteaudio.codec.tag/TagPicture.width.<get-width>|<get-width>(){}[0]
 
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kiteaudio.codec.tag/TagPicture.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kiteaudio.codec.tag/TagPicture.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.yuroyami.kiteaudio.codec.tag/TagPicture.toString|toString(){}[0]
 }
 
@@ -831,6 +845,7 @@ final object io.github.yuroyami.kiteaudio.codec/AudioKodec { // io.github.yuroya
     final fun verifyFlacMd5(kotlin/ByteArray, io.github.yuroyami.kiteaudio.codec/DecodeOptions = ...): kotlin/Boolean? // io.github.yuroyami.kiteaudio.codec/AudioKodec.verifyFlacMd5|verifyFlacMd5(kotlin.ByteArray;io.github.yuroyami.kiteaudio.codec.DecodeOptions){}[0]
     final fun writeTags(io.github.yuroyami.kiteaudio.codec/AudioSource, io.github.yuroyami.kiteaudio.codec.tag/TagBundle, io.github.yuroyami.kiteaudio.codec/AudioSink, io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions = ..., io.github.yuroyami.kiteaudio.codec/DecodeOptions = ...) // io.github.yuroyami.kiteaudio.codec/AudioKodec.writeTags|writeTags(io.github.yuroyami.kiteaudio.codec.AudioSource;io.github.yuroyami.kiteaudio.codec.tag.TagBundle;io.github.yuroyami.kiteaudio.codec.AudioSink;io.github.yuroyami.kiteaudio.codec.tag.TagWriteOptions;io.github.yuroyami.kiteaudio.codec.DecodeOptions){}[0]
     final fun writeTags(kotlin/ByteArray, io.github.yuroyami.kiteaudio.codec.tag/TagBundle, io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions = ...): kotlin/ByteArray // io.github.yuroyami.kiteaudio.codec/AudioKodec.writeTags|writeTags(kotlin.ByteArray;io.github.yuroyami.kiteaudio.codec.tag.TagBundle;io.github.yuroyami.kiteaudio.codec.tag.TagWriteOptions){}[0]
+    final fun writeTags(kotlin/ByteArray, io.github.yuroyami.kiteaudio.codec.tag/TagBundle, io.github.yuroyami.kiteaudio.codec.tag/TagWriteOptions = ..., io.github.yuroyami.kiteaudio.codec/DecodeOptions = ...): kotlin/ByteArray // io.github.yuroyami.kiteaudio.codec/AudioKodec.writeTags|writeTags(kotlin.ByteArray;io.github.yuroyami.kiteaudio.codec.tag.TagBundle;io.github.yuroyami.kiteaudio.codec.tag.TagWriteOptions;io.github.yuroyami.kiteaudio.codec.DecodeOptions){}[0]
 }
 
 final object io.github.yuroyami.kiteaudio.codec/Levels { // io.github.yuroyami.kiteaudio.codec/Levels|null[0]

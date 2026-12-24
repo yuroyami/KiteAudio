@@ -373,17 +373,31 @@ public object AudioKodec {
         }
     }
 
-    /** Writes [tags] into a copy of an in-memory file and returns the result. */
+    /**
+     * Writes [tags] into a copy of an in-memory file and returns the result.
+     *
+     * [decodeOptions] bounds what reading the old tags may allocate, which is
+     * worth lowering for a file from an untrusted source.
+     */
     public fun writeTags(
         bytes: ByteArray,
         tags: TagBundle,
         options: TagWriteOptions = TagWriteOptions.DEFAULT,
+        decodeOptions: DecodeOptions = DecodeOptions.DEFAULT,
     ): ByteArray {
         val capacity = if (bytes.size <= Int.MAX_VALUE - 8192) bytes.size + 8192 else bytes.size
         val sink = ByteArrayAudioSink(capacity)
-        writeTags(bytes.asAudioSource(), tags, sink, options)
+        writeTags(bytes.asAudioSource(), tags, sink, options, decodeOptions)
         return sink.toByteArray()
     }
+
+    /** The signature of 0.4.0, kept for code compiled against it. */
+    @Deprecated("Kept for binary compatibility.", level = DeprecationLevel.HIDDEN)
+    public fun writeTags(
+        bytes: ByteArray,
+        tags: TagBundle,
+        options: TagWriteOptions = TagWriteOptions.DEFAULT,
+    ): ByteArray = writeTags(bytes, tags, options, DecodeOptions.DEFAULT)
 
     /**
      * Encodes [pcm] into [sink] in the shape [target] describes.

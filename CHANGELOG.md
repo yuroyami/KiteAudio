@@ -93,6 +93,8 @@
   to read.
 - `TagBundle`, `TagPicture`, `TagChapter`, `ReplayGain`, `RawTagEntry`, `RawTagBlock` and `RawTags`
   compare by content, so two reads of one file are equal.
+- `AudioKodec.writeTags` for a byte array takes `decodeOptions`, so its allocation limit can be
+  lowered. The old signature stays for compiled code.
 
 ## 0.4.0 - 2026-12-05
 

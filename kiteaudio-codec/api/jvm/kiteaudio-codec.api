@@ -152,9 +152,11 @@ public final class io/github/yuroyami/kiteaudio/codec/AudioKodec {
 	public static synthetic fun verifyFlacMd5$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Ljava/lang/Boolean;
 	public static synthetic fun verifyFlacMd5$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[BLio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)Ljava/lang/Boolean;
 	public final fun writeTags (Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/AudioSink;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)V
-	public final fun writeTags ([BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;)[B
+	public final synthetic fun writeTags ([BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;)[B
+	public final fun writeTags ([BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;)[B
 	public static synthetic fun writeTags$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;Lio/github/yuroyami/kiteaudio/codec/AudioSource;Lio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/AudioSink;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)V
 	public static synthetic fun writeTags$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;ILjava/lang/Object;)[B
+	public static synthetic fun writeTags$default (Lio/github/yuroyami/kiteaudio/codec/AudioKodec;[BLio/github/yuroyami/kiteaudio/codec/tag/TagBundle;Lio/github/yuroyami/kiteaudio/codec/tag/TagWriteOptions;Lio/github/yuroyami/kiteaudio/codec/DecodeOptions;ILjava/lang/Object;)[B
 }
 
 public class io/github/yuroyami/kiteaudio/codec/AudioKodecException : java/lang/Exception {
