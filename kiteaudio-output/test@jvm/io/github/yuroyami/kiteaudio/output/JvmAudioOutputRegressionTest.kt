@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import javax.sound.sampled.SourceDataLine
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -235,7 +236,7 @@ class JvmAudioOutputRegressionTest {
             output.stop()
             assertEquals(16, synchronized(accepted) { accepted.size })
             val expected = (1..8).flatMap { value ->
-                val sample = (value / 16f * 32767f).toInt()
+                val sample = (value / 16f * 32768f).roundToInt()
                 listOf((sample and 255).toByte(), (sample shr 8).toByte())
             }
             assertEquals(expected, accepted)
@@ -250,6 +251,29 @@ class JvmAudioOutputRegressionTest {
             assertFalse(zeroOutput.isRunning)
             assertEquals(10, zero.writes.get())
         } finally { zeroOutput.close() }
+    }
+
+    @Test
+    fun everySixteenBitSampleReachesTheLineUnchanged() {
+        val device = FakeDevice()
+        val taken = device.record()
+        val ended = CountDownLatch(1)
+        val output = device.open(bufferFrames = 32_768) { if (it is AudioOutputEvent.Stopped) ended.countDown() }
+        var blocks = 0
+        try {
+            output.start { out, frames ->
+                if (blocks++ > 0) return@start -1
+                for (i in out.indices) out[i] = (i - 32_768) / 32_768f
+                frames
+            }
+            await(ended)
+            val bytes = synchronized(taken) { taken.toList() }
+            assertEquals(65_536 * 2, bytes.size)
+            for (i in 0 until 65_536) {
+                val sample = (bytes[2 * i].toInt() and 0xff) or (bytes[2 * i + 1].toInt() shl 8)
+                assertEquals(i - 32_768, sample)
+            }
+        } finally { output.close() }
     }
 
     @Test
@@ -345,7 +369,7 @@ class JvmAudioOutputRegressionTest {
         bytes.chunked(4) { (it[0].toInt() and 0xff) or (it[1].toInt() shl 8) }
 
     /** The 16-bit value of fade frame [index] for a render of [level]. */
-    private fun faded(level: Float, index: Int): Int = (level * fade.gain(index) * 32767f).toInt()
+    private fun faded(level: Float, index: Int): Int = (level * fade.gain(index) * 32768f).roundToInt()
 
     /** Waits for [ended], then returns the events, which must end with one Stopped. */
     private fun stoppedOnce(events: List<AudioOutputEvent>, ended: CountDownLatch): List<AudioOutputEvent> {
@@ -389,7 +413,7 @@ class JvmAudioOutputRegressionTest {
             assertEquals(240, fade.frames)
             assertEquals(5, renders.get())
             val left = leftSamples(synchronized(taken) { taken.toList() })
-            val full = (0.5f * 32767f).toInt()
+            val full = (0.5f * 32768f).roundToInt()
             assertEquals(List(200) { full }, left.subList(0, 200))
             assertEquals(List(240) { faded(0.5f, it) }, left.subList(200, 440))
             assertEquals(0, left[439], "the fade does not end at zero")
@@ -416,7 +440,7 @@ class JvmAudioOutputRegressionTest {
             assertFalse(output.isRunning)
             stoppedOnce(events, ended)
             val left = leftSamples(synchronized(taken) { taken.toList() })
-            val full = (0.5f * 32767f).toInt()
+            val full = (0.5f * 32768f).roundToInt()
             val fadeStart = left.indexOfFirst { it != full }
             assertTrue(fadeStart > 0 && fadeStart % 100 == 0, "the fade does not start on a block: $fadeStart")
             assertEquals(List(240) { faded(0.5f, it) }, left.subList(fadeStart, fadeStart + 240))

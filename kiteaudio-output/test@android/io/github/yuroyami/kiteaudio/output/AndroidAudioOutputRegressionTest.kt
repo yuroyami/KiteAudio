@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -171,7 +172,7 @@ class AndroidAudioOutputRegressionTest {
                 else { output.close(); frames }
             }
             await(ended)
-            val expected = (1..8).map { (it / 16f * 32767f).toInt().toShort() }
+            val expected = (1..8).map { (it / 16f * 32768f).roundToInt().toShort() }
             assertEquals(expected, synchronized(accepted) { accepted.toList() }, "short writes lost or duplicated samples")
             assertEquals(5, track.writes.get())
         } finally { output.close() }
@@ -273,7 +274,7 @@ class AndroidAudioOutputRegressionTest {
     private val fade = StopFade(48_000, 2)
 
     /** The 16-bit value of fade frame [index] for a render of [level]. */
-    private fun faded(level: Float, index: Int): Int = (level * fade.gain(index) * 32767f).toInt()
+    private fun faded(level: Float, index: Int): Int = (level * fade.gain(index) * 32768f).roundToInt()
 
     /** Waits for [ended], then checks that [events] end with one Stopped and hold no DeviceLost or Failed. */
     private fun assertStoppedOnce(events: List<AudioOutputEvent>, ended: CountDownLatch) {
@@ -315,7 +316,7 @@ class AndroidAudioOutputRegressionTest {
             // 240 frames of fade span blocks 3, 4 and 5, and the callback is called for each of them.
             assertEquals(5, renders.get())
             val left = synchronized(taken) { taken.filterIndexed { i, _ -> i % 2 == 0 }.map { it.toInt() } }
-            val full = (0.5f * 32767f).toInt()
+            val full = (0.5f * 32768f).roundToInt()
             assertEquals(List(200) { full }, left.subList(0, 200))
             assertEquals(List(240) { faded(0.5f, it) }, left.subList(200, 440))
             assertEquals(0, left[439], "the fade does not end at zero")
@@ -344,7 +345,7 @@ class AndroidAudioOutputRegressionTest {
             assertFalse(output.isRunning)
             assertStoppedOnce(events, ended)
             val left = synchronized(taken) { taken.filterIndexed { i, _ -> i % 2 == 0 }.map { it.toInt() } }
-            val full = (0.5f * 32767f).toInt()
+            val full = (0.5f * 32768f).roundToInt()
             val fadeStart = left.indexOfFirst { it != full }
             assertTrue(fadeStart > 0 && fadeStart % 100 == 0, "the fade does not start on a block: $fadeStart")
             assertEquals(List(240) { faded(0.5f, it) }, left.subList(fadeStart, fadeStart + 240))

@@ -280,7 +280,7 @@ internal class AppleAudioOutput(
         val fading = current.fading.load()
         if (fading && current.fade.apply(current.scratch, bufferFrames)) current.fadeDone = true
         for (i in current.scratch.indices) {
-            current.pcm[i] = (current.scratch[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+            current.pcm[i] = toPcm16(current.scratch[i]).toShort()
         }
         val destination = buffer.pointed.mAudioData
         if (destination == null) {

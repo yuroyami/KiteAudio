@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteaudio.output
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
 /**
@@ -252,6 +253,13 @@ internal fun renderAudioBlock(
     }
     return filled
 }
+
+/**
+ * The signed 16-bit sample nearest to [sample]. Full scale is 32768, as in the decoders of `kiteaudio-codec`,
+ * so a 16-bit source reaches the device bit for bit. Values outside -1 to 1 are clamped, and NaN is silence.
+ */
+internal fun toPcm16(sample: Float): Int =
+    if (sample.isNaN()) 0 else (sample * 32768f).coerceIn(-32768f, 32767f).roundToInt()
 
 /**
  * Keeps the [AudioOutputEvent.DeviceUnderrun] count of one output over its whole life.

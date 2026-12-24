@@ -149,7 +149,7 @@ internal class AndroidAudioOutput(
                 val fading = current.fading
                 val fadeEnded = fading && fade.apply(floats, bufferFrames)
                 for (i in floats.indices) {
-                    pcm[i] = (floats[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                    pcm[i] = toPcm16(floats[i]).toShort()
                 }
                 write(current, pcm)
                 if (!current.active) break

@@ -107,7 +107,7 @@ internal class JvmAudioOutput(
                 val fadeEnded = fading && fade.apply(floats, bufferFrames)
                 var offset = 0
                 for (sample in floats) {
-                    val value = (sample.coerceIn(-1f, 1f) * 32767f).toInt()
+                    val value = toPcm16(sample)
                     pcm[offset++] = (value and 0xff).toByte()
                     pcm[offset++] = ((value shr 8) and 0xff).toByte()
                 }

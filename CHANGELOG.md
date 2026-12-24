@@ -43,6 +43,8 @@
   Before, an older one could finish last and leave a wrong `ports` list.
 - The Apple MIDI backend sleeps while nothing happens. It woke up 20 times a second, and a closed
   input waited up to 50 ms for its cleanup.
+- `kiteaudio-output` rounds to the nearest 16-bit sample on the JVM, Android and Apple. Decoded 16-bit audio
+  now reaches the device bit for bit. Before, every sample was one step closer to zero, which distorted quiet sound.
 
 ## 0.4.0 - 2026-12-05
 

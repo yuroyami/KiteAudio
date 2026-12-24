@@ -22,6 +22,7 @@ import kotlinx.cinterop.value
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -854,10 +855,10 @@ class AppleAudioOutputRegressionTest {
             assertIs<IllegalStateException>(restart.load(), "a start during the fade was not rejected")
             assertEquals(7, renders.load())
             assertEquals(clockReads + 1, driver.clockReads.load(), "the fade read the queue clock")
-            val full = (0.5f * 32767f).toInt()
+            val full = (0.5f * 32768f).roundToInt()
             assertEquals(List(100) { full }, left(driver, 3, 1))
             val faded = left(driver, 4, 3)
-            assertEquals(List(240) { (0.5f * fade.gain(it) * 32767f).toInt() }, faded.subList(0, 240))
+            assertEquals(List(240) { (0.5f * fade.gain(it) * 32768f).roundToInt() }, faded.subList(0, 240))
             assertEquals(0, faded[239], "the fade does not end at zero")
             assertEquals(List(60) { 0 }, faded.subList(240, 300))
 
