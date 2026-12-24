@@ -58,8 +58,6 @@ internal object OggAnalyser {
          * click and shifts every position by a few milliseconds.
          */
         val preSkip: Int,
-        /** Opus output gain in decibels, which is almost always zero. */
-        val outputGainDb: Double,
         /** True when this stream carries audio AudioKodec recognises. */
         val isAudio: Boolean,
         /** The identification packet, kept for the decoders that need it. */
@@ -81,14 +79,6 @@ internal object OggAnalyser {
                 else -> ChannelLayout.canonical(channels)
             },
         )
-
-        /**
-         * The rate the codec's granule positions are counted in.
-         *
-         * Every mapping counts samples, and Opus counts them at 48 kHz
-         * whatever the rate the material was recorded at.
-         */
-        val granuleRate: Int get() = if (codec == AudioCodec.OPUS) 48_000 else sampleRate
     }
 
     /** The result of looking at a whole file. */
@@ -525,8 +515,6 @@ internal object OggAnalyser {
                 throw CorruptStreamException("an OpusHead cannot declare zero channels", page.offset)
             }
             val preSkip = readU16Le(bytes, 10)
-            val inputRate = readU32Le(bytes, 12)
-            val gain = readI16Le(bytes, 16)
             val mappingFamily = bytes[18].toInt() and 0xFF
             if (mappingFamily == 0) {
                 if (channels !in 1..2 || length < 19 || (version == 1 && length != 19)) {
@@ -598,20 +586,15 @@ internal object OggAnalyser {
                 firstPageOffset = page.offset,
                 codec = AudioCodec.OPUS,
                 codecName = "Opus",
-                // Opus decodes at 48 kHz whatever it was recorded at. The rate
-                // in the header describes the material, not the stream.
+                // Opus decodes at 48 kHz whatever it was recorded at. The input
+                // rate, bytes 12 to 15 of the header, describes the material and
+                // not the stream, so it stays out of the format on purpose.
                 sampleRate = 48_000,
                 channels = channels,
                 preSkip = preSkip,
-                outputGainDb = gain / 256.0,
                 isAudio = true,
                 identification = bytes.copyOf(length),
-            ).also {
-                // The stated input rate is kept out of the format on purpose,
-                // and read here so a reader of this code knows it was not
-                // missed.
-                if (inputRate == 0L) Unit
-            }
+            )
         }
 
         if (length >= 30 && (bytes[0].toInt() and 0xFF) == 0x01 && matches(bytes, 1, "vorbis")) {
@@ -643,7 +626,6 @@ internal object OggAnalyser {
                 sampleRate = rate,
                 channels = channels,
                 preSkip = 0,
-                outputGainDb = 0.0,
                 isAudio = true,
                 identification = bytes.copyOf(length),
             )
@@ -681,7 +663,6 @@ internal object OggAnalyser {
                 sampleRate = rate,
                 channels = channels,
                 preSkip = 0,
-                outputGainDb = 0.0,
                 isAudio = true,
                 identification = bytes.copyOf(length),
             )
@@ -710,7 +691,6 @@ internal object OggAnalyser {
                 sampleRate = rate,
                 channels = channels,
                 preSkip = 0,
-                outputGainDb = 0.0,
                 isAudio = true,
                 identification = bytes.copyOf(length),
             )
@@ -736,7 +716,6 @@ internal object OggAnalyser {
             sampleRate = 0,
             channels = 0,
             preSkip = 0,
-            outputGainDb = 0.0,
             isAudio = false,
             identification = bytes.copyOf(length),
         )
@@ -908,8 +887,6 @@ internal object OggAnalyser {
 
     private fun readU16Le(bytes: ByteArray, at: Int): Int =
         (bytes[at].toInt() and 0xFF) or ((bytes[at + 1].toInt() and 0xFF) shl 8)
-
-    private fun readI16Le(bytes: ByteArray, at: Int): Int = readU16Le(bytes, at).toShort().toInt()
 
     private fun readU32Le(bytes: ByteArray, at: Int): Long {
         var value = 0L

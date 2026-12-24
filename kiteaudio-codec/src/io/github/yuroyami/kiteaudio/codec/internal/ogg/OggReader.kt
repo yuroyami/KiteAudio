@@ -166,39 +166,6 @@ internal class OggReader(
     }
 
     /**
-     * Finds the last page of the file, or of the logical stream [serial].
-     *
-     * This is how the length of an Ogg file is discovered: the granule position
-     * of the last page is where the stream ends. The search works backwards
-     * from the end, because that is where the answer is.
-     */
-    fun findLastPage(serial: Int? = null): OggPage? {
-        val size = reader.size
-        if (size <= 0) return null
-        var windowEnd = size
-        val windowSize = 64 * 1024
-
-        // Chained and multiplexed files can end with megabytes belonging to a
-        // different serial. Keep walking to the beginning instead of imposing
-        // an arbitrary trailing-window limit on an otherwise valid stream.
-        while (windowEnd > 0) {
-            val windowStart = (windowEnd - windowSize).coerceAtLeast(0L)
-            var best: OggPage? = null
-            var at = windowStart
-            while (at < windowEnd) {
-                val page = findPageFrom(at, windowEnd) ?: break
-                if (serial == null || page.serialNumber == serial) best = page
-                if (page.offset == Long.MAX_VALUE) break
-                at = page.offset + 1
-            }
-            if (best != null) return best
-            if (windowStart == 0L) return null
-            windowEnd = windowStart + 3
-        }
-        return null
-    }
-
-    /**
      * Walks the logical streams a file begins with.
      *
      * Every stream's first page carries the beginning-of-stream flag, and they
