@@ -69,7 +69,7 @@ internal class VorbisConfig(
 
     /** The largest amount the allocation guard checked during the parse, so a kept setup respects a stricter ceiling. */
     val guardedBytes: Long = maxOf(
-        codebooks.sumOf { VorbisCodebook.codewordBytes(it.entries) },
+        codebooks.sumOf { VorbisCodebook.codewordBytes(it.entries) + it.expandedBytes },
         codebooks.maxOfOrNull { it.guardedBytes } ?: 0L,
     )
 
@@ -191,15 +191,10 @@ internal class VorbisConfig(
 
             val codebookCount = reader.readBits(8) + 1
             // A file may declare 256 codebooks, and each one on its own can be
-            // small enough to pass an allocation check that the set of them
-            // would not. So the running total is what gets checked.
-            var codebookBytes = 0L
-            val codebooks = Array(codebookCount) {
-                val book = VorbisCodebook.parse(reader, options, at, codebookBytes)
-                codebookBytes += VorbisCodebook.codewordBytes(book.entries)
-                options.checkAllocation(codebookBytes, "the codebooks of a Vorbis stream")
-                book
-            }
+            // small enough to pass a check that the set of them would not. So
+            // they share one budget.
+            val budget = VorbisCodebook.Budget(options)
+            val codebooks = Array(codebookCount) { VorbisCodebook.parse(reader, options, at, budget) }
 
             // The time domain transform list exists only because the format
             // left room for transforms it never gained. Every entry must be

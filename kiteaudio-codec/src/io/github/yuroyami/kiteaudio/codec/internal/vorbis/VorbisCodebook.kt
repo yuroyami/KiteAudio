@@ -2,6 +2,7 @@ package io.github.yuroyami.kiteaudio.codec.internal.vorbis
 
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
+import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import kotlin.math.floor
 import kotlin.math.pow
 
@@ -22,7 +23,6 @@ internal class VorbisCodebook private constructor(
     val entries: Int,
     /** 0 for a book that only codes numbers, 1 or 2 for one that codes vectors. */
     val lookupType: Int,
-    private val codeLength: IntArray,
     private val fastBits: Int,
     private val fastEntry: IntArray,
     private val fastLength: IntArray,
@@ -47,13 +47,17 @@ internal class VorbisCodebook private constructor(
     /** Every entry's vector, expanded up front when that is not too large. */
     private var expanded: FloatArray? = null
 
+    /** Bytes of the table of ready vectors, or 0 without one. */
+    val expandedBytes: Long
+        get() = (expanded?.size ?: 0).toLong() * Float.SIZE_BYTES
+
     /** The largest single allocation this book cleared with the allocation guard while it was parsed. */
     val guardedBytes: Long
-        get() = maxOf(lookupValues.toLong() * 4, (expanded?.size ?: 0).toLong() * Float.SIZE_BYTES)
+        get() = maxOf(lookupValues.toLong() * 4, expandedBytes)
 
     /** Roughly what this book holds in memory once parsed. */
     val retainedBytes: Long
-        get() = codewordBytes(entries) + fastEntry.size * 8L + multiplicands.size * 4L + (expanded?.size ?: 0) * 4L
+        get() = codewordBytes(entries) + fastEntry.size * 8L + multiplicands.size * 4L + expandedBytes
 
     /**
      * Reads one entry number.
@@ -218,6 +222,32 @@ internal class VorbisCodebook private constructor(
         }
     }
 
+    /** What the codebooks of one setup header have taken so far, held to the limits they share. */
+    class Budget(private val options: DecodeOptions) {
+        private var entries = 0L
+        private var expandedValues = 0L
+
+        /** Takes the codewords of a book with [count] entries, or throws. */
+        fun takeEntries(count: Int) {
+            entries += count
+            options.checkAllocation(entries * codewordBytes(1) + expandedValues * Float.SIZE_BYTES, "the codebooks of a Vorbis stream")
+            if (entries > MAX_SETUP_ENTRIES) {
+                throw UnsupportedFeatureException(
+                    "a Vorbis setup of $entries codebook entries",
+                    "this Vorbis stream declares at least $entries codebook entries, and AudioKodec builds at most $MAX_SETUP_ENTRIES",
+                )
+            }
+        }
+
+        /** Takes [values] ready vector values and returns true, or returns false when they do not fit. */
+        fun takeExpanded(values: Long): Boolean {
+            val total = expandedValues + values
+            if (total > MAX_EXPANDED_VALUES || entries * codewordBytes(1) + total * Float.SIZE_BYTES > options.maxAllocationBytes) return false
+            expandedValues = total
+            return true
+        }
+    }
+
     internal companion object {
 
         /** Bits looked up in one step. Longer codewords fall back to a search. */
@@ -226,18 +256,29 @@ internal class VorbisCodebook private constructor(
         /**
          * Bytes a book with [entries] entries keeps for its codewords.
          *
-         * Four arrays outlive the parse: the lengths, the codewords, and the
-         * three that hold the codewords too long for the fast table. A file is
-         * free to declare hundreds of books, so the caller adds these up and
-         * checks the running total rather than each one on its own.
+         * The lengths and codewords live during the parse, and the three arrays
+         * for codewords too long for the fast table outlive it. A file is free
+         * to declare hundreds of books, so a [Budget] adds these up.
          */
         fun codewordBytes(entries: Int): Long = entries.toLong() * 24
+
+        /**
+         * Entries that all the books of one setup may declare together.
+         *
+         * An ordered book states millions of entries in a few bytes, so the
+         * size of the header does not limit the work. The largest setups of
+         * real encoders hold some tens of thousands.
+         */
+        const val MAX_SETUP_ENTRIES: Int = 1 shl 18
+
+        /** Values that the ready vectors of one setup may hold together. A book past this computes its vectors. */
+        private const val MAX_EXPANDED_VALUES = 1L shl 20
 
         fun parse(
             reader: VorbisBitReader,
             options: DecodeOptions,
             at: Long,
-            alreadyAllocatedCodewordBytes: Long = 0L,
+            budget: Budget = Budget(options),
         ): VorbisCodebook {
             val sync = reader.readBits(24)
             if (sync != 0x564342) {
@@ -256,10 +297,7 @@ internal class VorbisCodebook private constructor(
                 )
             }
 
-            options.checkAllocation(
-                alreadyAllocatedCodewordBytes + codewordBytes(entries),
-                "the codebooks of a Vorbis stream",
-            )
+            budget.takeEntries(entries)
             val lengths = IntArray(entries)
             val ordered = reader.readBits(1) == 1
             if (!ordered) {
@@ -446,7 +484,6 @@ internal class VorbisCodebook private constructor(
                 dimensions = dimensions,
                 entries = entries,
                 lookupType = lookupType,
-                codeLength = lengths,
                 fastBits = fastBits,
                 fastEntry = fastEntry,
                 fastLength = fastLength,
@@ -465,11 +502,7 @@ internal class VorbisCodebook private constructor(
             // residue uses on every partition, and the cap keeps a file from
             // asking for an unreasonable table.
             val expandedSize = entries.toLong() * dimensions
-            if (lookupType != 0 && expandedSize <= 1 shl 16) {
-                options.checkAllocation(
-                    expandedSize * Float.SIZE_BYTES,
-                    "an expanded Vorbis codebook",
-                )
+            if (lookupType != 0 && expandedSize <= 1 shl 16 && budget.takeExpanded(expandedSize)) {
                 val table = FloatArray(expandedSize.toInt())
                 for (entry in 0 until entries) book.writeVector(entry, table, entry * dimensions)
                 book.expanded = table
@@ -538,7 +571,8 @@ internal class VorbisCodebook private constructor(
             entries: IntArray,
         ) {
             require(codes.size == lengths.size && codes.size == entries.size)
-            if (codes.size < 2) return
+            // The codewords of an ordered book are in order already.
+            if ((1 until codes.size).none { codes[it] < codes[it - 1] }) return
 
             fun swap(left: Int, right: Int) {
                 val code = codes[left]
