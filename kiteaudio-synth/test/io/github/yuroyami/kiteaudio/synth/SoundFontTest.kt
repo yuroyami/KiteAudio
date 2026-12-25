@@ -5,6 +5,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 class SoundFontTest {
 
@@ -127,6 +129,19 @@ class SoundFontTest {
         val pruned = font.pruned()
         assertEquals(listOf("b", "c", "a"), pruned.samples.map { it.name })
         assertEquals(listOf(1, 2, 0), pruned.samples.map { it.link })
+    }
+
+    @Test
+    fun aLongChainOfLinkedSamplesIsFollowedOnce() {
+        for (count in listOf(16_000, 32_000, 65_000)) {
+            // Each sample links to the one before it, and the only zone plays the last.
+            val samples = List(count) { SampleHeader("s", ShortArray(0), 0, 0, 44_100, 60, 0, link = maxOf(it - 1, 0), type = 2) }
+            val zone = InstrumentZone(GeneratorSet(mapOf(53 to count - 1)), Span.Full, Span.Full, sampleId = count - 1)
+            val top = PresetZone(GeneratorSet(mapOf(41 to 0)), Span.Full, Span.Full, instrumentId = 0)
+            val font = SoundFont("f", listOf(Preset("p", 0, 0, listOf(top))), listOf(Instrument("i", listOf(zone))), samples)
+            val time = measureTime { assertEquals(samples.map { it.link }, font.pruned().samples.map { it.link }) }
+            assertTrue(time < 5.seconds, "$count samples took $time")
+        }
     }
 
     @Test

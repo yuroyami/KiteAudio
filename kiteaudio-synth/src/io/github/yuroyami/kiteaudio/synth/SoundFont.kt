@@ -381,15 +381,14 @@ public fun SoundFont.pruned(): SoundFont {
         zone.sampleId?.takeIf { it in samples.indices }?.let { usedSamples[it] = true }
     }
     // A stereo pair, or a longer linked chain, stays whole even when a zone names only one of it.
-    var grew = true
-    while (grew) {
-        grew = false
-        for (index in samples.indices) {
+    // Each chain is followed until a sample that is marked already, so no sample is passed twice.
+    for (first in samples.indices) {
+        var index = first
+        while (usedSamples[index] && samples[index].isLinked) {
             val partner = samples[index].link
-            if (usedSamples[index] && samples[index].isLinked && partner in samples.indices && !usedSamples[partner]) {
-                usedSamples[partner] = true
-                grew = true
-            }
+            if (partner !in samples.indices || usedSamples[partner]) break
+            usedSamples[partner] = true
+            index = partner
         }
     }
     val instrumentMap = renumbering(usedInstruments)
