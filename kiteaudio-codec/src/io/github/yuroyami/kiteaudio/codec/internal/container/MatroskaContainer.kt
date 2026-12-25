@@ -163,14 +163,14 @@ internal object MatroskaContainer {
 
         val trimStart = framesOf(track.codecDelay, rate).coerceIn(0L, total)
         val endTrim = framesOf(if (count == frames.count && count > 0) frames.paddings?.get(count - 1) ?: 0L else 0L, rate).coerceIn(0L, total - trimStart)
-        val playFrames = if (counter == null) {
-            // Without a decoder the frames cannot be counted; the segment's stated duration is the length.
-            ((file.durationNs ?: 0.0) * rate / 1e9).toLong()
+        val playFrames: Long? = if (counter == null) {
+            // Without a decoder the frames cannot be counted; the segment's stated duration, if any, is the length.
+            file.durationNs?.let { it * rate / 1e9 }?.takeIf { it < Long.MAX_VALUE.toDouble() }?.toLong()
         } else {
             total - trimStart - endTrim
         }
         val audioBytes = frames.sizes.fold(0L) { sum, s -> sum + s }
-        val bitrate = if (playFrames > 0) (audioBytes * 8.0 * rate / playFrames).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt() else null
+        val bitrate = if (playFrames != null && playFrames > 0) (audioBytes * 8.0 * rate / playFrames).coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt() else null
         val info = AudioInfo(
             container = AudioContainer.MATROSKA,
             codec = choice.codec,
@@ -183,7 +183,7 @@ internal object MatroskaContainer {
             dataSize = audioBytes,
         )
         if (counter == null) largestRestored = frames.sizes.maxOrNull() ?: 0
-        return Opened(choice, track, index, largestRestored, trimStart, playFrames, info, truncatedAt)
+        return Opened(choice, track, index, largestRestored, trimStart, playFrames ?: 0L, info, truncatedAt)
     }
 
     private val EMPTY = ByteArray(0)

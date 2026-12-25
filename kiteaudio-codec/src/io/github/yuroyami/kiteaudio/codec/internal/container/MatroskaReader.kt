@@ -144,7 +144,9 @@ internal object MatroskaReader {
         val tags = ArrayList<RawTagEntry>()
         for ((target, entries) in tagBlocks) if (target == null || target == audio?.uid) tags.addAll(entries)
         val frames = if (withFrames && audio != null) frames(reader, clusters, audio, options) { truncatedAt = it } else null
-        return File(docType, duration?.let { it * scale }, title, tracks, audio, frames, tags, chapters, truncatedAt)
+        // RFC 9559 wants a Duration above 0. Any other value, NaN included, says nothing.
+        val durationNs = duration?.let { it * scale }?.takeIf { it > 0.0 && it < Long.MAX_VALUE.toDouble() }
+        return File(docType, durationNs, title, tracks, audio, frames, tags, chapters, truncatedAt)
     }
 
     /**
