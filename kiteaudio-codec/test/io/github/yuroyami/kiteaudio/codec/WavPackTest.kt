@@ -104,6 +104,44 @@ class WavPackTest {
         assertEquals(900, kept.frames)
     }
 
+    @Test
+    fun blocksWithoutAudioCostNoMoreThanTheirBytes() {
+        val file = blocks(16_000, samples = 0)
+        for (options in HostileFileTools.MODES) for (knownSize in listOf(true, false)) {
+            val source = MeteredSource(file, knownSize)
+            assertFailsWith<CorruptStreamException> { AudioKodec.probe(source, options) }
+            HostileFileTools.assertReadAtMost(4.0, file.size, source, "a walk over empty blocks")
+        }
+    }
+
+    @Test
+    fun aGapBeforeEveryBlockCostsNoMoreThanTheFile() {
+        val block = blocks(1, samples = 0)
+        val file = ByteArray(34 * 8_000).also { for (i in 0 until 8_000) block.copyInto(it, 34 * i) }
+        val source = MeteredSource(file)
+        assertFailsWith<CorruptStreamException> { AudioKodec.probe(source, DecodeOptions(tolerant = true)) }
+        HostileFileTools.assertReadAtMost(4.0, file.size, source, "a walk over gaps")
+    }
+
+    @Test
+    fun theBlockTableIsHeldToTheAllocationLimit() {
+        val file = blocks(5_000, samples = 1)
+        for (tolerant in listOf(false, true)) {
+            assertFailsWith<AllocationGuardException> { AudioKodec.probe(file, DecodeOptions(tolerant = tolerant, maxAllocationBytes = 32 * 1024)) }
+        }
+    }
+
+    /** Blocks of a header alone, each stating [samples] samples of mono audio. */
+    private fun blocks(count: Int, samples: Int): ByteArray {
+        val out = ByteArray(32 * count)
+        for (i in 0 until count) {
+            val header = "wvpk".encodeToByteArray() + HostileFileTools.le(24, 4) + byteArrayOf(0x10, 4, 0, 0) + HostileFileTools.le(0xFFFF_FFFFL, 4) +
+                HostileFileTools.le(i.toLong() * samples, 4) + HostileFileTools.le(samples.toLong(), 4) + HostileFileTools.le(0x1804, 4) + ByteArray(4)
+            header.copyInto(out, 32 * i)
+        }
+        return out
+    }
+
     private class Shape(val frames: Int, val channels: Int, val bits: Int)
 
     /**

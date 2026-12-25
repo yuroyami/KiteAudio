@@ -15,6 +15,7 @@ import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.internal.PacketCodec
 import io.github.yuroyami.kiteaudio.codec.internal.PacketIndex
 import io.github.yuroyami.kiteaudio.codec.internal.PacketStreamDecoder
+import io.github.yuroyami.kiteaudio.codec.internal.PacketTable
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
@@ -238,19 +239,37 @@ internal class WavPackFile private constructor(
             val size = reader.size
             val headerBytes = ByteArray(WavPackHeader.SIZE)
 
+            // Blocks follow each other, so one header is read at a time. Only a
+            // gap between two blocks is searched, through a window that stays
+            // for the blocks after it.
+            val walk = reader.sparse()
+            var window = ByteArray(0)
+            var windowStart = 0L
+            var windowBytes = 0
+            fun inWindow(at: Long) = at >= windowStart && at - windowStart <= windowBytes - WavPackHeader.SIZE
+
             /** The next header at or after [from], and where it is, or null at the end. */
             fun nextHeader(from: Long): Pair<Long, WavPackHeader>? {
+                if (!inWindow(from)) {
+                    walk.seek(from)
+                    if (walk.readSome(headerBytes, 0, headerBytes.size) < headerBytes.size) return null
+                    WavPackHeader.parse(headerBytes, 0)?.let { return from to it }
+                }
                 var at = from
-                val window = ByteArray(64 * 1024)
                 var skipped = 0L
                 while (skipped <= SEARCH_BYTES) {
-                    reader.seek(at)
-                    val got = reader.readSome(window, 0, window.size)
-                    if (got < WavPackHeader.SIZE) return null
-                    for (i in 0..got - WavPackHeader.SIZE) {
-                        WavPackHeader.parse(window, i)?.let { return (at + i) to it }
+                    if (!inWindow(at)) {
+                        if (window.isEmpty()) window = ByteArray(64 * 1024)
+                        reader.seek(at)
+                        windowStart = at
+                        windowBytes = reader.readSome(window, 0, window.size)
+                        if (windowBytes < WavPackHeader.SIZE) return null
                     }
-                    val advance = got - WavPackHeader.SIZE + 1
+                    val first = (at - windowStart).toInt()
+                    for (i in first..windowBytes - WavPackHeader.SIZE) {
+                        WavPackHeader.parse(window, i)?.let { return (windowStart + i) to it }
+                    }
+                    val advance = windowBytes - WavPackHeader.SIZE + 1 - first
                     at += advance
                     skipped += advance
                 }
@@ -258,12 +277,9 @@ internal class WavPackFile private constructor(
             }
 
             // Walk the blocks, grouping each initial-to-final run into a packet.
-            val offsets = ArrayList<Long>()
-            val sizes = ArrayList<Int>()
-            val starts = ArrayList<Long>()
+            val packets = PacketTable(options, "indexing a WavPack file")
             var first: Pair<Long, WavPackHeader>? = null
             var initialIndex = 0L
-            var expected = 0L
             var position = 0L
             var maxBlockSamples = 0
             var runStart = -1L
@@ -299,14 +315,11 @@ internal class WavPackFile private constructor(
                 }
                 runBytes += header.blockBytes
                 if (header.isFinal) {
-                    if (runIndex != expected && !options.tolerant) {
-                        throw CorruptStreamException("WavPack block ${runIndex} follows the samples before $expected", reader.absoluteOffset(runStart))
+                    if (runIndex != packets.totalFrames && !options.tolerant) {
+                        throw CorruptStreamException("WavPack block ${runIndex} follows the samples before ${packets.totalFrames}", reader.absoluteOffset(runStart))
                     }
                     if (runBytes > Int.MAX_VALUE) throw CorruptStreamException("a WavPack run is too large", reader.absoluteOffset(runStart))
-                    offsets += runStart
-                    sizes += runBytes.toInt()
-                    starts += expected
-                    expected += runSamples
+                    packets.add(runStart, runBytes.toInt(), runSamples.toLong())
                     if (runSamples > maxBlockSamples) maxBlockSamples = runSamples
                     runStart = -1
                 }
@@ -315,7 +328,7 @@ internal class WavPackFile private constructor(
             if (runStart >= 0 && !options.tolerant) {
                 throw TruncatedStreamException("the file ends inside a run of WavPack blocks", reader.absoluteOffset(runStart))
             }
-            starts += expected
+            val expected = packets.totalFrames
             val (firstAt, firstHeader) = first
 
             // The first audio block states the stream's shape.
@@ -361,8 +374,8 @@ internal class WavPackFile private constructor(
                 }
                 play = minOf(stated, expected)
             }
-            val firstOffset = offsets.firstOrNull() ?: firstAt
-            val lastEnd = if (offsets.isEmpty()) firstAt else offsets.last() + sizes.last()
+            val firstOffset = if (packets.count == 0) firstAt else packets.firstOffset
+            val lastEnd = if (packets.count == 0) firstAt else packets.endOffset
             val dataSize = lastEnd - firstOffset
             val info = AudioInfo(
                 container = AudioContainer.WAVPACK,
@@ -375,7 +388,7 @@ internal class WavPackFile private constructor(
                 dataOffset = reader.absoluteOffset(firstOffset),
                 dataSize = dataSize,
             )
-            val index = PacketIndex(offsets.toLongArray(), sizes.toIntArray(), starts.toLongArray())
+            val index = packets.toIndex()
             return WavPackFile(
                 info, index, info.format, bits, bytesPerSample, isFloat, lossy,
                 if (isFloat) stream.normExponent else 0, maxOf(maxBlockSamples, 1), play,
