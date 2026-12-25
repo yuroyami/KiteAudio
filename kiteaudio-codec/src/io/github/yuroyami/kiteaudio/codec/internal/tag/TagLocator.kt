@@ -4,6 +4,7 @@ import io.github.yuroyami.kiteaudio.codec.AudioContainer
 import io.github.yuroyami.kiteaudio.codec.AllocationGuardException
 import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
+import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.rethrowUnlessAboutTheFile
 import io.github.yuroyami.kiteaudio.codec.internal.container.RiffSizeTable
@@ -27,7 +28,7 @@ import io.github.yuroyami.kiteaudio.codec.tag.TagFormat
 internal object TagLocator {
 
     fun findAll(reader: SourceReader, container: AudioContainer?): List<RawTagBlock> {
-        val blocks = ArrayList<RawTagBlock>()
+        val blocks = BlockList(reader.options)
         val size = reader.size
         if (size == 0L) return blocks
 
@@ -43,7 +44,7 @@ internal object TagLocator {
         } else {
             reader
         }
-        val embedded = ArrayList<RawTagBlock>()
+        val embedded = BlockList(reader.options)
         when (container) {
             AudioContainer.WAV -> readRiffChunks(containerReader, embedded, rf64 = false)
             AudioContainer.RF64 -> readRiffChunks(containerReader, embedded, rf64 = true)
@@ -58,14 +59,38 @@ internal object TagLocator {
             )
             else -> Unit
         }
+        // An ID3v2.4 block at the end of a DSF file is found from both ends.
+        val found = blocks.mapTo(HashSet()) { it.offset to it.format }
         for (block in embedded) {
             val shifted = shift(block, containerReader.baseOffset)
-            // An ID3v2.4 block at the end of a DSF file is found from both ends.
-            if (blocks.none { it.offset == shifted.offset && it.format == shifted.format }) blocks.add(shifted)
+            if (found.add(shifted.offset to shifted.format)) blocks.add(shifted)
         }
 
         return blocks.sortedBy { it.offset }
     }
+
+    /** The blocks found so far. A file can hold any number of small ones, so their total is checked as it grows. */
+    private class BlockList(
+        private val options: DecodeOptions,
+        private val blocks: ArrayList<RawTagBlock> = ArrayList(),
+    ) : MutableList<RawTagBlock> by blocks {
+        private var retained = 0L
+
+        override fun add(element: RawTagBlock): Boolean {
+            retained += BLOCK_BYTES + element.size
+            // The one block of an ordinary file was checked when it was read.
+            if (blocks.isNotEmpty()) options.checkAllocation(retained, "keeping ${blocks.size + 1} tag blocks")
+            return blocks.add(element)
+        }
+
+        override fun addAll(elements: Collection<RawTagBlock>): Boolean {
+            for (element in elements) add(element)
+            return elements.isNotEmpty()
+        }
+    }
+
+    /** About what one block takes besides its contents. */
+    private const val BLOCK_BYTES = 100L
 
     /**
      * Reads blocks in front of the container and returns where it begins.
@@ -163,14 +188,18 @@ internal object TagLocator {
      * one, this takes whatever is at the current end of the file and moves the
      * end backwards past it. That handles an APE tag before an ID3v1 block,
      * a Lyrics3 block between them, and any other order somebody produced.
+     * Real files stack three or four, so it stops after [MAX_STACKED_TAGS].
      */
     private fun readTrailing(reader: SourceReader, size: Long, into: MutableList<RawTagBlock>) {
+        val tail = TailWindow(reader)
         var end = size
-        while (end > 0) {
+        var stacked = 0
+        while (end > 0 && stacked++ < MAX_STACKED_TAGS) {
             val before = end
+            tail.end = end
 
-            if (end >= Id3v1.SIZE && !isApeHeaderTail(reader, end)) {
-                readRange(reader, end - Id3v1.SIZE, Id3v1.SIZE)?.let { bytes ->
+            if (end >= Id3v1.SIZE && !isApeHeaderTail(tail, end)) {
+                tail.read(end - Id3v1.SIZE, Id3v1.SIZE)?.let { bytes ->
                     Id3v1.read(bytes, 0)?.let { block ->
                         into.add(shift(block, reader.absoluteOffset(end - Id3v1.SIZE)))
                         end -= Id3v1.SIZE
@@ -182,14 +211,14 @@ internal object TagLocator {
             }
 
             if (end >= ApeTag.FOOTER_SIZE) {
-                val footer = readRange(reader, end - ApeTag.FOOTER_SIZE, ApeTag.FOOTER_SIZE)
+                val footer = tail.read(end - ApeTag.FOOTER_SIZE, ApeTag.FOOTER_SIZE)
                 val total = footer?.let { trailingApeSize(it) } ?: -1L
                 if (footer != null && startsWith(footer, "APETAGEX") && total !in 1..end) {
                     into.add(unreadable(TagFormat.APEV2, reader.absoluteOffset(end - footer.size), footer))
                     end -= footer.size
                 } else if (total in 1..end && total <= Int.MAX_VALUE) {
                     reader.options.checkAllocation(total, "reading a trailing APE tag")
-                    readRange(reader, end - total, total.toInt())?.let { bytes ->
+                    tail.read(end - total, total.toInt())?.let { bytes ->
                         val at = reader.absoluteOffset(end - total)
                         val block = ApeTag.findEndingAt(bytes, bytes.size, reader.options)
                         into.add(if (block != null) shift(block, at) else unreadable(TagFormat.APEV2, at, bytes))
@@ -202,11 +231,11 @@ internal object TagLocator {
             }
 
             if (end >= 15) {
-                val trailer = readRange(reader, end - 15, 15)
+                val trailer = tail.read(end - 15, 15)
                 val total = trailer?.let { trailingLyricsSize(it) } ?: -1
                 if (total > 0 && total.toLong() <= end) {
                     reader.options.checkAllocation(total.toLong(), "reading a Lyrics3 tag")
-                    readRange(reader, end - total, total)?.let { bytes ->
+                    tail.read(end - total, total)?.let { bytes ->
                         Lyrics3.findEndingAt(bytes, bytes.size)?.let { block ->
                             into.add(shift(block, reader.absoluteOffset(end - total)))
                             end -= total
@@ -221,16 +250,12 @@ internal object TagLocator {
             // An ID3v2.4 block may be appended, in which case its footer is
             // the last thing before whatever came after it.
             if (end >= Id3v2Reader.HEADER_SIZE) {
-                val footer = readRange(
-                    reader,
-                    end - Id3v2Reader.HEADER_SIZE,
-                    Id3v2Reader.HEADER_SIZE,
-                )
+                val footer = tail.read(end - Id3v2Reader.HEADER_SIZE, Id3v2Reader.HEADER_SIZE)
                 footer?.let { actualFooter ->
                     val total = appendedId3Size(actualFooter)
                     if (total > 0 && total.toLong() <= end) {
                         val start = end - total
-                        val header = readRange(reader, start, Id3v2Reader.HEADER_SIZE)
+                        val header = tail.read(start, Id3v2Reader.HEADER_SIZE)
                         val mirrorsHeader = header?.let { candidate ->
                             Id3v2Reader.blockSizeAt(candidate, 0) == total &&
                                 (3 until Id3v2Reader.HEADER_SIZE).all {
@@ -242,7 +267,7 @@ internal object TagLocator {
                                 total.toLong(),
                                 "reading an appended ID3v2 tag",
                             )
-                            readRange(reader, start, total)?.let { bytes ->
+                            tail.read(start, total)?.let { bytes ->
                                 val at = reader.absoluteOffset(start)
                                 into.add(Id3v2Reader.read(bytes, 0, at, reader.options) ?: unreadableId3(bytes, at))
                                 end -= total
@@ -260,12 +285,41 @@ internal object TagLocator {
      * because an APE tag of 131 bytes starts three bytes earlier: the word
      * `APETAGEX` that opens it holds `TAG`.
      */
-    private fun isApeHeaderTail(reader: SourceReader, end: Long): Boolean {
+    private fun isApeHeaderTail(tail: TailWindow, end: Long): Boolean {
         val start = end - Id3v1.SIZE - 3
         return start >= 0 &&
-            readRange(reader, start, 8)?.let { startsWith(it, "APETAGEX") } == true &&
-            readRange(reader, end - ApeTag.FOOTER_SIZE, 8)?.let { startsWith(it, "APETAGEX") } == true
+            tail.read(start, 8)?.let { startsWith(it, "APETAGEX") } == true &&
+            tail.read(end - ApeTag.FOOTER_SIZE, 8)?.let { startsWith(it, "APETAGEX") } == true
     }
+
+    /**
+     * Reads ranges near the current end of a file, which moves toward the front.
+     *
+     * [SourceReader] fills its buffer forward, so each step back would load a
+     * buffer again. This one keeps the bytes in front of [end] instead.
+     */
+    private class TailWindow(private val reader: SourceReader) {
+        var end = 0L
+        private val capacity = minOf(64L * 1024, reader.options.maxAllocationBytes)
+        private var bytes = ByteArray(0)
+        private var start = 0L
+
+        fun read(at: Long, count: Int): ByteArray? {
+            if (at < 0 || count < 0 || at + count > end) return null
+            if (!holds(at, count) && end - at <= capacity) {
+                start = maxOf(0L, end - capacity)
+                bytes = readRange(reader, start, (end - start).toInt()) ?: ByteArray(0)
+            }
+            if (!holds(at, count)) return readRange(reader, at, count)
+            val from = (at - start).toInt()
+            return bytes.copyOfRange(from, from + count)
+        }
+
+        private fun holds(at: Long, count: Int) = at >= start && at + count <= start + bytes.size
+    }
+
+    /** How many tags are peeled off the end of a file. Whatever is in front of them counts as audio. */
+    private const val MAX_STACKED_TAGS = 64
 
     /** Declared total of an appended ID3v2.4 block from its ten-byte footer. */
     private fun appendedId3Size(footer: ByteArray): Int {
