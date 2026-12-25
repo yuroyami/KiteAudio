@@ -207,11 +207,10 @@ jobs:
         timeout-minutes: 60
         run: .\kotlin.bat test -m kiteaudio-codec -p mingwX64
 
-  # Apple targets can only be built on a Mac, and they are a large part of why
-  # this library exists, so they get their own job rather than riding along as
-  # a compile-only check.
+  # Apple targets can only be built and tested on a Mac. The tests run here, and the
+  # apple-api job builds the other Apple platforms at the same time.
   apple:
-    name: Apple targets (macOS)
+    name: Apple tests (macOS)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -267,23 +266,6 @@ jobs:
           ./kotlin test -m kiteaudio-core -m kiteaudio-codec -m kiteaudio-codec-io -p macosArm64
           ./kotlin test -m kiteaudio-core -m kiteaudio-codec -m kiteaudio-codec-io -p iosSimulatorArm64
 
-      # The klib check reads the klibs of every native, JS and wasm platform,
-      # and only macOS builds the Apple ones.
-      - name: Public klib API check
-        if: ${{ !cancelled() }}
-        run: |
-          ./kotlin build -m kiteaudio-core -m kiteaudio-codec -m kiteaudio-codec-io -p js -p wasmJs -p wasmWasi
-          for platform in iosArm64 iosSimulatorArm64 iosX64 macosArm64 tvosArm64 tvosSimulatorArm64 watchosArm64 watchosDeviceArm64 watchosSimulatorArm64 linuxX64 linuxArm64 mingwX64 androidNativeArm32 androidNativeArm64 androidNativeX86 androidNativeX64; do
-            ./kotlin build -m kiteaudio-core -m kiteaudio-codec -m kiteaudio-codec-io -p "$platform"
-          done
-          ./kotlin check klibAbi -m kiteaudio-core -m kiteaudio-codec -m kiteaudio-codec-io
-
-      - name: Check framework attribution
-        if: ${{ !cancelled() }}
-        run: |
-          python3 .github/scripts/apple_frameworks.py --frameworks AudioKodec,AudioKodecIO --platforms iosSimulatorArm64 --build-type release --no-xcframework
-          python3 .github/scripts/check-distribution-notices.py --framework kiteaudio-codec/build/bin/iosSimulatorArm64/releaseFramework/AudioKodec.framework --framework kiteaudio-codec-io/build/bin/iosSimulatorArm64/releaseFramework/AudioKodecIO.framework
-
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -298,7 +280,52 @@ jobs:
           name: fixture-provenance-apple
           path: kiteaudio-codec/build/fixture-provenance/*.json*
 
-  # The Android variants, which neither job above exercises.
+  # The klib check reads the klibs of every native, JS and wasm platform, and only
+  # macOS builds the Apple ones.
+  apple-api:
+    name: Apple builds and klib API check (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache the Kotlin Toolchain downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/JetBrains/Kotlin
+          key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
+          restore-keys: kotlin-toolchain-${{ runner.os }}-
+
+      # No other job builds these platforms, so this step also compiles and links their tests.
+      # One platform per call, for the reason given in the apple job.
+      - name: Build the Apple platforms that run no tests
+        run: |
+          for platform in iosArm64 iosX64 tvosArm64 tvosSimulatorArm64 watchosArm64 watchosDeviceArm64 watchosSimulatorArm64; do
+            ./kotlin build -m kiteaudio-core -m kiteaudio-codec -m kiteaudio-codec-io -p "$platform"
+          done
+
+      # `./kotlin build` would also compile and link the tests of these platforms. The apple
+      # and android jobs do that, and the check needs the klibs only. The compile task of
+      # kiteaudio-codec-io compiles the other two modules first.
+      - name: Compile the klibs of the other platforms
+        if: ${{ !cancelled() }}
+        run: |
+          for platform in Js WasmJs WasmWasi MacosArm64Debug IosSimulatorArm64Debug LinuxX64Debug LinuxArm64Debug MingwX64Debug AndroidNativeArm32Debug AndroidNativeArm64Debug AndroidNativeX86Debug AndroidNativeX64Debug; do
+            ./kotlin task ":kiteaudio-codec-io:compile$platform"
+          done
+
+      - name: Public klib API check
+        if: ${{ !cancelled() }}
+        run: ./kotlin check klibAbi -m kiteaudio-core -m kiteaudio-codec -m kiteaudio-codec-io
+
+      - name: Check framework attribution
+        if: ${{ !cancelled() }}
+        run: |
+          python3 .github/scripts/apple_frameworks.py --frameworks AudioKodec,AudioKodecIO --platforms iosSimulatorArm64 --build-type release --no-xcframework
+          python3 .github/scripts/check-distribution-notices.py --framework kiteaudio-codec/build/bin/iosSimulatorArm64/releaseFramework/AudioKodec.framework --framework kiteaudio-codec-io/build/bin/iosSimulatorArm64/releaseFramework/AudioKodecIO.framework
+
+  # The Android variants, which no job above exercises.
   android:
     name: Android library
     runs-on: ubuntu-latest
