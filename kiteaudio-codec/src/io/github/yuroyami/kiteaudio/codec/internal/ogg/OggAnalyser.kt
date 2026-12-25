@@ -129,7 +129,11 @@ internal object OggAnalyser {
         var vorbisConfig: VorbisConfig?,
         /** For Speex, where speexdec's output starts and how long it is. */
         val speexTiming: OggSpeexTiming.Timing? = null,
-    )
+    ) {
+        /** True when the stream ends with its headers, so that a chain has nothing to decode in it. */
+        val endsWithHeaders: Boolean
+            get() = headersEndAtPageBoundary && streamEndOffset <= audioStartOffset && terminalFailure == null
+    }
 
     private class Headers(
         val streams: List<Stream>,

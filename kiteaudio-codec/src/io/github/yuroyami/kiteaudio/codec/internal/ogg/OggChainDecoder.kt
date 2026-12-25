@@ -40,6 +40,7 @@ internal open class OggChainDecoder(
 
     override fun nextFrame(): AudioFrame? = readSafely {
         while (canRead()) {
+            if (current == null && parsed.links[link].endsWithHeaders) { advance(); continue }
             val decoder = current ?: build(link).also { current = it }
             val frame = decoder.nextFrame()
             if (frame == null) { advance(); continue }
@@ -61,6 +62,7 @@ internal open class OggChainDecoder(
 
     protected fun nextIntFrameInternal(bitDepth: Int): IntAudioFrame? = readSafely {
         while (canRead()) {
+            if (current == null && parsed.links[link].endsWithHeaders) { advance(); continue }
             val decoder = current ?: build(link).also { current = it }
             val access = decoder as? IntPcmAccess ?: throw CorruptStreamException("an Ogg FLAC link has no integer samples")
             val frame = access.nextIntFrame()

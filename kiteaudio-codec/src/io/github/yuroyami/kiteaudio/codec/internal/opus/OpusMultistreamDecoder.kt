@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec.internal.opus
 
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
+import io.github.yuroyami.kiteaudio.codec.DecodeOptions
 
 /**
  * Decodes Opus with any number of channels.
@@ -27,29 +28,36 @@ internal class OpusMultistreamDecoder private constructor(
     /** Column-major, `channels` rows by `streams + coupledStreams` columns, in Q15. */
     private val demixing: IntArray?,
 ) {
-    private val decoders = Array(streams) { OpusDecoder(sampleRate, if (it < coupledStreams) 2 else 1) }
-    private val buffer = FloatArray(2 * MAX_FRAME_MS * sampleRate / 1000)
+    /** Each stream's decoder, built when its first packet arrives: a header alone can state 255 streams. */
+    private val decoders = arrayOfNulls<OpusDecoder>(streams)
+    private val buffer by lazy(LazyThreadSafetyMode.NONE) { FloatArray(2 * MAX_FRAME_MS * sampleRate / 1000) }
+
+    private fun decoderOf(stream: Int): OpusDecoder =
+        decoders[stream] ?: OpusDecoder(sampleRate, if (stream < coupledStreams) 2 else 1).also {
+            it.gain = gain
+            decoders[stream] = it
+        }
 
     /** Output gain in Q8 decibels, from an Ogg Opus header, applied by every stream. */
     var gain: Int = 0
         set(value) {
             field = value
-            for (decoder in decoders) decoder.gain = value
+            for (decoder in decoders) decoder?.gain = value
         }
 
     /** The final range states of all the streams for the last packet, combined as the encoder combines them. */
     val finalRange: Long
         get() {
             var combined = 0L
-            for (decoder in decoders) combined = combined xor decoder.finalRange
+            for (decoder in decoders) if (decoder != null) combined = combined xor decoder.finalRange
             return combined
         }
 
     /** Samples per channel the last call decoded or concealed. */
-    val lastPacketDuration: Int get() = decoders[0].lastPacketDuration
+    val lastPacketDuration: Int get() = decoders[0]?.lastPacketDuration ?: 0
 
     fun reset() {
-        for (decoder in decoders) decoder.reset()
+        for (decoder in decoders) decoder?.reset()
     }
 
     /**
@@ -89,7 +97,7 @@ internal class OpusMultistreamDecoder private constructor(
                 // the end of the packet.
                 if (last) left else OpusPacket.parse(data, at, left, selfDelimited = true).length
             }
-            val decoded = decoders[s].decode(
+            val decoded = decoderOf(s).decode(
                 if (conceal) null else data, at, packetLength, buffer, size, decodeFec, softClip,
                 selfDelimited = !last,
             )
@@ -229,6 +237,15 @@ internal class OpusMultistreamDecoder private constructor(
             return OpusMultistreamDecoder(
                 sampleRate, channels, streams, coupledStreams, IntArray(channels) { it }, matrix.copyOf(),
             )
+        }
+
+        /** About what the state of a stream of one channel takes, and what the second channel of a coupled one adds. */
+        private const val MONO_STATE_BYTES = 92L * 1024
+        private const val COUPLED_STATE_BYTES = 24L * 1024
+
+        /** Checks the state of all the streams against the options, before any of it is built. */
+        fun checkState(streams: Int, coupledStreams: Int, options: DecodeOptions) {
+            options.checkAllocation(streams * MONO_STATE_BYTES + coupledStreams * COUPLED_STATE_BYTES, "decoding $streams Opus streams")
         }
 
         internal fun validStreamCounts(streams: Int, coupledStreams: Int): Boolean =

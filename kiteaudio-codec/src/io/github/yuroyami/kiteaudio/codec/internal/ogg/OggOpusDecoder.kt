@@ -41,6 +41,14 @@ internal class OggOpusDecoder(
     private val channels = stream.channels
     private val family = head[18].toInt() and 0xFF
 
+    init {
+        OpusMultistreamDecoder.checkState(
+            streams = if (family == 0) 1 else head[19].toInt() and 0xFF,
+            coupledStreams = if (family == 0) channels - 1 else head[20].toInt() and 0xFF,
+            options = options,
+        )
+    }
+
     private val decoder: OpusMultistreamDecoder = when (family) {
         0 -> OpusMultistreamDecoder.withMapping(SAMPLE_RATE, channels, 1, channels - 1, IntArray(channels) { it })
         3 -> {

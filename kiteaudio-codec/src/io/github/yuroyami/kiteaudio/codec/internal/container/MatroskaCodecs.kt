@@ -17,6 +17,7 @@ import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.codec.internal.mp4.Mp4Codecs
 import io.github.yuroyami.kiteaudio.codec.internal.mpeg.MpegPacketCodec
 import io.github.yuroyami.kiteaudio.codec.internal.opus.OpusMultistreamDecoder
+import io.github.yuroyami.kiteaudio.codec.internal.opus.OpusPacket
 import io.github.yuroyami.kiteaudio.codec.internal.vorbis.VorbisConfig
 import io.github.yuroyami.kiteaudio.codec.internal.vorbis.VorbisDecoder
 import io.github.yuroyami.kiteaudio.codec.internal.vorbis.VorbisSynthesis
@@ -43,9 +44,9 @@ internal object MatroskaCodecs {
         val decoder: ((largestPacket: Int) -> PacketCodec)?,
         /** Leading bytes of a frame [counter] needs, or 0 when it needs none. */
         val headerBytes: Int,
-    )
         /** Whether [counter] needs the exact size of each frame, which for a compressed one takes inflating all of it. */
         val countsBySize: Boolean = false,
+    )
 
     /**
      * Counts the samples of one frame after another, given each frame's first
@@ -124,6 +125,8 @@ internal object MatroskaCodecs {
             AudioCodec.OPUS, "Opus", format, null,
             counter = { FrameCounter { bytes, length, _ -> opusSamples(bytes, length) } },
             decoder = { _ ->
+                OpusMultistreamDecoder.checkState(streams, coupled, options)
+                options.checkAllocation(OpusPacket.MAX_SAMPLES * 4L * channels, "decoding $channels channels of Opus")
                 val inner = if (family == 3) {
                     OpusMultistreamDecoder.withDemixingMatrix(48_000, channels, streams, coupled, mapping)
                 } else {
@@ -335,7 +338,7 @@ internal object MatroskaCodecs {
             counter = { FrameCounter { _, _, size -> size / frameBytes } },
             decoder = { largest -> Mp4Codecs.PcmPackets(format, inner, null, largest / frameBytes, options) },
             headerBytes = 0,
+            countsBySize = true,
         )
     }
 }
-            countsBySize = true,

@@ -329,6 +329,8 @@ internal object Mp4Codecs {
         }
         val format = AudioFormat(48_000, layout)
         return Choice(AudioCodec.OPUS, "Opus", format, null, preSkip.toLong()) { _ ->
+            OpusMultistreamDecoder.checkState(streams, coupled, options)
+            options.checkAllocation(OpusPacket.MAX_SAMPLES * 4L * channels, "decoding $channels channels of Opus")
             OpusPackets(format, OpusMultistreamDecoder.withMapping(48_000, channels, streams, coupled, mapping).also { it.gain = gain }, order)
         }
     }
