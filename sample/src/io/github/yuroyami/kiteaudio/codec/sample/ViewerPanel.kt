@@ -29,12 +29,21 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JTable
+import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.DefaultTableModel
 import kotlin.math.max
 import kotlin.math.min
 
 private val ERROR_COLOUR = Color(0xB0, 0x20, 0x20)
 private val MUTED_COLOUR = Color(0x60, 0x60, 0x68)
+
+/**
+ * Shows text from a file as it is. Swing renders a label that starts with
+ * `<html>` as a page and loads the images it names, also from the network.
+ */
+private fun <T : JComponent> T.showingPlainText(): T = apply { putClientProperty("html.disable", true) }
+
+private fun plainLabel(text: String): JLabel = JLabel().showingPlainText().apply { this.text = text }
 
 /**
  * The viewer's content: a header naming the file, the cover and the format
@@ -56,8 +65,8 @@ internal class ViewerPanel : JPanel(CardLayout()) {
     /** The file shown, for refreshing its facts once the audio has been decoded. */
     private var report: FileReport? = null
 
-    private val title = JLabel(" ").apply { font = font.deriveFont(Font.BOLD, 20f) }
-    private val headline = JLabel(" ").apply { font = font.deriveFont(Font.PLAIN, 14f) }
+    private val title = plainLabel(" ").apply { font = font.deriveFont(Font.BOLD, 20f) }
+    private val headline = plainLabel(" ").apply { font = font.deriveFont(Font.PLAIN, 14f) }
     private val problem = JLabel().apply { foreground = ERROR_COLOUR; isVisible = false }
     private val cover = CoverView()
     private val facts = JPanel(GridBagLayout())
@@ -69,13 +78,14 @@ internal class ViewerPanel : JPanel(CardLayout()) {
         rowHeight = 22
         columnModel.getColumn(0).preferredWidth = 140
         columnModel.getColumn(1).preferredWidth = 360
+        setDefaultRenderer(Any::class.java, DefaultTableCellRenderer().showingPlainText())
     }
     private val tagsTitle = sectionLabel("Tags")
     val waveform = WaveformView()
     private val play = JButton("Play").apply { addActionListener { onPlay() } }
     private val stop = JButton("Stop").apply { addActionListener { onStop() }; isEnabled = false }
     private val time = JLabel(" ")
-    private val status = JLabel(" ").apply { foreground = MUTED_COLOUR }
+    private val status = plainLabel(" ").apply { foreground = MUTED_COLOUR }
 
     init {
         add(emptyCard(), EMPTY)
@@ -148,7 +158,7 @@ internal class ViewerPanel : JPanel(CardLayout()) {
             labelConstraints.gridy = row
             valueConstraints.gridy = row
             facts.add(JLabel(fact.first).apply { foreground = MUTED_COLOUR }, labelConstraints)
-            facts.add(JLabel(fact.second), valueConstraints)
+            facts.add(plainLabel(fact.second), valueConstraints)
         }
         // Takes up the slack below the last row, so the rows stay at the top.
         facts.add(JPanel().apply { isOpaque = false }, GridBagConstraints().apply { gridy = 1000; weighty = 1.0 })

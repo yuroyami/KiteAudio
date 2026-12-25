@@ -1,5 +1,10 @@
 package io.github.yuroyami.kiteaudio.codec.sample
 
+import javax.swing.JTable
+import io.github.yuroyami.kiteaudio.core.AudioFormat
+import io.github.yuroyami.kiteaudio.codec.tag.TagField
+import io.github.yuroyami.kiteaudio.codec.EncodeTarget
+import io.github.yuroyami.kiteaudio.codec.AudioKodec
 import org.junit.Assume.assumeTrue
 import java.awt.Component
 import java.awt.Container
@@ -100,6 +105,32 @@ class ViewerPanelTest {
         assertTrue(image.busy(image.height - 200, image.height - 60, 4))
         // The cover is drawn at the top left.
         assertTrue(image.busy(80, 280, 50))
+    }
+
+    @Test
+    fun textFromAFileIsNeverShownAsAPage() {
+        val page = "<html><img src=\"http://127.0.0.1:9/opened\"><b>Free music</b>"
+        val wav = AudioKodec.encode(FloatArray(800), AudioFormat(8_000, 1), EncodeTarget.wav(16))
+        val file = File.createTempFile("viewer", ".wav").apply { deleteOnExit() }
+        file.writeBytes(AudioKodec.writeTags(wav, AudioKodec.readTags(wav).edit { set(TagField.TITLE, page) }))
+        val report = openSource(file).use { describe(page, it) }
+        SwingUtilities.invokeAndWait {
+            val panel = ViewerPanel()
+            panel.showReport(report)
+            panel.setStatus(page)
+            panel.render(1040, 720)
+            fun all(component: Component): List<Component> =
+                listOf(component) + if (component is Container) component.components.flatMap(::all) else emptyList()
+            val parts = all(panel)
+            val shown = parts.filterIsInstance<JLabel>().filter { it.text == page }
+            assertTrue(shown.size >= 2, "the page is on ${shown.size} labels")
+            for (label in shown) assertNull(label.getClientProperty("html"))
+            val table = parts.filterIsInstance<JTable>().single()
+            val row = (0 until table.rowCount).single { table.getValueAt(it, 1) == page }
+            val cell = table.prepareRenderer(table.getCellRenderer(row, 1), row, 1) as JLabel
+            assertEquals(page, cell.text)
+            assertNull(cell.getClientProperty("html"))
+        }
     }
 
     @Test
