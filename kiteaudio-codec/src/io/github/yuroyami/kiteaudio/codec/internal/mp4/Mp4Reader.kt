@@ -75,6 +75,7 @@ internal object Mp4Reader {
         /** The `ftyp` box's major brand, or null for a file without one. */
         val brand: String?,
         val audio: AudioTrack,
+        /** The chapters, or none when they were not asked for. */
         val chapters: List<TagChapter>,
         /** Bytes of the packets of the audio track, for a measured bitrate. */
         val audioBytes: Long,
@@ -85,7 +86,8 @@ internal object Mp4Reader {
         val itunesGapless: Mp4Metadata.ItunesGapless? = null,
     )
 
-    fun parse(reader: SourceReader, options: DecodeOptions): Mp4File {
+    /** Reads the movie's index. Only a tag read needs the chapters, so they are read [withChapters]. */
+    fun parse(reader: SourceReader, options: DecodeOptions, withChapters: Boolean = false): Mp4File {
         val top = topLevelBoxes(reader, options)
         val mediaData = MediaData(top, reader, options)
         val moov = top.singleOrNull { it.type == "moov" } ?: run {
@@ -132,7 +134,7 @@ internal object Mp4Reader {
             Mp4Codecs.checkShape(entry, options, entry.sampleRate, entry.channels)
         }
         val samples = SampleList(options, coalesce = isFramewisePcm(entry))
-        expandTables(body, chosen.stbl, samples, base, if (isFramewisePcm(entry)) Mp4Codecs.pcmFrameBytes(entry) else null, options)
+        expandTables(body, chosen.stbl, samples, base, if (isFramewisePcm(entry)) Mp4Codecs.pcmFrameBytes(entry) else null, options, mediaData)
         if (fragmented) {
             val defaults = trex.associateBy { it.trackId }
             if (defaults.size != trex.size) throw CorruptStreamException("the 'trex' boxes repeat a track's defaults", moov.offset)
@@ -143,9 +145,11 @@ internal object Mp4Reader {
         }
         samples.checkRanges(mediaData)
 
-        val chapterTracks = chosen.chapterTrackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
-        val chapters = try {
-            chapterTracks.firstOrNull()?.let { readChapterTrack(reader, it, body, base, options, mediaData) }
+        val chapters = if (!withChapters) emptyList() else try {
+            val byId = HashMap<Int, Track>()
+            for (track in tracks) byId.getOrPut(track.id) { track }
+            chosen.chapterTrackIds.firstNotNullOfOrNull { byId[it] }
+                ?.let { readChapterTrack(reader, it, body, base, options, mediaData) }
                 ?: children.firstOrNull { it.type == "udta" }?.let { readNeroChapters(body, it, base) }
                 ?: emptyList()
         } catch (failure: AudioKodecException) {
@@ -159,9 +163,9 @@ internal object Mp4Reader {
             trackId = chosen.id,
             entry = entry,
             timescale = chosen.timescale,
-            offsets = samples.offsets(),
-            sizes = samples.sizes(),
-            times = samples.times(),
+            offsets = samples.takeOffsets(),
+            sizes = samples.takeSizes(),
+            times = samples.takeTimes(),
             editStart = chosen.edit?.start ?: 0L,
             editDuration = chosen.edit?.duration,
         )
@@ -512,6 +516,19 @@ internal object Mp4Reader {
             regions = top.filter { it.type == "mdat" }
         }
 
+        /**
+         * The most bytes the regions can have held together, or [Long.MAX_VALUE] when that is not known.
+         * A region without a size may be what is left of a recording that was cut short, so it counts [CUT_SHARE] times.
+         */
+        val mostBytes: Long = regions.fold(0L) { sum, box ->
+            val bytes = when {
+                !box.extendsToEnd -> box.bodySize
+                reader.size < 0 || box.bodySize > Long.MAX_VALUE / CUT_SHARE -> Long.MAX_VALUE
+                else -> box.bodySize * CUT_SHARE
+            }
+            if (sum > Long.MAX_VALUE - bytes) Long.MAX_VALUE else sum + bytes
+        }
+
         fun check(offset: Long, size: Long) {
             if (offset < 0 || size < 0 || size > Long.MAX_VALUE - offset) {
                 throw CorruptStreamException("a packet's data offsets overflow the supported file range", offset)
@@ -540,7 +557,8 @@ internal object Mp4Reader {
     private class SampleList(private val options: DecodeOptions, private val coalesce: Boolean) {
         private var offsets = LongArray(0)
         private var sizes = IntArray(0)
-        private var durations = LongArray(0)
+        /** One longer than the others, so that [takeTimes] can turn it into the times in place. */
+        private var durations = LongArray(1)
         var count = 0
             private set
         var totalBytes = 0L
@@ -554,7 +572,7 @@ internal object Mp4Reader {
             val capacity = maxOf(needed, minOf(offsets.size * 2L, Int.MAX_VALUE - 8L, options.maxAllocationBytes / 20)).toInt()
             offsets = offsets.copyOf(capacity)
             sizes = sizes.copyOf(capacity)
-            durations = durations.copyOf(capacity)
+            durations = durations.copyOf(capacity + 1)
         }
 
         /** Only uncoalesced samples need an index entry each. */
@@ -615,16 +633,23 @@ internal object Mp4Reader {
             }
         }
 
-        fun offsets(): LongArray = offsets.copyOf(count)
-        fun sizes(): IntArray = sizes.copyOf(count)
+        // An index can take most of the memory there is, so its arrays are handed over, each only once.
 
-        fun times(): LongArray {
-            val out = LongArray(count + 1)
+        fun takeOffsets(): LongArray = (if (offsets.size == count) offsets else offsets.copyOf(count)).also { offsets = LongArray(0) }
+        fun takeSizes(): IntArray = (if (sizes.size == count) sizes else sizes.copyOf(count)).also { sizes = IntArray(0) }
+
+        fun takeTimes(): LongArray {
+            val times = if (durations.size == count + 1) durations else durations.copyOf(count + 1)
+            durations = LongArray(0)
+            var at = 0L
             for (i in 0 until count) {
-                if (out[i] > Long.MAX_VALUE - durations[i]) throw CorruptStreamException("the packets' durations overflow 64 bits")
-                out[i + 1] = out[i] + durations[i]
+                val duration = times[i]
+                times[i] = at
+                if (at > Long.MAX_VALUE - duration) throw CorruptStreamException("the packets' durations overflow 64 bits")
+                at += duration
             }
-            return out
+            times[count] = at
+            return times
         }
 
         fun offsetAt(i: Int): Long = offsets[i]
@@ -638,9 +663,19 @@ internal object Mp4Reader {
     /**
      * Expands the tables in [stbl] into packets. [frameBytes] is the size of
      * one frame of uncompressed QuickTime audio, whose `stsz` often states
-     * one byte per frame whatever the frame holds.
+     * one byte per frame whatever the frame holds. Tables of more than [most]
+     * packets are left alone.
      */
-    private fun expandTables(body: ByteArray, stbl: Mp4Box?, into: SampleList, base: Long, frameBytes: Int?, options: DecodeOptions) {
+    private fun expandTables(
+        body: ByteArray,
+        stbl: Mp4Box?,
+        into: SampleList,
+        base: Long,
+        frameBytes: Int?,
+        options: DecodeOptions,
+        mediaData: MediaData,
+        most: Int = Int.MAX_VALUE,
+    ) {
         stbl ?: return
         val boxes = Mp4Box.children(body, stbl.bodyOffset.toInt(), stbl.end.toInt(), base)
         fun find(type: String) = boxes.firstOrNull { it.type == type }
@@ -666,7 +701,7 @@ internal object Mp4Reader {
             }
         }
         val sampleCount = sizes.count()
-        if (sampleCount == 0) return
+        if (sampleCount == 0 || sampleCount > most) return
         if (constantSize == 0L) {
             val needed = (sampleCount.toLong() * fieldBits + 7) / 8
             if (needed > sizes.remaining) {
@@ -739,12 +774,30 @@ internal object Mp4Reader {
             return delta
         }
 
-        into.reserveSamples(sampleCount.toLong())
+        // A constant size leaves the packet count without a table behind it, so the chunks have to bear it out.
+        if (chunkCount > 0 && (runs == 0 || firstChunks[0] > 1)) {
+            throw CorruptStreamException("the 'stsc' box does not start at the first chunk", base + stsc.offset)
+        }
+        var placed = 0L
+        for (i in 0 until runs) {
+            val next = if (i + 1 < runs) minOf(firstChunks[i + 1], chunkCount + 1L) else chunkCount + 1L
+            if (next > firstChunks[i]) placed += (next - firstChunks[i]) * perChunk[i]
+            if (placed < 0 || placed > sampleCount) placed = sampleCount.toLong()
+        }
+        if (placed < sampleCount && !options.tolerant) {
+            throw CorruptStreamException("the chunk tables place $placed of the $sampleCount packets the track lists", base + stbl.offset)
+        }
+
+        // Chunks may share their bytes, but not millions of packets of them. PCM frames are gathered, so they take no room each.
+        if (constantSize > 0 && frameBytes == null && placed > MAX_SHARED_PACKETS && placed > mediaData.mostBytes / constantSize) {
+            throw CorruptStreamException("the track places $placed packets of $constantSize bytes in less media data than they take", base + stbl.offset)
+        }
+
+        into.reserveSamples(placed)
         var sample = 0
         var run = -1
         chunkLoop@ for (chunk in 1..chunkCount) {
             while (run + 1 < runs && firstChunks[run + 1] <= chunk) run++
-            if (run < 0) throw CorruptStreamException("the 'stsc' box does not start at the first chunk", base + stsc.offset)
             var offset = if (co64 != null) chunks.u64() else chunks.u32()
             if (frameBytes != null && constantSize != 0L) {
                 var left = minOf(perChunk[run], sampleCount.toLong() - sample)
@@ -768,9 +821,6 @@ internal object Mp4Reader {
                 offset += size
                 sample++
             }
-        }
-        if (sample < sampleCount && !options.tolerant) {
-            throw CorruptStreamException("the chunk tables place $sample of the $sampleCount packets the track lists", base + stbl.offset)
         }
     }
 
@@ -859,20 +909,24 @@ internal object Mp4Reader {
 
     /**
      * Reads a QuickTime chapter track: a text track whose every packet is one
-     * chapter title, a 16-bit length and the text, timed by the packet.
+     * chapter title, a 16-bit length and the text, timed by the packet. One
+     * of more than [MAX_CHAPTERS] is ignored: its packets can share their
+     * bytes, so a small file can state any number of them.
      */
     private fun readChapterTrack(reader: SourceReader, track: Track, body: ByteArray, base: Long, options: DecodeOptions, mediaData: MediaData): List<TagChapter>? {
         val samples = SampleList(options, coalesce = false)
-        expandTables(body, track.stbl, samples, base, null, options)
+        expandTables(body, track.stbl, samples, base, null, options, mediaData, most = MAX_CHAPTERS)
         if (samples.count == 0) return null
         samples.checkRanges(mediaData)
-        val times = samples.times()
+        val times = samples.takeTimes()
+        // Titles lie apart, between runs of audio.
+        val titles = reader.sparse()
         val chapters = ArrayList<TagChapter>(samples.count)
         for (i in 0 until samples.count) {
             val size = minOf(samples.sizeAt(i), 2 + MAX_TITLE_BYTES)
             val bytes = ByteArray(size)
-            reader.seek(samples.offsetAt(i))
-            if (reader.readSome(bytes, 0, size) < size) {
+            titles.seek(samples.offsetAt(i))
+            if (titles.readSome(bytes, 0, size) < size) {
                 throw TruncatedStreamException("chapter ${i + 1} is cut off", samples.offsetAt(i))
             }
             val title = if (size >= 2) {
@@ -932,6 +986,15 @@ internal object Mp4Reader {
     }
 
     private const val MAX_TITLE_BYTES = 1024
+
+    /** How much longer than what is left of it a recording may have been. */
+    private const val CUT_SHARE = 16L
+
+    /** Up to this many packets of one size, the index is small enough that they may lie on top of each other. */
+    private const val MAX_SHARED_PACKETS = 1 shl 20
+
+    /** The most chapters a chapter track may hold and still be read. */
+    private const val MAX_CHAPTERS = 4_096
     private const val COALESCED_BYTES = 1 shl 16
     private const val MAX_TOP_LEVEL_BOXES = 1 shl 20
 

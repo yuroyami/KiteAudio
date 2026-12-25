@@ -51,7 +51,7 @@ internal object Mp4Container {
      * are read from files that do not decode, and a damaged one has none.
      */
     fun chapters(reader: SourceReader, options: DecodeOptions): List<TagChapter> = try {
-        Mp4Reader.parse(reader, options).chapters
+        Mp4Reader.parse(reader, options, withChapters = true).chapters
     } catch (failure: AudioKodecException) {
         failure.rethrowUnlessAboutTheFile()
         emptyList()
@@ -68,7 +68,11 @@ internal object Mp4Container {
         // The tables count time in the track's own units, which for audio
         // are nearly always samples. Where they are not, every position is
         // carried over to frames at the decoded rate.
-        val starts = LongArray(track.times.size) { Mp4Reader.rescale(track.times[it], rate, track.timescale) }
+        // They are carried over in place: the index can be large, and nothing reads the times after this.
+        val starts = track.times
+        if (rate != track.timescale) {
+            for (i in starts.indices) starts[i] = Mp4Reader.rescale(starts[i], rate, track.timescale)
+        }
         val index = PacketIndex(track.offsets, track.sizes, starts)
         val total = index.totalFrames
         val hasEdit = track.editStart != 0L || track.editDuration != null
