@@ -243,9 +243,7 @@ internal class OggReader(
     fun findStreamEnd(serial: Int, from: Long): StreamEnd {
         var at = from.coerceAtLeast(0L)
         var last: OggPage? = null
-        var lastSequence = 0
-        var selectedPageSeen = false
-        var packetOpen = false
+        val continuity = Continuity()
         var granule = -1L
         var lastPacketEnd = Long.MAX_VALUE
         val size = reader.size
@@ -261,42 +259,15 @@ internal class OggReader(
             } ?: break
             at = checkedOffset(page.offset, page.byteLength)
             if (page.serialNumber != serial) continue
-            if (selectedPageSeen) {
-                if (page.isFirst) {
-                    return stop(CorruptStreamException(
-                        "a second Ogg logical stream begins before the first one reaches EOS",
-                        page.offset,
-                    ))
-                }
-                if (page.sequenceNumber != lastSequence + 1) {
-                    return stop(CorruptStreamException(
-                        "Ogg page sequence jumps from $lastSequence to ${page.sequenceNumber}",
-                        page.offset,
-                    ))
-                }
-                if (page.isContinued != packetOpen) {
-                    return stop(CorruptStreamException(
-                        "an Ogg page's continuation flag disagrees with the preceding packet boundary",
-                        page.offset,
-                    ))
-                }
-            }
-            selectedPageSeen = true
-            lastSequence = page.sequenceNumber
+            continuity.follow(page)?.let { return stop(it) }
             last = page
-            if (page.segments.isNotEmpty()) packetOpen = page.segments.last() == 255
             // A packet that finishes on a page without a position leaves the
             // end unknown, until a later page states one.
             if (page.granulePosition >= 0 || page.finishesAPacket) granule = page.granulePosition
             if (page.finishesAPacket) lastPacketEnd = at
             if (page.isLast) {
-                if (packetOpen && !options.tolerant) {
-                    throw TruncatedStreamException(
-                        "the Ogg logical stream reaches EOS in the middle of a packet",
-                        page.offset,
-                    )
-                }
-                return StreamEnd(page, granule, if (packetOpen) Long.MAX_VALUE else lastPacketEnd)
+                requireClosed(continuity, page)
+                return StreamEnd(page, granule, if (continuity.packetOpen) Long.MAX_VALUE else lastPacketEnd)
             }
         }
         if (last != null) {
@@ -306,6 +277,60 @@ internal class OggReader(
             ))
         }
         return StreamEnd(null, -1L, Long.MAX_VALUE)
+    }
+
+    /** Follows the pages of one logical stream and finds where they do not fit together. */
+    private class Continuity {
+        private var seen = false
+        private var lastSequence = 0
+        var packetOpen = false
+            private set
+
+        /** Takes the stream's next page, or returns why it cannot be that. */
+        fun follow(page: OggPage): CorruptStreamException? {
+            if (seen) {
+                if (page.isFirst) {
+                    return CorruptStreamException("a second Ogg logical stream begins before the first one reaches EOS", page.offset)
+                }
+                if (page.sequenceNumber != lastSequence + 1) {
+                    return CorruptStreamException("Ogg page sequence jumps from $lastSequence to ${page.sequenceNumber}", page.offset)
+                }
+                if (page.isContinued != packetOpen) {
+                    return CorruptStreamException("an Ogg page's continuation flag disagrees with the preceding packet boundary", page.offset)
+                }
+            }
+            seen = true
+            lastSequence = page.sequenceNumber
+            if (page.segments.isNotEmpty()) packetOpen = page.segments.last() == 255
+            return null
+        }
+    }
+
+    private fun requireClosed(stream: Continuity, end: OggPage) {
+        if (stream.packetOpen && !options.tolerant) {
+            throw TruncatedStreamException("the Ogg logical stream reaches EOS in the middle of a packet", end.offset)
+        }
+    }
+
+    /**
+     * Throws unless every stream in [firstPages], by serial number and where
+     * its first page is, ends before [until]. One walk checks them all.
+     */
+    fun requireStreamsEnd(firstPages: Map<Int, Long>, until: Long) {
+        val open = firstPages.keys.associateWithTo(HashMap()) { Continuity() }
+        var at = firstPages.values.min()
+        while (open.isNotEmpty() && at < until) {
+            val page = pageAt(at) ?: break
+            at = checkedOffset(page.offset, page.byteLength)
+            val stream = open[page.serialNumber] ?: continue
+            if (page.offset < firstPages.getValue(page.serialNumber)) continue
+            stream.follow(page)?.let { throw it }
+            if (page.isLast) {
+                requireClosed(stream, page)
+                open.remove(page.serialNumber)
+            }
+        }
+        if (open.isNotEmpty()) throw CorruptStreamException("an Ogg link begins before the preceding group ends", until)
     }
 
     /** Reads packets out of the pages of one logical stream. */

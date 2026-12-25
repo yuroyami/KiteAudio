@@ -96,15 +96,8 @@ internal object OggChain {
             if (!capture.contentEquals(OggPage.CAPTURE)) return null // Preserve ordinary trailing metadata.
             val page = ogg.pageAt(at) ?: return null
             if (page.isFirst) {
-                for (other in link.streams) {
-                    if (other.serialNumber == link.audio!!.serialNumber) continue
-                    val end = ogg.findStreamEnd(other.serialNumber, other.firstPageOffset)
-                    end.failure?.let { throw it }
-                    val last = end.page ?: throw TruncatedStreamException("an Ogg group has no end page", other.firstPageOffset)
-                    if (!last.isLast || add(last.offset, last.byteLength.toLong(), last.offset) > at) {
-                        throw CorruptStreamException("an Ogg link begins before the preceding group ends", at)
-                    }
-                }
+                val others = link.streams.filter { it.serialNumber != link.audio!!.serialNumber }
+                if (others.isNotEmpty()) ogg.requireStreamsEnd(others.associate { it.serialNumber to it.firstPageOffset }, at)
                 return at
             }
             if (page.serialNumber == link.audio!!.serialNumber || link.streams.none { it.serialNumber == page.serialNumber }) {
