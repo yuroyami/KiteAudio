@@ -47,7 +47,7 @@ the Opus packet encoder of [`kiteaudio-codec`](../README.md#the-codec) to compre
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.yuroyami:kiteaudio-input:0.4.0")
+            implementation("io.github.yuroyami:kiteaudio-input:0.5.0")
         }
     }
 }
@@ -60,7 +60,7 @@ With the Kotlin Toolchain, add it to `module.yaml`:
 
 ```yaml
 dependencies:
-  - io.github.yuroyami:kiteaudio-input:0.4.0
+  - io.github.yuroyami:kiteaudio-input:0.5.0
 ```
 
 ## A quick tour

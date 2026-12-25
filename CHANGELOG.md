@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-25
 
+- Breaking: the JS, Wasm and native code of each library comes as one Kotlin Archive (KAR). A project
+  needs Kotlin 2.5.0 or newer with Gradle, or the Kotlin Toolchain 0.15.0 or newer. The artifacts of
+  single JS, Wasm and native platforms, such as `kiteaudio-codec-iosarm64`, are gone, so depend on
+  `kiteaudio-codec` instead. The `-jvm` and `-android` artifacts stay.
 - The mu-law encoder takes the nearest of the 255 values for both signs. Before, negative samples were
   rounded away from zero, which added an offset and up to 3.6 dB of noise. Both G.711 encoders round
   floats to 16 bits instead of cutting them off.
@@ -52,9 +56,7 @@
   Matroska, no longer loses the audio before it. Strict mode reports the packet's place in the file.
 - `DecodeOptions(tolerant = true)`: a True Audio or Monkey's Audio file cut off inside its first frame
   throws, as FLAC and WavPack do. Before, it opened as an empty file.
-- The build moves to the Kotlin Toolchain 0.15.0. The Wasm artifacts are `<artifact>-wasm-js` and
-  `<artifact>-wasm-wasi` instead of `<artifact>-wasmjs` and `<artifact>-wasmwasi`. Gradle finds them
-  through the module metadata, so only a direct dependency on the old ID breaks.
+- The build moves to the Kotlin Toolchain 0.15.0.
 - The AAC decoder takes the noise of each block from the block's number, so a seek gives the samples
   that playing through gives. A file that uses noise substitution decodes to other noise samples than
   in 0.4.0, with the same energy. Other AAC files decode as before.

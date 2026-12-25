@@ -12,7 +12,7 @@ direction and review of its author.</sub>
 
 ## Modules
 
-Every artifact has the group `io.github.yuroyami` and the version 0.4.0.
+Every artifact has the group `io.github.yuroyami` and the version 0.5.0.
 
 | Artifact | What it does | Targets |
 |---|---|---|
@@ -50,15 +50,15 @@ the codec's own reference decoder.
 
 ## Install
 
-0.4.0 is on Maven Central. Add the artifacts you need:
+0.5.0 is on Maven Central. Add the artifacts you need:
 
 With Gradle:
 
 ```kotlin
 dependencies {
-    implementation("io.github.yuroyami:kiteaudio-codec:0.4.0")
+    implementation("io.github.yuroyami:kiteaudio-codec:0.5.0")
     // Optional, for files through kotlinx-io:
-    implementation("io.github.yuroyami:kiteaudio-codec-io:0.4.0")
+    implementation("io.github.yuroyami:kiteaudio-codec-io:0.5.0")
 }
 ```
 
@@ -66,14 +66,14 @@ With the Kotlin Toolchain, in `module.yaml`:
 
 ```yaml
 dependencies:
-  - io.github.yuroyami:kiteaudio-codec:0.4.0
+  - io.github.yuroyami:kiteaudio-codec:0.5.0
   # Optional, for files through kotlinx-io:
-  - io.github.yuroyami:kiteaudio-codec-io:0.4.0
+  - io.github.yuroyami:kiteaudio-codec-io:0.5.0
 ```
 
 The JVM artifacts need Java 21 or newer.
-The artifacts for iOS, macOS, tvOS, watchOS, Linux, Windows, Android Native, JS and Wasm need
-Kotlin 2.5.0 or newer in your project.
+Your project needs Kotlin 2.5.0 or newer with Gradle, or the Kotlin Toolchain 0.15.0 or newer. The
+JS, Wasm and native code comes as a Kotlin Archive (KAR), which older versions cannot read.
 
 ## Usage
 

@@ -1,7 +1,7 @@
 # Record from the microphone
 
-**Depends on** `io.github.yuroyami:kiteaudio-input:0.4.0` and
-`io.github.yuroyami:kiteaudio-codec:0.4.0`. See [Install](../index.md#install).
+**Depends on** `io.github.yuroyami:kiteaudio-input:0.5.0` and
+`io.github.yuroyami:kiteaudio-codec:0.5.0`. See [Install](../index.md#install).
 
 `kiteaudio-input` records the default microphone on the JVM, Android and iOS (`iosArm64` and
 `iosSimulatorArm64`). It delivers mono Float32 samples at 48 kHz, in frames of 120, 240, 480 or

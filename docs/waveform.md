@@ -1,6 +1,6 @@
 # Draw a waveform
 
-**Depends on** `io.github.yuroyami:kiteaudio-codec:0.4.0`. See [Install](index.md#install).
+**Depends on** `io.github.yuroyami:kiteaudio-codec:0.5.0`. See [Install](index.md#install).
 
 Drawing a waveform means reducing millions of samples to a few thousand
 buckets, each with the lowest and highest sample and the root mean square

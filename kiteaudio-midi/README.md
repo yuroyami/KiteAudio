@@ -79,23 +79,23 @@ renders SoundFont instruments to PCM, and [`kiteaudio-output`](../kiteaudio-outp
 device. Playback scheduling and Compose UI belong to the application.
 
 > [!NOTE]
-> The version is `0.4.0`. The API can still change between minor versions.
+> The version is `0.5.0`. The API can still change between minor versions.
 
 ## Install
 
-0.4.0 is on Maven Central. Add the modules you need:
+0.5.0 is on Maven Central. Add the modules you need:
 
 ```kotlin
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.yuroyami:kiteaudio-midi:0.4.0")
+            implementation("io.github.yuroyami:kiteaudio-midi:0.5.0")
             // Optional: real device access. Also brings in kiteaudio-midi.
-            implementation("io.github.yuroyami:kiteaudio-midi-devices:0.4.0")
+            implementation("io.github.yuroyami:kiteaudio-midi-devices:0.5.0")
         }
         jvmMain.dependencies {
             // Optional: CoreMIDI on the desktop JVM, for macOS.
-            implementation("io.github.yuroyami:kiteaudio-midi-coremidi:0.4.0")
+            implementation("io.github.yuroyami:kiteaudio-midi-coremidi:0.5.0")
         }
     }
 }
@@ -106,9 +106,11 @@ A plain JVM or Android app can put the applicable dependencies in its usual
 
 ```yaml
 dependencies:
-  - io.github.yuroyami:kiteaudio-midi:0.4.0
-  - io.github.yuroyami:kiteaudio-midi-devices:0.4.0
+  - io.github.yuroyami:kiteaudio-midi:0.5.0
+  - io.github.yuroyami:kiteaudio-midi-devices:0.5.0
 ```
+
+A project needs Kotlin 2.5.0 or newer with Gradle, or the Kotlin Toolchain 0.15.0 or newer.
 
 | Module | What it adds |
 | --- | --- |

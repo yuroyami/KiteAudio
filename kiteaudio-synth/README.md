@@ -46,7 +46,7 @@ The result is 512 **frames**, each containing a left and a right sample. Creatin
 and prepares its regions; a callback should reuse that synth and its output buffer.
 
 > [!NOTE]
-> The version is `0.4.0`. The API can still change, and [CHANGELOG.md](../CHANGELOG.md) lists the
+> The version is `0.5.0`. The API can still change, and [CHANGELOG.md](../CHANGELOG.md) lists the
 > breaking changes.
 
 ## Install
@@ -57,7 +57,7 @@ and prepares its regions; a callback should reuse that synth and its output buff
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.yuroyami:kiteaudio-synth:0.4.0")
+            implementation("io.github.yuroyami:kiteaudio-synth:0.5.0")
         }
     }
 }
@@ -68,10 +68,10 @@ block. With the Kotlin Toolchain, add it to `module.yaml`:
 
 ```yaml
 dependencies:
-  - io.github.yuroyami:kiteaudio-synth:0.4.0
+  - io.github.yuroyami:kiteaudio-synth:0.5.0
 ```
 
-The coordinates are `io.github.yuroyami:kiteaudio-synth:0.4.0`. The version is `publishing.version` in
+The coordinates are `io.github.yuroyami:kiteaudio-synth:0.5.0`. The version is `publishing.version` in
 `library.module-template.yaml`.
 
 ## A quick tour

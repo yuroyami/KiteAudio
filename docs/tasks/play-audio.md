@@ -1,7 +1,7 @@
 # Play decoded audio
 
-**Depends on** `io.github.yuroyami:kiteaudio-codec:0.4.0`. The first section also needs
-`io.github.yuroyami:kiteaudio-output:0.4.0`. See [Install](../index.md#install).
+**Depends on** `io.github.yuroyami:kiteaudio-codec:0.5.0`. The first section also needs
+`io.github.yuroyami:kiteaudio-output:0.5.0`. See [Install](../index.md#install).
 
 AudioKodec decodes and does not play. `kiteaudio-output` plays on the JVM, Android, iOS and
 macOS, and in a browser from Kotlin/JS and Kotlin/Wasm. On the other platforms, or to keep

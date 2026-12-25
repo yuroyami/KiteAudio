@@ -38,7 +38,7 @@ with [`kiteaudio-synth`](../kiteaudio-synth/README.md) to generate sound,
 to decode audio files.
 
 > [!NOTE]
-> The version is `0.4.0`. The API can still change.
+> The version is `0.5.0`. The API can still change.
 
 ## Install
 
@@ -48,7 +48,7 @@ to decode audio files.
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.yuroyami:kiteaudio-output:0.4.0")
+            implementation("io.github.yuroyami:kiteaudio-output:0.5.0")
         }
     }
 }
@@ -59,7 +59,7 @@ block. With the Kotlin Toolchain, add it to `module.yaml`:
 
 ```yaml
 dependencies:
-  - io.github.yuroyami:kiteaudio-output:0.4.0
+  - io.github.yuroyami:kiteaudio-output:0.5.0
 ```
 
 ## A quick tour
