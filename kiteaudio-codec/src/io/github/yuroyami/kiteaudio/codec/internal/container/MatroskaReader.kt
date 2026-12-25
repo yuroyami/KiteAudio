@@ -324,25 +324,26 @@ internal object MatroskaReader {
                     if (t.id == MatroskaIds.TAG_TRACK_UID) target = Ebml.unsigned(reader, t).takeIf { it != 0L }
                     true
                 }
-                MatroskaIds.SIMPLE_TAG -> simpleTag(reader, e, entries)
+                MatroskaIds.SIMPLE_TAG -> simpleTag(reader, e, entries, depth = 1)
             }
             true
         }
         return target to entries
     }
 
-    private fun simpleTag(reader: SourceReader, element: Ebml.Header, into: MutableList<RawTagEntry>) {
+    /** Reads one SimpleTag and those nested in it, down to [MAX_TAG_DEPTH] levels. Deeper ones are skipped. */
+    private fun simpleTag(reader: SourceReader, element: Ebml.Header, into: MutableList<RawTagEntry>, depth: Int) {
         var name: String? = null
         var value: String? = null
         children(reader, element) { e ->
             when (e.id) {
                 MatroskaIds.TAG_NAME -> name = Ebml.string(reader, e, MAX_TEXT)
                 MatroskaIds.TAG_STRING -> value = Ebml.string(reader, e, MAX_TEXT)
-                MatroskaIds.SIMPLE_TAG -> simpleTag(reader, e, into)
+                MatroskaIds.SIMPLE_TAG -> if (depth < MAX_TAG_DEPTH) simpleTag(reader, e, into, depth + 1)
             }
             true
         }
-        val key = name ?: return
+        val key = name?.ifEmpty { null } ?: return
         if (value != null) into.add(RawTagEntry(key, text = value))
     }
 
@@ -496,6 +497,9 @@ internal object MatroskaReader {
     }
 
     /** The most a Block has in front of its frames without lacing, and the lacing's frame count. */
+    /** Levels of nested SimpleTags that are read. Files in use have two or three. */
+    private const val MAX_TAG_DEPTH = 16
+
     private const val UNLACED_HEAD = 12L
 
     private class FrameList(private val options: DecodeOptions) {
