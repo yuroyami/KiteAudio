@@ -68,7 +68,10 @@ class OpusStreamLimitTest {
             OggBuilder().page(it, 0, 0, 2, listOf(head(255))).page(it, 1, 0, 4, listOf(tags)).build()
         }
         val file = ByteArrayAudioSink().also { sink -> empty.forEach(sink::write); sink.write(ogg(links, 1)) }.toByteArray()
-        val time = measureTime { assertEquals(960, AudioKodec.decode(file).frames) }
+        val source = MeteredSource(file)
+        val time = measureTime { assertEquals(960, AudioKodec.decode(source).frames) }
         assertTrue(time < 20.seconds, "took $time")
+        // The search for where a link starts must end with the link, and not read all the links behind it.
+        HostileFileTools.assertReadAtMost(4.0, file.size, source, "a chain of $links empty links")
     }
 }

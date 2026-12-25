@@ -169,7 +169,7 @@ internal object OggAnalyser {
         }
         val vorbisConfig = if (audio.codec == AudioCodec.VORBIS) readVorbisConfig(headers, options) else null
         val startGranule = when (audio.codec) {
-            AudioCodec.OPUS -> opusStartGranule(ogg, audio, audioStart, end.lastPacketEnd, options)
+            AudioCodec.OPUS -> opusStartGranule(ogg, audio, audioStart, streamEnd, end.lastPacketEnd, options)
             AudioCodec.VORBIS, AudioCodec.FLAC -> audioStartGranule(reader, ogg, headers, streamEnd, end.lastPacketEnd, options, vorbisConfig)
             else -> 0L
         }
@@ -488,10 +488,11 @@ internal object OggAnalyser {
         ogg: OggReader,
         audio: Stream,
         from: Long,
+        until: Long,
         lastPacketEnd: Long,
         options: DecodeOptions,
     ): Long {
-        val packets = ogg.packets(audio.serialNumber, from)
+        val packets = ogg.packets(audio.serialNumber, from, until)
         // A packet's length is its first stream's, which in a multistream
         // packet is framed to state its own size.
         val head = audio.identification
