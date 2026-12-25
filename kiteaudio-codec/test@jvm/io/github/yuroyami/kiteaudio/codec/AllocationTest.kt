@@ -1,5 +1,7 @@
 package io.github.yuroyami.kiteaudio.codec
 
+import io.github.yuroyami.kiteaudio.codec.internal.opus.OpusDecoder
+import io.github.yuroyami.kiteaudio.codec.internal.opus.OpusMultistreamDecoder
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import java.lang.management.ManagementFactory
 import kotlin.math.sin
@@ -53,6 +55,42 @@ class AllocationTest {
         val allocated = threads.getThreadAllocatedBytes(thread) - before
         val result = decoded.samples.size * 4L
         assertTrue(allocated < result * 3 / 2, "$allocated bytes for a $result-byte result")
+    }
+
+    @Test
+    fun theIndexOfALongMp4FileTakesTwentyBytesAPacket() {
+        val small = Mp4IndexLimitTest().long(1_000)
+        repeat(20) { AudioKodec.probe(small) }
+        // Ten hours in packets of 1,024 frames at 44.1 kHz. The tables in the file take four bytes a packet.
+        val packets = 1_550_000
+        val file = Mp4IndexLimitTest().long(packets)
+        val allocated = allocatedBy { assertEquals(packets * 160L, AudioKodec.probe(file).durationFrames) }
+        assertTrue(allocated < packets * 26L, "probing $packets packets allocated $allocated bytes")
+    }
+
+    @Test
+    fun theStateOfAnOpusStreamIsAsLargeAsTheLimitCounts() {
+        fun counted(coupled: Int): Long {
+            var bytes = 0L
+            try {
+                OpusMultistreamDecoder.checkState(1, coupled, DecodeOptions(maxAllocationBytes = 1))
+            } catch (failure: AllocationGuardException) {
+                bytes = failure.requested
+            }
+            return bytes
+        }
+        for (channels in 1..2) {
+            // The first ones also count what loading classes allocates.
+            val allocated = List(20) { allocatedBy { OpusDecoder(48_000, channels) } }.min()
+            assertTrue(allocated in counted(channels - 1) * 3 / 4..counted(channels - 1), "$channels channels allocated $allocated bytes")
+        }
+    }
+
+    private fun allocatedBy(block: () -> Unit): Long {
+        val thread = Thread.currentThread().threadId()
+        val before = threads.getThreadAllocatedBytes(thread)
+        block()
+        return threads.getThreadAllocatedBytes(thread) - before
     }
 
     @Test
