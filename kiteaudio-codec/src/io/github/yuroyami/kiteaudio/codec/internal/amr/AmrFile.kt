@@ -72,6 +72,7 @@ internal class AmrFile private constructor(
                 if (channels == 0) throw CorruptStreamException("an AMR file's channel description states no channels", reader.absoluteOffset(position))
                 position += 4
             }
+            options.checkStreamShape(if (wide) 16_000 else 8_000, channels, reader.absoluteOffset(0))
             val dataStart = position
 
             // Walk the frame headers, a block of one frame per channel at a time.

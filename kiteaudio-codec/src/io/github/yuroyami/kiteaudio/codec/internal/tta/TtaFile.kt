@@ -120,6 +120,7 @@ internal class TtaFile private constructor(
             if (channels == 0) throw CorruptStreamException("a True Audio file states no channels", at)
             if (bits !in 1..24) throw CorruptStreamException("a True Audio file states $bits bits per sample", at)
             if (rate !in 1..Int.MAX_VALUE.toLong()) throw CorruptStreamException("a True Audio file states a sample rate of $rate", at)
+            options.checkStreamShape(rate.toInt(), channels, at)
 
             // FRAME_TIME is 256/245 of a second; the reference's double gives the same
             // whole number as this exact division for every rate.

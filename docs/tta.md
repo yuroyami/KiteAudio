@@ -24,10 +24,11 @@ encoder and ffmpeg's write:
 
 - 1 to 24 bits, including depths that do not fill their bytes such as 20
   bits;
-- any number of channels, in the order the WAV file the encoder read had
-  them, which AudioKodec reports as the default layout for the count;
-- any sample rate, with frames of 256/245 of a second, so 46080 samples at
-  44.1 kHz.
+- up to `DecodeOptions.maxChannels` channels, in the order the WAV file the
+  encoder read had them, which AudioKodec reports as the default layout for
+  the count;
+- sample rates up to `DecodeOptions.maxSampleRate`, with frames of 256/245 of
+  a second, so 46080 samples at 44.1 kHz.
 
 The header, the seek table and every frame carry a CRC-32, and all three are
 checked, so damage the format can detect is never played. The decoder is a
@@ -62,6 +63,7 @@ the end. They are read like any other file's, through `AudioKodec.readTags`.
 |---|---|
 | A file encrypted with a password, format 2 | `UnsupportedFeatureException` naming "password-protected True Audio" |
 | A file stating floating-point samples, format 3, which no encoder writes | `UnsupportedFeatureException` naming "floating-point True Audio" |
+| A header stating more channels or a higher sample rate than the options allow | `CorruptStreamException` |
 | A header or seek table whose checksum fails | `CorruptStreamException` |
 | A frame whose checksum fails, or whose codes do not fit it | `CorruptStreamException`, or in tolerant mode the end of the stream |
 | A frame cut off by the end of the file | `TruncatedStreamException`, or in tolerant mode the end of the stream |

@@ -130,6 +130,14 @@ class TtaTest {
         }
     }
 
+    @Test
+    fun theShapeLimitsOfTheOptionsApply() {
+        val empty = HostileFileTools.le(HostileFileTools.crc32(ByteArray(0)).toLong(), 4)
+        assertFailsWith<CorruptStreamException> { AudioKodec.probe(header(5000, 245, 0) + empty) }
+        assertFailsWith<CorruptStreamException> { AudioKodec.probe(header(3, 245, 0) + empty, DecodeOptions(maxChannels = 2)) }
+        assertFailsWith<CorruptStreamException> { AudioKodec.probe(header(1, 96_000, 0) + empty, DecodeOptions(maxSampleRate = 48_000)) }
+    }
+
     /** A 16-bit header with the right checksum. */
     private fun header(channels: Int, rate: Long, length: Long): ByteArray {
         val fields = "TTA1".encodeToByteArray() + HostileFileTools.le(1, 2) + HostileFileTools.le(channels.toLong(), 2) +

@@ -75,6 +75,16 @@ class AmrTest {
         assertFailsWith<CorruptStreamException> { AudioKodec.decode(noChannels) }
     }
 
+    @Test
+    fun theShapeLimitsOfTheOptionsApply() {
+        val six = "#!AMR_MC1.0\n".encodeToByteArray() + byteArrayOf(0, 0, 0, 6) + ByteArray(6) { 0x7C }
+        assertEquals(6, AudioKodec.probe(six).format.channels)
+        assertFailsWith<CorruptStreamException> { AudioKodec.probe(six, DecodeOptions(maxChannels = 2)) }
+        for (file in listOf(hostileFixture(), hostileWidebandFixture())) {
+            assertFailsWith<CorruptStreamException> { AudioKodec.probe(file, DecodeOptions(maxSampleRate = 7_999)) }
+        }
+    }
+
     internal fun hostileFixture(): ByteArray = decode(TINY)
 
     internal fun hostileWidebandFixture(): ByteArray = decode(TINY_WB)

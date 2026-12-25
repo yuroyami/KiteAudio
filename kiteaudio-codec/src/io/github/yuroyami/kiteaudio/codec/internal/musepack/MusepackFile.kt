@@ -157,6 +157,7 @@ internal class MusepackFile private constructor(
             // A stream that stops without its end block is complete if its packets
             // hold every frame the header promises; the packet decoder says so if not.
             val stream = header ?: throw CorruptStreamException("a Musepack stream has no stream header", at)
+            options.checkStreamShape(stream.rate, stream.channels, at)
 
             val count = packets.count
             val index = packets.toIndex()

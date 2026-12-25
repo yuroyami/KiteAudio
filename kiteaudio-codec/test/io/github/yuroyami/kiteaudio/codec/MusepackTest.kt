@@ -116,6 +116,13 @@ class MusepackTest {
         }
     }
 
+    @Test
+    fun theShapeLimitsOfTheOptionsApply() {
+        val file = decode(STEREO)
+        assertFailsWith<CorruptStreamException> { AudioKodec.probe(file, DecodeOptions(maxChannels = 1)) }
+        assertFailsWith<CorruptStreamException> { AudioKodec.probe(file, DecodeOptions(maxSampleRate = 8_000)) }
+    }
+
     private fun repeated(piece: ByteArray, times: Int) = ByteArray(piece.size * times) { piece[it % piece.size] }
 
     private fun audioPacket(payload: ByteArray) = "AP".encodeToByteArray() + size(payload.size + 3L) + payload
