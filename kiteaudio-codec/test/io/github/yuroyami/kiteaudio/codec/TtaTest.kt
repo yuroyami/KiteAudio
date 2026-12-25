@@ -5,6 +5,7 @@ import io.github.yuroyami.kiteaudio.core.ChannelLayout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 
 /**
  * Checks True Audio decoding on every target, against small files that the
@@ -115,6 +116,25 @@ class TtaTest {
                 expectOnlyOwnFailures("byte $at") { AudioKodec.decode(mutated) }
             }
         }
+    }
+
+    @Test
+    fun aFrameCountTooLargeForATableIsRefused() {
+        val lengths = listOf(0x7FFF_FFFFL, 0x8000_0000L, 0xC000_0000L, 0xFFFF_FFFEL, 0xFFFF_FFFFL)
+        val limits = HostileFileTools.MODES + DecodeOptions(maxAllocationBytes = Long.MAX_VALUE)
+        for (rate in listOf(1L, 2L, 5L)) for (length in lengths) for (options in limits) for (knownSize in listOf(true, false)) {
+            val file = header(1, rate, length) + ByteArray(8)
+            val what = "$length samples at $rate Hz"
+            assertNotNull(HostileFileTools.failureOf(what) { AudioKodec.probe(MeteredSource(file, knownSize), options) }, what)
+            assertNotNull(HostileFileTools.failureOf(what) { AudioKodec.open(MeteredSource(file, knownSize), options).close() }, what)
+        }
+    }
+
+    /** A 16-bit header with the right checksum. */
+    private fun header(channels: Int, rate: Long, length: Long): ByteArray {
+        val fields = "TTA1".encodeToByteArray() + HostileFileTools.le(1, 2) + HostileFileTools.le(channels.toLong(), 2) +
+            HostileFileTools.le(16, 2) + HostileFileTools.le(rate, 4) + HostileFileTools.le(length, 4)
+        return fields + HostileFileTools.le(HostileFileTools.crc32(fields).toLong(), 4)
     }
 
     private class Shape(val frames: Int, val channels: Int, val bits: Int, val rate: Int)

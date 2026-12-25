@@ -11,6 +11,7 @@ import io.github.yuroyami.kiteaudio.codec.AudioDecoder
 import io.github.yuroyami.kiteaudio.codec.AudioInfo
 import io.github.yuroyami.kiteaudio.codec.CorruptStreamException
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
+import io.github.yuroyami.kiteaudio.codec.MAX_ARRAY_BYTES
 import io.github.yuroyami.kiteaudio.codec.TruncatedStreamException
 import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.internal.PacketCodec
@@ -127,13 +128,17 @@ internal class TtaFile private constructor(
                 throw CorruptStreamException("a True Audio file's frames would hold $frameLength samples per channel", at)
             }
             val lastLength = length % frameLength
-            val frames = (length / frameLength + if (lastLength != 0L) 1 else 0).toInt()
+            // Up to 2^32 frames at the lowest rates, so the count fits an Int only once its table has been checked.
+            val frameCount = length / frameLength + if (lastLength != 0L) 1 else 0
 
-            val tableBytes = (frames + 1L) * 4
+            val tableBytes = (frameCount + 1) * 4
             if (size >= 0 && HEADER_BYTES + tableBytes > size) {
                 throw TruncatedStreamException("the True Audio seek table runs past the end of the file", reader.absoluteOffset(HEADER_BYTES.toLong()))
             }
-            options.checkAllocation(tableBytes, "reading a True Audio seek table")
+            // The table itself, and then a position of 8 bytes for each frame.
+            options.checkAllocation(tableBytes * 2, "reading a True Audio seek table")
+            if (tableBytes > MAX_ARRAY_BYTES) throw CorruptStreamException("a True Audio file states $frameCount frames", at)
+            val frames = frameCount.toInt()
             val table = ByteArray(tableBytes.toInt())
             reader.seek(HEADER_BYTES.toLong())
             reader.readFully(table)
