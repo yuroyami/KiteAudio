@@ -139,6 +139,13 @@ internal class TtaFile private constructor(
             // The table itself, and then a position of 8 bytes for each frame.
             options.checkAllocation(tableBytes * 2, "reading a True Audio seek table")
             if (tableBytes > MAX_ARRAY_BYTES) throw CorruptStreamException("a True Audio file states $frameCount frames", at)
+            if (size < 0) {
+                // Without a size to go by, the table's last byte shows that it is there before room is made for it.
+                reader.seek(HEADER_BYTES + tableBytes - 1)
+                if (reader.readByteOrEof() < 0) {
+                    throw TruncatedStreamException("the True Audio seek table runs past the end of the file", reader.absoluteOffset(HEADER_BYTES.toLong()))
+                }
+            }
             val frames = frameCount.toInt()
             val table = ByteArray(tableBytes.toInt())
             reader.seek(HEADER_BYTES.toLong())
