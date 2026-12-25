@@ -262,6 +262,8 @@ internal class MpegStream(
             var at = from
             var scanned = 0L
             val budget = Budget(FREE_SEARCH_BYTES)
+            // The frames of a guessed size lie apart, and a full buffer for each would cost far more than the budget says.
+            val apart by lazy(LazyThreadSafetyMode.NONE) { reader.sparse() }
 
             while (at < to && scanned < SEARCH_BYTES) {
                 reader.seek(at)
@@ -275,9 +277,9 @@ internal class MpegStream(
                     if (header == null) {
                         if (shape == null && MpegFrameHeader.isFreeFormat(window, index)) {
                             if (offset != from) {
-                                measureBuriedFreeFrame(reader, offset, window, index, to, budget)?.let { return Found(offset, it) }
+                                measureBuriedFreeFrame(apart, offset, window, index, to, budget)?.let { return Found(offset, it) }
                             } else {
-                                header = measureFreeFrame(reader, offset, window, index, to)
+                                header = measureFreeFrame(reader, apart, offset, window, index, to)
                             }
                         }
                         if (header == null) { index++; continue }
@@ -301,8 +303,18 @@ internal class MpegStream(
             return null
         }
 
-        /** Measure the unpadded slot count, then reject sync-shaped words in the payload. */
-        private fun measureFreeFrame(reader: SourceReader, offset: Long, bytes: ByteArray, index: Int, to: Long): MpegFrameHeader? {
+        /**
+         * Measure the unpadded slot count, then reject sync-shaped words in the payload.
+         * [reader] walks the bytes once, and [apart] checks each guess, which jumps back and forth.
+         */
+        private fun measureFreeFrame(
+            reader: SourceReader,
+            apart: SourceReader,
+            offset: Long,
+            bytes: ByteArray,
+            index: Int,
+            to: Long,
+        ): MpegFrameHeader? {
             val template = MpegFrameHeader.parse(bytes, index, 4) ?: return null
             val minimum = 4 + (if (template.hasCrc) 2 else 0) + template.sideInfoBytes
             val limit = minOf(SEARCH_BYTES.toLong(), to - offset - 4)
@@ -322,13 +334,13 @@ internal class MpegStream(
                     if (matches(window, at, "ID3")) {
                         window.copyInto(prefix, 0, at, at + 4)
                         val tagEnd = try {
-                            embeddedTagEnd(reader, offset + distance + at, prefix, to)
+                            embeddedTagEnd(apart, offset + distance + at, prefix, to)
                         } catch (_: TruncatedStreamException) { null }
                         if (tagEnd != null) {
                             val base = (distance + at - template.paddingBytes).toInt()
                             if (base >= minimum && (template.layer != 1 || base % 4 == 0)) {
                                 val measured = MpegFrameHeader.parse(bytes, index, base) ?: continue
-                                if (confirms(reader, offset, measured, to)) return measured
+                                if (confirms(apart, offset, measured, to)) return measured
                             }
                         }
                     }
@@ -338,7 +350,7 @@ internal class MpegStream(
                     val base = (distance + at - template.paddingBytes).toInt()
                     if (base < minimum || template.layer == 1 && base % 4 != 0) continue
                     val measured = MpegFrameHeader.parse(bytes, index, base) ?: continue
-                    if (confirms(reader, offset, measured, to)) return measured
+                    if (confirms(apart, offset, measured, to)) return measured
                 }
                 distance += got - 3
             }
