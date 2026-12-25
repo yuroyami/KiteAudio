@@ -24,6 +24,9 @@ defaults:
 # run the toolchain never see them. The toolchain gets the signing key only, and the upload step,
 # in a job of its own, gets the Central Portal token only.
 jobs:
+  # No job in this file restores a cache. The test workflows write those, and code from one must not
+  # run in a release. So the wrapper downloads the toolchain in each job and checks its hash.
+  #
   # Apple targets can only be built on a Mac, and a KMP release has to publish every target from
   # one build, so the zip is built on macOS.
   bundle:
@@ -36,13 +39,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Cache the Kotlin Toolchain downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/Library/Caches/JetBrains/Kotlin
-          key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
-          restore-keys: kotlin-toolchain-${{ runner.os }}-
 
       # The zip holds an Android library of every module except kiteaudio-midi-coremidi.
       # sdkmanager is not on PATH on the runner, so call it by its full path.
@@ -162,14 +158,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Restore only: this job must not save a cache that could hold a copy of the artifacts under test.
-      - name: Restore the Kotlin Toolchain downloads
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/JetBrains/Kotlin
-          key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
-          restore-keys: kotlin-toolchain-${{ runner.os }}-
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: central-bundle
@@ -233,17 +221,6 @@ jobs:
       - name: Let git read the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Hash the build files
-        id: build-files
-        run: echo "hash=${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the Kotlin Toolchain downloads
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/JetBrains/Kotlin
-          key: kotlin-toolchain-debian-${{ steps.build-files.outputs.hash }}
-          restore-keys: kotlin-toolchain-debian-
-
       - name: Build the reference tools
         run: bash .github/scripts/prepare-codec-oracles.sh
 
@@ -271,13 +248,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Restore the Kotlin Toolchain downloads
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/JetBrains/Kotlin
-          key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('kotlin', 'project.yaml', '**/module.yaml', '*.module-template.yaml', 'libs.versions.toml', 'build-plugins/**/plugin.yaml') }}
-          restore-keys: kotlin-toolchain-${{ runner.os }}-
 
       - name: Library tests (JVM)
         run: >-
