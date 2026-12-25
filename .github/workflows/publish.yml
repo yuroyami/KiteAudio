@@ -121,9 +121,10 @@ jobs:
           ./kotlin check klibAbi -m kiteaudio-core -m kiteaudio-codec -m kiteaudio-codec-io -m kiteaudio-midi
           -m kiteaudio-midi-devices -m kiteaudio-synth -m kiteaudio-output -m kiteaudio-input
 
-      # The toolchain compiles, signs and zips each module, and the script merges the nine zips into
-      # one. Uploaded as one deployment, the release passes Central's checks as a whole and goes out
-      # complete or not at all. A dry run builds the same zip, so it tests all but the upload.
+      # kar-publish packs each multiplatform module as a Kotlin Archive (KAR) and signs it. The script
+      # merges the nine zips into one. Uploaded as one deployment, the release passes Central's checks
+      # as a whole and goes out complete or not at all. A dry run builds the same zip, so it tests all
+      # but the upload.
       - name: Build the Maven Central zip
         env:
           KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -135,6 +136,15 @@ jobs:
 
       - name: List the files in the Maven Central zip
         run: zipinfo -1 build/central-bundle.zip
+
+      # Every artifact, and in each KAR the klib of every platform that the module.yaml names.
+      - name: Check the Maven Central zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          python3 scripts/check-central-zip.py build/central-bundle.zip "$VERSION" kiteaudio-core kiteaudio-codec
+          kiteaudio-codec-io kiteaudio-midi kiteaudio-midi-devices kiteaudio-midi-coremidi kiteaudio-synth
+          kiteaudio-output kiteaudio-input
 
       # The consumer and upload jobs below take the zip from here.
       - name: Keep the Maven Central zip

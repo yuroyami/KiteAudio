@@ -249,14 +249,15 @@ identity to match. Its implementation source stays unopened.
 
 `.github/workflows/publish.yml` publishes all nine modules to Maven Central. It starts when a
 GitHub release is published. The release tag must name the version in
-`library.module-template.yaml`, for example `0.4.0` or `v0.4.0`. Started by hand from the
+`library.module-template.yaml`, for example `0.5.0` or `v0.5.0`. Started by hand from the
 Actions tab, it is a dry run: it does every step except the upload.
 
 The workflow has five jobs. `upload` starts only after the other four pass:
 
 1. `bundle` runs on macOS. It compiles the release klibs of every platform and checks the
-   public JVM, Android and klib API against the committed dumps. Then `scripts/central-zip.sh` signs
-   each module and merges the nine Maven Central zips into one.
+   public JVM, Android and klib API against the committed dumps. Then `scripts/central-zip.sh` packs
+   and signs each module and merges the nine Maven Central zips into one, and
+   `scripts/check-central-zip.py` checks that no file and no platform is missing.
 2. `consumer` runs on Linux. It unpacks the zip as a Maven repository and runs the tests of
    `consumer-check/` on the JVM and on `linuxX64`. `consumer-check/` is a separate project that
    uses the published artifacts, as a user's project does.
@@ -268,6 +269,12 @@ The workflow has five jobs. `upload` starts only after the other four pass:
    deployment, so the release goes out complete or not at all. `publishingMode` in
    `library.module-template.yaml` sets what Central does after its checks: `auto` publishes
    the deployment, `manual` waits for a click on the Central Portal.
+
+The multiplatform modules go out as Kotlin Archives (KAR): one file holds the JS, Wasm and native
+code of a module. The Kotlin Toolchain cannot write that format, so the plugin
+[kar-publish](https://github.com/yuroyami/kar-publish) does it. `build-plugins/kar-publish` is a
+copy of its release v0.1.0. Do not edit the copy. `kiteaudio-midi-coremidi` is a JVM library and keeps
+the standard format.
 
 The workflow reads four repository secrets: `SIGNING_KEY` (the armored secret key),
 `SIGNING_KEY_PASSWORD`, `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` (the two parts

@@ -10,3 +10,7 @@ settings:
 settings@native:
   kotlin:
     freeCompilerArgs: [ -Xexport-kdoc ]
+
+# Publishes the JS, Wasm and native code of the module as one Kotlin Archive (KAR).
+plugins:
+  kar-publish: enabled
