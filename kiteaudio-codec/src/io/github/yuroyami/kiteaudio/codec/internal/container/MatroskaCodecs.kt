@@ -44,8 +44,13 @@ internal object MatroskaCodecs {
         /** Leading bytes of a frame [counter] needs, or 0 when it needs none. */
         val headerBytes: Int,
     )
+        /** Whether [counter] needs the exact size of each frame, which for a compressed one takes inflating all of it. */
+        val countsBySize: Boolean = false,
 
-    /** Counts the samples of one frame after another, given each frame's first bytes. */
+    /**
+     * Counts the samples of one frame after another, given each frame's first
+     * bytes. The frame's size is -1 when it is not known, see [Choice.countsBySize].
+     */
     fun interface FrameCounter {
         fun samples(head: ByteArray, length: Int, frameSize: Int): Int
     }
@@ -257,7 +262,15 @@ internal object MatroskaCodecs {
         val codec = header?.codec ?: AudioCodec.MP3
         return Choice(
             codec, codec.displayName, format, null,
-            counter = { FrameCounter { bytes, length, size -> if (length < 4) 0 else MpegPacketCodec.headerOf(bytes, size).samplesPerFrame } },
+            counter = {
+                FrameCounter { bytes, length, size ->
+                    when {
+                        length < 4 -> 0
+                        size < 0 -> MpegPacketCodec.samplesOf(bytes)
+                        else -> MpegPacketCodec.headerOf(bytes, size).samplesPerFrame
+                    }
+                }
+            },
             decoder = { _ -> MpegPacketCodec(format, header, options) },
             headerBytes = 4,
         )
@@ -325,3 +338,4 @@ internal object MatroskaCodecs {
         )
     }
 }
+            countsBySize = true,

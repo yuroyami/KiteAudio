@@ -54,6 +54,14 @@ internal class MpegPacketCodec(
     }
 
     companion object {
+        /** The samples of a packet of unknown size, of which [head] holds the first four bytes or more. */
+        fun samplesOf(head: ByteArray): Int {
+            val header = MpegFrameHeader.parse(head, 0)
+                ?: (if (MpegFrameHeader.isFreeFormat(head, 0)) MpegFrameHeader.parse(head, 0, 4) else null)
+                ?: throw CorruptStreamException("an MPEG packet has no valid frame header")
+            return header.samplesPerFrame
+        }
+
         fun headerOf(packet: ByteArray, length: Int): MpegFrameHeader {
             if (length < 4) throw CorruptStreamException("an MPEG packet is shorter than its frame header")
             val header = MpegFrameHeader.parse(packet, 0) ?: run {

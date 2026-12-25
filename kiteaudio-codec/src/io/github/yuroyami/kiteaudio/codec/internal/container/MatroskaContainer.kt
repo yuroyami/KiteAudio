@@ -129,14 +129,25 @@ internal object MatroskaContainer {
             val samples = if (counter == null) {
                 0
             } else {
-                val head = if (choice.headerBytes == 0 && !track.zlib) EMPTY else try {
-                    restored(walk, track, frames.offsets[i], frames.sizes[i], options, choice.headerBytes)
+                var head = EMPTY
+                val size = try {
+                    when {
+                        track.zlib && choice.countsBySize -> inflatedSize(walk, frames.offsets[i], frames.sizes[i], options)
+                        track.zlib -> {
+                            // The whole size stays unknown, which only an empty frame needs to say.
+                            head = inflatedHead(walk, frames.offsets[i], frames.sizes[i], options, maxOf(choice.headerBytes, 1))
+                            if (head.isEmpty()) 0 else -1
+                        }
+                        else -> {
+                            if (choice.headerBytes > 0) head = restored(walk, track, frames.offsets[i], frames.sizes[i], options, choice.headerBytes)
+                            frames.sizes[i] + (track.strippedHeader?.size ?: 0)
+                        }
+                    }
                 } catch (_: TruncatedStreamException) {
                     truncatedAt = frames.offsets[i]
                     count = i
                     break
                 }
-                val size = if (track.zlib) head.size else frames.sizes[i] + (track.strippedHeader?.size ?: 0)
                 if (size > largestRestored) largestRestored = size
                 try {
                     counter.samples(head, head.size, size)
@@ -201,8 +212,38 @@ internal object MatroskaContainer {
 
     private fun restore(bytes: ByteArray, length: Int, track: MatroskaReader.Track, options: DecodeOptions): ByteArray {
         if (track.zlib) {
-            val limit = minOf(options.maxAllocationBytes, Int.MAX_VALUE.toLong()).toInt()
-            return Inflate.zlib(bytes, 0, length, limit)
+    /** A frame holds a fraction of a second, so it stays far below this many bytes whatever the options allow. */
+    private const val MAX_INFLATED_BYTES = 8L shl 20
+
+    private fun inflatedLimit(options: DecodeOptions): Int = minOf(options.maxAllocationBytes, MAX_INFLATED_BYTES).toInt()
+
+    /** The size of a compressed frame once inflated, which is counted without keeping its bytes. */
+    private fun inflatedSize(reader: SourceReader, offset: Long, size: Int, options: DecodeOptions): Int {
+        options.checkAllocation(size.toLong(), "reading a Matroska frame")
+        reader.seek(offset)
+        return Inflate.zlibSize(reader.readBytes(size), 0, size, inflatedLimit(options))
+    }
+
+    /** The first [wanted] bytes of a compressed frame, read from as little of it as that takes. */
+    private fun inflatedHead(reader: SourceReader, offset: Long, size: Int, options: DecodeOptions, wanted: Int): ByteArray {
+        options.checkAllocation(size.toLong(), "reading a Matroska frame")
+        if (size > COMPRESSED_HEAD) {
+            reader.seek(offset)
+            val part = reader.readBytes(COMPRESSED_HEAD)
+            try {
+                return Inflate.zlibHead(part, 0, part.size, wanted)
+            } catch (_: CorruptStreamException) {
+                // The first bytes can take more input than this, so the whole frame decides.
+            }
+        }
+        reader.seek(offset)
+        return Inflate.zlibHead(reader.readBytes(size), 0, size, wanted)
+    }
+
+    /** Enough of a compressed frame for a block's code tables and its first bytes. */
+    private const val COMPRESSED_HEAD = 512
+
+            return Inflate.zlib(bytes, 0, length, inflatedLimit(options))
         }
         val prefix = track.strippedHeader ?: return if (length == bytes.size) bytes else bytes.copyOf(length)
         return prefix + bytes.copyOf(length)
