@@ -55,7 +55,8 @@ AudioKodec does the same, so its length matches ffmpeg's decode of the same
 file, and the audio of the original appears in it whole, sample for sample.
 
 The segment's Duration is used only when no frame can be counted, for a
-coding AudioKodec names but cannot decode.
+coding AudioKodec names but cannot decode. The length is unknown when the
+Duration is missing or not a positive number.
 
 ## Structure
 
@@ -71,8 +72,10 @@ coding AudioKodec names but cannot decode.
 - CRC-32 and Void elements are skipped.
 - Content encodings: zlib compression (algorithm 0), undone by AudioKodec's
   own inflate written from RFC 1950 and RFC 1951, and header stripping
-  (algorithm 3), whose bytes are put back before each frame. Encrypted
+  (algorithm 3), whose bytes are put back before each frame. A frame that
+  inflates to more than 8 MiB is refused. Encrypted
   tracks and the other compression algorithms are refused by name.
+- Frames of no bytes are left out.
 - Only the first audio track is read.
 
 ## Tags and chapters
@@ -82,7 +85,8 @@ the audio track, and mapped through the names of the Matroska tagging
 specification over the Vorbis comment names they mostly share:
 `LEAD_PERFORMER`, `ALBUM_ARTIST`, `PART_NUMBER`, `TOTAL_PARTS`,
 `DATE_RELEASED`, `DATE_RECORDED` and the rest. The segment's Info Title
-becomes `TITLE` when no tag gives one. Writing Matroska tags is not
+becomes `TITLE` when no tag gives one. A tag without a name is skipped, and
+so are tags nested more than 16 deep. Writing Matroska tags is not
 supported.
 
 Chapters come from the edition marked as default, or else from the first: each

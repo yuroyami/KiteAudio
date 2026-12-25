@@ -265,6 +265,30 @@
   `Exception` for the functions that write to an `AudioSink`.
 - `Path.encodeAudioAtomically` and `Path.writeTagsAtomically` write a file in one call that reports
   every failure, also one on closing. Swift cannot catch that one from a sink.
+- Security: a small damaged or hostile file no longer costs far more time or memory than its size
+  justifies. This covers the setup headers of Vorbis, the indexes and chapters of MP4 and Matroska, the
+  stream headers of True Audio, Musepack, Monkey's Audio and WavPack, chained Ogg files and files with
+  thousands of tags. They are read in line with their size, or refused with an `AudioKodecException`.
+- True Audio, Musepack and AMR files are held to the same highest sample rate and channel count as the other
+  formats.
+- `probe` and `open` no longer read the chapters of an MP4 file. `readTags` does, and ignores a chapter track
+  of more than 4,096 chapters.
+- MP4 files that state more packets than their chunks hold are refused before memory is taken for the index.
+- A Vorbis stream whose codebooks have more than 262,144 entries together can be probed but not decoded.
+  Encoders write some tens of thousands at most.
+- Opus: `open` checks the decoders of all streams in a file against `maxAllocationBytes` and creates each one
+  when it is first needed.
+- Probing a Matroska file with compressed frames inflates only the start of each frame, except for PCM. A frame
+  that inflates to more than 8 MiB is refused.
+- `durationFrames` of a Matroska file that cannot be decoded and states no usable duration is null. It was 0
+  or a meaningless number.
+- A Matroska tag without a name is skipped. It made `readTags` throw `IllegalArgumentException`.
+- At most 64 tags are read from the end of a file. Files in use have three or four.
+- A cover whose media type is empty or not plain text no longer blocks every edit of a FLAC or Ogg file.
+  AudioKodec takes the type from the image, or throws `UnsupportedFeatureException`.
+- Synth: `pruned` and `merged` take time in proportion to the font when many samples are linked in a chain.
+- The sample viewer shows text from a file as plain text. A title could contain a page that loaded images from
+  the network.
 - Java callers can leave out default arguments and reach the factories and constants of companions
   without `Companion`: `AudioKodec.INSTANCE.decode(file)`, `new DecodeOptions(true)`,
   `EncodeTarget.flac()`.

@@ -262,6 +262,13 @@ open. Retained RIFF INFO and AIFF text entries are charged at an estimated
 Empty native text values do not consume retained-entry space. These checks
 bound individual buffers and collections, rather than total process memory.
 
+Some limits hold whatever the options say, far above what files in use need:
+
+- The codebooks of one Vorbis stream have at most 262,144 entries together.
+- A compressed Matroska frame inflates to at most 8 MiB.
+- An MP4 chapter track of more than 4,096 chapters is ignored.
+- At most 64 tags are read from the end of a file.
+
 ## Playing the result
 
 AudioKodec decodes and does not play. The result is Float32 PCM, which every
