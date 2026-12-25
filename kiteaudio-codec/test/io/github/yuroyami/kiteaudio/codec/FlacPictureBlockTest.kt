@@ -44,6 +44,27 @@ class FlacPictureBlockTest {
     }
 
     @Test
+    fun aCoverWithAnOddMediaTypeDoesNotBlockAnEdit() {
+        val flac = AudioKodec.encode(FloatArray(64), AudioFormat(8_000, 1), EncodeTarget.flac())
+        val jpeg = byteArrayOf(-1, -40, -1, -32) + ByteArray(20)
+        fun edited(type: String, image: ByteArray): ByteArray {
+            val apic = byteArrayOf(0) + ByteArray(type.length) { type[it].code.toByte() } + byteArrayOf(0, 3, 0) + image
+            val frame = "APIC".encodeToByteArray() + byteArrayOf(0, 0, 0, apic.size.toByte(), 0, 0) + apic
+            val file = "ID3".encodeToByteArray() + byteArrayOf(4, 0, 0, 0, 0, 0, frame.size.toByte()) + frame + flac
+            return AudioKodec.writeTags(file, AudioKodec.readTags(file).edit { set(TagField.GENRE, "Rock") })
+        }
+        for (type in listOf("image/jpeg", "image/jpeg\r", "image/jp\u00e9g")) {
+            val block = FlacPictureBlockFixtures.blocks(edited(type, jpeg).let { it.copyOfRange(it.indexOfFlac(), it.size) }).single { it.type == 6 }
+            assertTrue(block.size == 32 + "image/jpeg".length + jpeg.size, "$type gave ${block.size} bytes")
+        }
+        assertFailsWith<UnsupportedFeatureException> { edited("image/jp\u00e9g", ByteArray(20)) }
+    }
+
+    /** Where the native FLAC stream begins, behind any ID3 tag. */
+    private fun ByteArray.indexOfFlac(): Int =
+        (0..size - 4).first { this[it] == 'f'.code.toByte() && this[it + 1] == 'L'.code.toByte() && this[it + 2] == 'a'.code.toByte() && this[it + 3] == 'C'.code.toByte() }
+
+    @Test
     fun absentOrEmptyArtworkDoesNotAddPictureBlocks() {
         for (tags in listOf(null, TagBundle(emptyMap()), TagBundle(mapOf(TagField.TITLE to listOf("Text"))))) {
             val encoded = AudioKodec.encode(FloatArray(16), AudioFormat(8_000, 1), EncodeTarget.flac(), tags)

@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteaudio.codec.internal.tag
 import io.github.yuroyami.kiteaudio.codec.AudioKodecException
 import io.github.yuroyami.kiteaudio.codec.AudioSink
 import io.github.yuroyami.kiteaudio.codec.DecodeOptions
+import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.internal.flac.FlacMetadata
 import io.github.yuroyami.kiteaudio.codec.tag.PictureType
 import io.github.yuroyami.kiteaudio.codec.tag.RawTagBlock
@@ -647,10 +648,7 @@ internal object FlacPicture {
 
     /** Checks the container's limit and retains the supplied image bytes without copying them. */
     fun prepare(picture: TagPicture, maximumBytes: Int = Int.MAX_VALUE): Prepared {
-        val mime = picture.mimeType.encodeToByteArray()
-        require(mime.isNotEmpty() && mime.all { (it.toInt() and 0xFF) in 0x20..0x7E }) {
-            "a FLAC picture MIME type must be nonempty printable ASCII"
-        }
+        val mime = storableType(picture).encodeToByteArray()
         val description = picture.description.encodeToByteArray()
         val size = 32L + mime.size + description.size + picture.bytes.size
         if (size > Int.MAX_VALUE) {
@@ -662,6 +660,24 @@ internal object FlacPicture {
             )
         }
         return Prepared(picture, mime, description, size.toInt())
+    }
+
+    /**
+     * The media type to store for [picture]. A FLAC picture takes only
+     * printable ASCII, and other tags hold types with a stray line break or
+     * accent, so the type then comes from the image itself.
+     */
+    private fun storableType(picture: TagPicture): String {
+        val stated = picture.mimeType
+        if (stated.isNotEmpty() && stated.all { it in ' '..'~' }) return stated
+        val seen = TagAssembler.sniffImageType(picture.bytes)
+        if (seen == "application/octet-stream") {
+            throw UnsupportedFeatureException(
+                "a picture without a usable media type in a FLAC picture block",
+                "a FLAC picture's media type is printable ASCII, and neither the stated type nor the image gives one",
+            )
+        }
+        return seen
     }
 
     /** Builds a picture body, checking the container's limit before allocating it. */
