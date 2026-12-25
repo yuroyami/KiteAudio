@@ -103,6 +103,52 @@ class ApeTest {
         }
     }
 
+    @Test
+    fun aLongRunOfOverflowSignalsIsReadWithoutRecursion() {
+        val file = overflowSignals(20_000)
+        for (options in HostileFileTools.MODES) assertFailsWith<CorruptStreamException> { AudioKodec.decode(file, options) }
+    }
+
+    /** A file whose one frame codes [count] overflow signals in a row and then ends. */
+    private fun overflowSignals(count: Int): ByteArray {
+        // The range coder run backwards: `low` is one long number, whose bytes from `lead` on are kept in `low`.
+        val lead = 8
+        val low = IntArray(lead + 16 * count + 16)
+        var last = lead
+        var range = 128L
+        fun normalise() {
+            while (range <= 1L shl 23) {
+                last++
+                range = range shl 8
+            }
+        }
+        repeat(count) {
+            for (value in longArrayOf(65535, 0, 1)) {
+                normalise()
+                range = range shr 16
+                var carry = range * value
+                var at = last
+                while (carry != 0L) {
+                    carry += low[at]
+                    low[at--] = (carry and 0xFF).toInt()
+                    carry = carry shr 8
+                }
+            }
+        }
+        normalise()
+        // The coder's bytes start one bit later than the stream's.
+        val coded = ByteArray(last - lead + 1) { i ->
+            ((low[lead + i] shl 1) or (if (lead + i < last) low[lead + i + 1] ushr 7 else 0)).toByte()
+        }
+        val stream = ByteArray(5) + coded + ByteArray(16)
+        val padded = stream.copyOf((stream.size + 3) / 4 * 4)
+        val frame = ByteArray(padded.size) { padded[(it and 3.inv()) + 3 - (it and 3)] }
+        fun fields(vararg values: Pair<Long, Int>) = values.fold(ByteArray(0)) { all, (value, bytes) -> all + HostileFileTools.le(value, bytes) }
+        val descriptor = "MAC ".encodeToByteArray() + fields(3990L to 2, 0L to 2, 52L to 4, 24L to 4, 4L to 4, 0L to 4, frame.size.toLong() to 4, 0L to 4, 0L to 4) + ByteArray(16)
+        val header = fields(1000L to 2, 32L to 2, 73_728L to 4, 1000L to 4, 1L to 4, 16L to 2, 1L to 2, 44_100L to 4)
+        return descriptor + header + fields(80L to 4) + frame
+    }
+
     /** A file of one frame made into one that holds the frame twice, and where the second frame starts. */
     private fun twice(file: ByteArray): Pair<ByteArray, Int> {
         fun u32(at: Int) = (0 until 4).sumOf { (file[at + it].toInt() and 0xFF) shl (8 * it) }

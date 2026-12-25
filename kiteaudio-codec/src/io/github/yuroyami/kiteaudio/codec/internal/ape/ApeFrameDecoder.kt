@@ -126,20 +126,19 @@ private class ApeRangeDecoder(private val bits: ApeBits) {
     }
 
     private fun decodeOverflow(pivot: IntArray): Int {
-        val total = decodeFast(RANGE_OVERFLOW_SHIFT)
-        if (Integer32.compareUnsigned(total, 65536) >= 0) throw ApeFrameError()
-        var overflow = OVERFLOW_TABLE[total].toInt() and 0xFF
-        low -= range * RANGE_TOTAL[overflow]
-        range *= RANGE_WIDTH[overflow]
-        if (overflow == MODEL_ELEMENTS - 1) {
+        // A frame can hold any number of overflow signals in a row. Each takes bytes of the frame, which ends the loop.
+        while (true) {
+            val total = decodeFast(RANGE_OVERFLOW_SHIFT)
+            if (Integer32.compareUnsigned(total, 65536) >= 0) throw ApeFrameError()
+            var overflow = OVERFLOW_TABLE[total].toInt() and 0xFF
+            low -= range * RANGE_TOTAL[overflow]
+            range *= RANGE_WIDTH[overflow]
+            if (overflow != MODEL_ELEMENTS - 1) return overflow
             overflow = decodeFastWithUpdate(16) shl 16
             overflow = overflow or decodeFastWithUpdate(16)
-            if (overflow == OVERFLOW_SIGNAL) {
-                pivot[0] = OVERFLOW_PIVOT_VALUE
-                return decodeOverflow(pivot)
-            }
+            if (overflow != OVERFLOW_SIGNAL) return overflow
+            pivot[0] = OVERFLOW_PIVOT_VALUE
         }
-        return overflow
     }
 
     /** `DecodeValueRange`: one residual, as a signed value. */
