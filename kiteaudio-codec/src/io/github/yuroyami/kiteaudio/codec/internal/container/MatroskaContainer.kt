@@ -119,6 +119,8 @@ internal object MatroskaContainer {
         val rate = choice.format.sampleRate
 
         // Count every frame's samples from its own header.
+        // The index is 20 bytes a frame, and 12 more when Blocks discard padding.
+        options.checkAllocation((count + 1L) * if (frames.paddings == null) 20 else 32, "the index of a Matroska file")
         var starts = LongArray(count + 1)
         var paddings: IntArray? = null
         val counter = choice.counter?.invoke()
@@ -210,8 +212,6 @@ internal object MatroskaContainer {
         return restore(bytes, bytes.size, track, options)
     }
 
-    private fun restore(bytes: ByteArray, length: Int, track: MatroskaReader.Track, options: DecodeOptions): ByteArray {
-        if (track.zlib) {
     /** A frame holds a fraction of a second, so it stays far below this many bytes whatever the options allow. */
     private const val MAX_INFLATED_BYTES = 8L shl 20
 
@@ -243,6 +243,8 @@ internal object MatroskaContainer {
     /** Enough of a compressed frame for a block's code tables and its first bytes. */
     private const val COMPRESSED_HEAD = 512
 
+    private fun restore(bytes: ByteArray, length: Int, track: MatroskaReader.Track, options: DecodeOptions): ByteArray {
+        if (track.zlib) {
             return Inflate.zlib(bytes, 0, length, inflatedLimit(options))
         }
         val prefix = track.strippedHeader ?: return if (length == bytes.size) bytes else bytes.copyOf(length)

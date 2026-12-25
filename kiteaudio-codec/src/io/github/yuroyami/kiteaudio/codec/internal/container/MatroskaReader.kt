@@ -406,11 +406,11 @@ internal object MatroskaReader {
                     when (e.id) {
                         MatroskaIds.SIMPLE_BLOCK -> block(reader, e, track, list)
                         MatroskaIds.BLOCK_GROUP -> {
-                            var mine = false
+                            val before = list.count
                             var padding = 0L
                             children(reader, e) { g ->
                                 when (g.id) {
-                                    MatroskaIds.BLOCK -> mine = block(reader, g, track, list)
+                                    MatroskaIds.BLOCK -> block(reader, g, track, list)
                                     MatroskaIds.DISCARD_PADDING -> padding = Ebml.unsigned(reader, g).let { v ->
                                         // A signed integer of the element's own width.
                                         val bits = (g.size * 8).toInt()
@@ -419,7 +419,7 @@ internal object MatroskaReader {
                                 }
                                 true
                             }
-                            if (mine && padding > 0) list.discard(padding)
+                            if (list.count > before && padding > 0) list.discard(padding)
                         }
                     }
                     true
@@ -435,13 +435,13 @@ internal object MatroskaReader {
         return list.done()
     }
 
-    /** Adds the frames of one Block when it belongs to [track], and says whether it did. */
-    private fun block(reader: SourceReader, element: Ebml.Header, track: Track, list: FrameList): Boolean {
+    /** Adds the frames of one Block when it belongs to [track]. */
+    private fun block(reader: SourceReader, element: Ebml.Header, track: Track, list: FrameList) {
         if (element.size < 4) throw CorruptStreamException("a Matroska Block of ${element.size} bytes", element.offset)
         reader.seek(element.dataOffset)
         var head = reader.readBytes(minOf(element.size, UNLACED_HEAD).toInt())
         val (number, numberLength) = Ebml.vint(head, 0, head.size) ?: throw CorruptStreamException("a Matroska Block's track number is cut short", element.offset)
-        if (number != track.number) return false
+        if (number != track.number) return
         var at = numberLength
         if (at + 3 > head.size) throw CorruptStreamException("a Matroska Block of ${element.size} bytes", element.offset)
         // Two bytes of time come before the flags. Playback goes by the frames' own lengths.
@@ -451,7 +451,7 @@ internal object MatroskaReader {
         val dataEnd = element.size
         if (lacing == 0) {
             list.add(element.dataOffset + at, dataEnd - at, element.offset)
-            return true
+            return
         }
         if (at >= element.size) throw CorruptStreamException("a Matroska Block's lacing is cut short", element.offset)
         reader.seek(element.dataOffset)
@@ -495,13 +495,12 @@ internal object MatroskaReader {
             list.add(offset, size, element.offset)
             offset += size
         }
-        return true
     }
 
-    /** The most a Block has in front of its frames without lacing, and the lacing's frame count. */
     /** Levels of nested SimpleTags that are read. Files in use have two or three. */
     private const val MAX_TAG_DEPTH = 16
 
+    /** The most a Block has in front of its frames without lacing, and the lacing's frame count. */
     private const val UNLACED_HEAD = 12L
 
     private class FrameList(private val options: DecodeOptions) {
@@ -510,7 +509,9 @@ internal object MatroskaReader {
         var paddings: LongArray? = null
         var count = 0
 
+        /** Adds a frame, unless it is empty: no coding has audio in one, and a Block of seven bytes can lace 256 of them. */
         fun add(offset: Long, size: Long, at: Long) {
+            if (size == 0L) return
             if (size > Int.MAX_VALUE) throw CorruptStreamException("a Matroska frame of $size bytes", at)
             if (count == offsets.size) {
                 options.checkAllocation(count * 2L * (if (paddings == null) 12L else 20L), "indexing Matroska frames")
@@ -529,6 +530,11 @@ internal object MatroskaReader {
             all[count - 1] = padding
         }
 
-        fun done() = Frames(offsets.copyOf(count), sizes.copyOf(count), paddings?.copyOf(count), count)
+        /** Hands the arrays over. A long file's index is large, so each is let go before the next is copied. */
+        fun done(): Frames {
+            val finalOffsets = offsets.copyOf(count).also { offsets = LongArray(0) }
+            val finalSizes = sizes.copyOf(count).also { sizes = IntArray(0) }
+            return Frames(finalOffsets, finalSizes, paddings?.copyOf(count), count)
+        }
     }
 }
