@@ -91,6 +91,47 @@ class MusepackTest {
         assertFailsWith<TruncatedStreamException> { AudioKodec.decode(bytes.copyOf(bytes.size - 1500)) }
     }
 
+    @Test
+    fun aSecondStreamHeaderHasTheSizeLimitOfTheFirst() {
+        for (stated in listOf(1_900_000_000L, 1L shl 31, 3_000_000_000L)) for (options in HostileFileTools.MODES) {
+            val file = "MPCK".encodeToByteArray() + streamHeader(44_100) + "SH".encodeToByteArray() + size(stated)
+            assertFailsWith<CorruptStreamException>("$stated bytes") { AudioKodec.probe(MeteredSource(file, knownSize = false), options) }
+        }
+    }
+
+    @Test
+    fun packetsPastTheStatedLengthAreNotCollected() {
+        // Four frames of 1152 samples are promised, and 50,000 empty packets follow.
+        val file = "MPCK".encodeToByteArray() + streamHeader(4_000) + repeated(audioPacket(ByteArray(0)), 50_000)
+        val source = MeteredSource(file)
+        AudioKodec.probe(source)
+        assertTrue(source.transferred < 2 * 64 * 1024 + 100, "read ${source.transferred} bytes")
+    }
+
+    @Test
+    fun thePacketTableIsHeldToTheAllocationLimit() {
+        val file = "MPCK".encodeToByteArray() + streamHeader(1L shl 40) + repeated(audioPacket(ByteArray(0)), 5_000)
+        for (tolerant in listOf(false, true)) {
+            assertFailsWith<AllocationGuardException> { AudioKodec.probe(file, DecodeOptions(tolerant = tolerant, maxAllocationBytes = 32 * 1024)) }
+        }
+    }
+
+    private fun repeated(piece: ByteArray, times: Int) = ByteArray(piece.size * times) { piece[it % piece.size] }
+
+    private fun audioPacket(payload: ByteArray) = "AP".encodeToByteArray() + size(payload.size + 3L) + payload
+
+    /** An `SH` block for stereo at 44.1 kHz with one frame in a packet. */
+    private fun streamHeader(samples: Long): ByteArray {
+        val body = byteArrayOf(8) + size(samples) + size(0) + byteArrayOf(30, 16)
+        return "SH".encodeToByteArray() + size(body.size + 7L) + HostileFileTools.be(HostileFileTools.crc32(body).toLong(), 4) + body
+    }
+
+    /** A size as Musepack stores it: seven bits a byte, highest first. */
+    private fun size(value: Long): ByteArray {
+        val sevens = generateSequence(value) { (it ushr 7).takeIf { rest -> rest > 0 } }.toList().reversed()
+        return ByteArray(sevens.size) { ((sevens[it] and 0x7F).toInt() or if (it < sevens.size - 1) 0x80 else 0).toByte() }
+    }
+
     private class Shape(val frames: Int, val channels: Int, val rate: Int)
 
     private fun decode(text: String): ByteArray = Base64.decodeOrNull(text)!!

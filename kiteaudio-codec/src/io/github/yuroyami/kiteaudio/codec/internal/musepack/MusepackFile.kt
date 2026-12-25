@@ -16,6 +16,7 @@ import io.github.yuroyami.kiteaudio.codec.UnsupportedFeatureException
 import io.github.yuroyami.kiteaudio.codec.internal.PacketCodec
 import io.github.yuroyami.kiteaudio.codec.internal.PacketIndex
 import io.github.yuroyami.kiteaudio.codec.internal.PacketStreamDecoder
+import io.github.yuroyami.kiteaudio.codec.internal.PacketTable
 import io.github.yuroyami.kiteaudio.codec.internal.io.SourceReader
 import io.github.yuroyami.kiteaudio.core.AudioFormat
 import io.github.yuroyami.kiteaudio.core.ChannelLayout
@@ -119,14 +120,15 @@ internal class MusepackFile private constructor(
 
             var position = 4L
             var header: Header? = null
-            val offsets = ArrayList<Long>()
-            val sizes = ArrayList<Int>()
+            val packets = PacketTable(options, "indexing a Musepack file")
             while (true) {
                 val block = readBlockHeader(reader, position, size, options) ?: break
                 val (key, headerBytes, payload) = block
                 val payloadStart = position + headerBytes
                 if (key == "AP" && header == null) throw CorruptStreamException("a Musepack stream has audio before its stream header", reader.absoluteOffset(position))
-                if (header == null && key != "AP" && payload > MAX_HEADER_BLOCK) {
+                // Every stream header before the audio is read, so each one has the limit.
+                val readsHeader = key == "SH" && packets.count == 0
+                if ((header == null || readsHeader) && key != "AP" && payload > MAX_HEADER_BLOCK) {
                     throw CorruptStreamException("a Musepack $key block states $payload bytes", reader.absoluteOffset(position))
                 }
                 if (key == "SE") break
@@ -135,7 +137,7 @@ internal class MusepackFile private constructor(
                     break
                 }
                 when (key) {
-                    "SH" -> {
+                    "SH" -> if (readsHeader) {
                         val bytes = ByteArray(payload.toInt())
                         reader.seek(payloadStart)
                         reader.readFully(bytes)
@@ -143,8 +145,11 @@ internal class MusepackFile private constructor(
                     }
                     "AP" -> {
                         if (payload > Int.MAX_VALUE / 2) throw CorruptStreamException("a Musepack audio packet states $payload bytes", reader.absoluteOffset(position))
-                        offsets += payloadStart
-                        sizes += payload.toInt()
+                        val coded = header!!.frames * FRAME_LENGTH
+                        val left = coded - packets.totalFrames
+                        packets.add(payloadStart, payload.toInt(), minOf(left, header.blockFrames.toLong() * FRAME_LENGTH))
+                        // Nothing after the last frame that the header promises can be decoded.
+                        if (packets.totalFrames >= coded) break
                     }
                 }
                 position = payloadStart + payload
@@ -153,13 +158,10 @@ internal class MusepackFile private constructor(
             // hold every frame the header promises; the packet decoder says so if not.
             val stream = header ?: throw CorruptStreamException("a Musepack stream has no stream header", at)
 
-            val blockSamples = stream.blockFrames.toLong() * FRAME_LENGTH
-            val coded = stream.frames * FRAME_LENGTH
-            val count = offsets.size
-            val starts = LongArray(count + 1) { minOf(it * blockSamples, coded) }
-            val index = PacketIndex(offsets.toLongArray(), sizes.toIntArray(), starts)
+            val count = packets.count
+            val index = packets.toIndex()
             val play = if (options.tolerant) minOf(stream.play, (index.totalFrames - stream.skip).coerceAtLeast(0)) else stream.play
-            val audioBytes = if (count == 0) 0L else offsets[count - 1] + sizes[count - 1] - offsets[0]
+            val audioBytes = if (count == 0) 0L else packets.endOffset - packets.firstOffset
             val info = AudioInfo(
                 container = AudioContainer.MUSEPACK,
                 codec = AudioCodec.MUSEPACK,
@@ -168,7 +170,7 @@ internal class MusepackFile private constructor(
                 bitDepth = null,
                 bitrate = if (play > 0) (audioBytes.toDouble() * 8 * stream.rate / play).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt() else null,
                 isVariableBitrate = true,
-                dataOffset = reader.absoluteOffset(if (count > 0) offsets[0] else position),
+                dataOffset = reader.absoluteOffset(if (count > 0) packets.firstOffset else position),
                 dataSize = audioBytes,
             )
             return MusepackFile(info, index, stream, play)
