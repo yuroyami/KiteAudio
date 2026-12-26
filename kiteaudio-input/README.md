@@ -37,7 +37,7 @@ add it yourself.
 
 There is no Compose dependency, UI, permission request, audio session setup, resampler or
 encoder. Pair it with [`kiteaudio-output`](../kiteaudio-output/README.md) to play sound, and with
-the Opus packet encoder of [`kiteaudio-codec`](../README.md#the-codec) to compress the frames.
+the Opus packet encoder of [`kiteaudio-codec`](../kiteaudio-codec/README.md) to compress the frames.
 
 ## Install
 
@@ -62,6 +62,8 @@ With the Kotlin Toolchain, add it to `module.yaml`:
 dependencies:
   - io.github.yuroyami:kiteaudio-input:0.5.0
 ```
+
+A project needs Kotlin 2.5.0 or newer with Gradle, or the Kotlin Toolchain 0.15.0 or newer.
 
 ## A quick tour
 

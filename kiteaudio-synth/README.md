@@ -71,6 +71,8 @@ dependencies:
   - io.github.yuroyami:kiteaudio-synth:0.5.0
 ```
 
+A project needs Kotlin 2.5.0 or newer with Gradle, or the Kotlin Toolchain 0.15.0 or newer.
+
 The coordinates are `io.github.yuroyami:kiteaudio-synth:0.5.0`. The version is `publishing.version` in
 `library.module-template.yaml`.
 

@@ -34,7 +34,7 @@ mono or stereo `FloatArray` samples; the native backends clamp them and convert 
 There is no Compose dependency, UI, audio decoder, synthesizer or input stream. Pair it
 with [`kiteaudio-synth`](../kiteaudio-synth/README.md) to generate sound,
 [`kiteaudio-input`](../kiteaudio-input/README.md) to record from a microphone,
-[`kiteaudio-midi`](../kiteaudio-midi/README.md) to read MIDI messages, and [`kiteaudio-codec`](../README.md#the-codec)
+[`kiteaudio-midi`](../kiteaudio-midi/README.md) to read MIDI messages, and [`kiteaudio-codec`](../kiteaudio-codec/README.md)
 to decode audio files.
 
 > [!NOTE]
@@ -61,6 +61,8 @@ block. With the Kotlin Toolchain, add it to `module.yaml`:
 dependencies:
   - io.github.yuroyami:kiteaudio-output:0.5.0
 ```
+
+A project needs Kotlin 2.5.0 or newer with Gradle, or the Kotlin Toolchain 0.15.0 or newer.
 
 ## A quick tour
 

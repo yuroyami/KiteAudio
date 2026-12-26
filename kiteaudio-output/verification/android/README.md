@@ -10,7 +10,7 @@ The app logs every event with the logcat tag `KiteAudioCheck`. At the end it wri
 
 ### The platform counter
 
-The public API gives no access to the `AudioTrack` of an output. The app reads the track through two private fields of kiteaudio-output 0.3.0, `AndroidAudioOutput.track` and `PlatformPcmTrack.track`. Then it calls `AudioTrack.getUnderrunCount()` itself. If a later version renames these fields, the summary shows `platformCounter=unreadable`, and the check uses the events alone.
+The public API gives no access to the `AudioTrack` of an output. The app reads the track through two private fields of kiteaudio-output, `AndroidAudioOutput.track` and `PlatformPcmTrack.track`. Then it calls `AudioTrack.getUnderrunCount()` itself. If a later version renames these fields, the summary shows `platformCounter=unreadable`, and the check uses the events alone.
 
 The output counts from the first block of each stream. A dropout before that block is in the platform counter, but not in `total`. So the check does not ask for `total` to equal the counter. It asks for the difference to stay the same at every `DeviceUnderrun` and at the end. The summary reports this difference as `platformOffset`. When `platformOffset` is 0, the last `total` equals the platform counter.
 

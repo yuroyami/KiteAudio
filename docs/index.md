@@ -4,6 +4,13 @@ Audio containers, codecs and tags written in Kotlin for Kotlin Multiplatform. Au
 22 containers to Float32 PCM, writes FLAC, WavPack, WAV, AIFF, AU, Apple Lossless, Ogg Vorbis,
 Ogg Opus and MP3, and edits tags without touching the audio. The same code runs on every target.
 
+AudioKodec is the codec of [KiteAudio](https://github.com/yuroyami/KiteAudio) and comes in the
+artifact `kiteaudio-codec`. KiteAudio also has modules for
+[sound output](https://github.com/yuroyami/KiteAudio/blob/main/kiteaudio-output/README.md),
+[microphone input](https://github.com/yuroyami/KiteAudio/blob/main/kiteaudio-input/README.md),
+[MIDI](https://github.com/yuroyami/KiteAudio/blob/main/kiteaudio-midi/README.md) and
+[SoundFont synthesis](https://github.com/yuroyami/KiteAudio/blob/main/kiteaudio-synth/README.md).
+
 ## Install
 
 0.5.0 is on Maven Central. Add the artifacts you need:

@@ -1,6 +1,6 @@
 # Files and kotlinx-io
 
-The core module never touches the filesystem, which lets it build for every Kotlin target.
+`kiteaudio-codec` never touches the filesystem, so it can build for targets without one.
 `kiteaudio-codec-io` adds the bridge to kotlinx-io, with browser and Node variants for JavaScript.
 
 ```kotlin

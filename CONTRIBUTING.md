@@ -29,7 +29,7 @@ C.
 4. Tag round-trips where the format carries tags, with the audio payload
    proved byte-identical across a tag write.
 5. An entry in [docs/support.md](docs/support.md) and [docs/formats.md](docs/formats.md),
-   and a README update if the README's claims change.
+   and an update of [the codec README](kiteaudio-codec/README.md) if its claims change.
 6. A page in `docs/` for anything a caller would have to guess at.
 7. `./kotlin do updateAbi` and `./kotlin do updateKlibAbi` run, and the result committed.
    The klib dump needs a macOS build of every platform first (`./kotlin build`).

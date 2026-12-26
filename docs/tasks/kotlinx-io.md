@@ -3,7 +3,7 @@
 **Depends on** `io.github.yuroyami:kiteaudio-codec:0.5.0` and
 `io.github.yuroyami:kiteaudio-codec-io:0.5.0`. See [Install](../index.md#install).
 
-The core library reads from and writes to its own small interfaces, `AudioSource` and
+`kiteaudio-codec` reads from and writes to its own small interfaces, `AudioSource` and
 `AudioSink`, and never touches the file system. `kiteaudio-codec-io` connects them to
 kotlinx-io: open a `Path` as a source, or write a file through a sink.
 
