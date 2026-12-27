@@ -5,100 +5,132 @@
   </picture>
 </p>
 
-Audio libraries written in Kotlin for Kotlin Multiplatform. KiteAudio decodes and encodes
-audio files, reads and writes MIDI, renders SoundFont instruments to PCM, plays PCM on an
-output device and records PCM from a microphone. Each library is a separate artifact, so a project
-adds only the parts it needs.
+<p align="center">
+  A set of audio libraries for Kotlin Multiplatform.<br>
+  They decode and encode audio files, play MIDI notes, and use the microphone and the speaker from <code>commonMain</code>.
+</p>
 
-<sub>AI tools wrote much of the code, tests and documentation in this project, under the
-direction and review of its author.</sub>
+<p align="center">
+  <sub>AI tools wrote much of the code, tests and documentation in this project, under the
+  direction and review of its author.</sub>
+</p>
 
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+<p align="center">
+  <a href="https://central.sonatype.com/artifact/io.github.yuroyami/kiteaudio-codec"><img src="https://img.shields.io/maven-central/v/io.github.yuroyami/kiteaudio-codec?label=Maven%20Central" alt="Maven Central"></a>
+  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.5.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
+</p>
 
-## Pick a module
+<p align="center">
+  <b><a href="docs/index.md">Codec guides</a></b> ·
+  <a href="docs/modules.md">All modules</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-| You want to | Use |
-|---|---|
-| Decode or encode an audio file, or edit its tags | [`kiteaudio-codec`](kiteaudio-codec/README.md) |
-| Play samples on a speaker | [`kiteaudio-output`](kiteaudio-output/README.md) |
-| Record from a microphone | [`kiteaudio-input`](kiteaudio-input/README.md) |
-| Read, write or connect MIDI | [`kiteaudio-midi`](kiteaudio-midi/README.md) |
-| Turn MIDI notes into sound with a SoundFont | [`kiteaudio-synth`](kiteaudio-synth/README.md) |
+## Pick what you need
 
-Each link opens the README of that module, with examples and limits.
+Each part is an artifact of its own, so your app gets only the parts that you add.
+
+| | Add | To |
+| --- | --- | --- |
+| **Codecs** | [`kiteaudio-codec`](kiteaudio-codec/README.md) | Decode and encode audio files, and edit their tags |
+| **MIDI and synth** | [`kiteaudio-midi`](kiteaudio-midi/README.md) | Read and write MIDI files |
+| | [`kiteaudio-synth`](kiteaudio-synth/README.md) | Turn notes into sound with a SoundFont |
+| **Input and output** | [`kiteaudio-output`](kiteaudio-output/README.md) | Play samples on the speaker |
+| | [`kiteaudio-input`](kiteaudio-input/README.md) | Record from the microphone |
+
+A SoundFont is a file with recorded instruments. Four smaller artifacts, for files on disk and MIDI devices among others,
+are in [All modules](docs/modules.md).
 
 ## Install
 
-0.5.0 is on Maven Central. Every artifact has the group `io.github.yuroyami` and the same version.
-For example, for the codec with Gradle:
-
 ```kotlin
-dependencies {
+commonMain.dependencies {
     implementation("io.github.yuroyami:kiteaudio-codec:0.5.0")
 }
 ```
 
-With the Kotlin Toolchain, in `module.yaml`:
+The other artifacts have the same group and version. You need Kotlin 2.5.0 or newer, and Java 21 or newer on the JVM.
 
-```yaml
-dependencies:
-  - io.github.yuroyami:kiteaudio-codec:0.5.0
-```
-
-The JVM artifacts need Java 21 or newer.
-Your project needs Kotlin 2.5.0 or newer with Gradle, or the Kotlin Toolchain 0.15.0 or newer. The
-JS, Wasm and native code comes as a Kotlin Archive (KAR), which older versions cannot read.
-
-## Example
-
-Decode an audio file to samples, in common code:
+## Convert an audio file
 
 ```kotlin
-val audio = AudioKodec.decode(bytes)
-println("${audio.format.sampleRate} Hz, ${audio.format.channels} channels")
-println("${audio.durationSeconds} seconds")
+val audio = AudioKodec.decode(mp3Bytes)
+val flac = AudioKodec.encode(audio.samples, audio.format, EncodeTarget.flac())
 ```
 
-`audio.samples` is interleaved Float32. [Play decoded audio](docs/tasks/play-audio.md) sends the
-samples to a speaker with `kiteaudio-output`.
+`decode` finds the format by itself. It reads MP3, AAC, FLAC, Opus, Vorbis, WAV and many more, and `audio.samples` holds
+the sound as floats. `encode` writes nine formats, MP3 and Opus among them. [Formats](docs/formats.md) has the full list.
 
-## All artifacts
+## Read a MIDI file
 
-| Artifact | What it does | Targets |
-|---|---|---|
-| `kiteaudio-core` | The audio format types that the codec, output and input modules share: `AudioFormat`, `ChannelLayout`, `AudioChannel` and `PcmSource`. Depends on kotlin-stdlib only. | 21: JVM, Android, JS, wasmJs, wasmWasi, Apple, Linux, Windows, Android Native |
-| [`kiteaudio-codec`](kiteaudio-codec/README.md) | Audio containers, codecs and tags: decodes 22 containers, encodes nine formats and edits tags. Depends on kotlin-stdlib and `kiteaudio-core` only. | The same 21 |
-| [`kiteaudio-codec-io`](kiteaudio-codec/README.md#files-on-disk) | The kotlinx-io bridge of the codec: reads a `Path` or `RawSource` and writes to a `Sink` or a `Path`. | The same 21 |
-| [`kiteaudio-midi`](kiteaudio-midi/README.md) | Standard MIDI Files, typed MIDI messages, a tempo map and note pairing. Depends on kotlin-stdlib only. | The same 21 |
-| [`kiteaudio-midi-devices`](kiteaudio-midi/README.md) | MIDI ports through MidiManager on Android, CoreMIDI on Apple and `javax.sound.midi` on the JVM. | JVM, Android, iOS, macOS |
-| [`kiteaudio-midi-coremidi`](kiteaudio-midi/README.md) | CoreMIDI ports for a macOS desktop JVM, through the foreign function API. Needs JDK 22 or later at runtime. | JVM |
-| [`kiteaudio-synth`](kiteaudio-synth/README.md) | SoundFont reading and writing, and a sample-based synthesizer that renders Float32 PCM. Depends on kotlin-stdlib only. | The same 21 |
-| [`kiteaudio-output`](kiteaudio-output/README.md) | Callback-based mono and stereo audio output through Java Sound, AudioTrack, AudioQueue and Web Audio. | JVM, Android, iOS, macOS, JS, Wasm |
-| [`kiteaudio-input`](kiteaudio-input/README.md) | Experimental microphone capture: mono Float32 PCM at 48 kHz through Java Sound, AudioRecord and AVAudioEngine. | JVM, Android, iOS (iosArm64, iosSimulatorArm64) |
+```kotlin
+val song = KiteMidi.read(midiBytes).toTimeline()
+for (note in song.notes) {
+    println("Key ${note.key} at ${song.tempoMap.tickToMicros(note.startTick)} microseconds")
+}
+```
 
-## Documentation
+## Play a note
 
-- The [codec guides](docs/index.md) have a page per task and per format, and the full support tables.
-- The README of each module describes the MIDI, synth, output and input modules.
-- The [changelog](CHANGELOG.md) lists what each version changes.
+This uses `kiteaudio-synth` for the sound and `kiteaudio-output` for the speaker.
+
+```kotlin
+val synth = Synth(KiteSynth.readFont(soundFontBytes), sampleRate = 48_000)
+synth.noteOn(channel = 0, key = 60, velocity = 100) // middle C
+
+val output = openAudioOutput(AudioFormat(48_000, 2))
+output.start { buffer, frames ->
+    synth.render(buffer, frames)
+    frames
+}
+```
+
+The output calls your code each time it needs more sound. Call `output.close()` when you are done. The library has no
+instruments inside, so you bring the SoundFont file.
+
+## Platforms
+
+| | Android | iOS | macOS | JVM | Browser | Linux and Windows, native |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Codecs | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| MIDI files and synth | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Output | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| Input | ✓ | ✓ | | ✓ | | |
+
+A JVM app on macOS, Linux or Windows can use all of them. [All modules](docs/modules.md) has the exact targets.
+
+## Guides
+
+| I want to | Read |
+| --- | --- |
+| Decode a file, or stream a long one | [Decoding](docs/decoding.md) |
+| Write FLAC, MP3, Opus and others | [Encoding](docs/encoding.md) |
+| Read and edit tags and cover art | [Tags](docs/tags.md) |
+| Play a decoded file | [Play decoded audio](docs/tasks/play-audio.md) |
+| Record to a file | [Record from the microphone](docs/tasks/record-audio.md) |
+| Connect a MIDI keyboard | [MIDI README](kiteaudio-midi/README.md) |
+| Use a SoundFont | [Synth README](kiteaudio-synth/README.md) |
+
+## Good to know
+
+- KiteAudio is not at 1.0 yet, so the API can still change.
+- Microphone input is experimental. It has not run on a real Android or iOS device yet.
+- Your app asks for the microphone permission, and it sets up the audio session on iOS.
+- Output plays one or two channels.
+
+For a complete media player, use [KitePlayer](https://github.com/yuroyami/KitePlayer).
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers the build, the tests and the reference tools that
-check each codec. Report a security problem as [SECURITY.md](SECURITY.md) describes. Open work
-is in [GitHub Issues](https://github.com/yuroyami/KiteAudio/issues).
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the build and the tests. Bugs and missing features are in the
+[issues](https://github.com/yuroyami/KiteAudio/issues). For a security problem, read [SECURITY.md](SECURITY.md).
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+KiteAudio is Apache-2.0. Some parts are translations of code with other permissive licenses. [NOTICE](NOTICE) lists
+every part.
 
-Parts of the code are translations of permissively licensed reference code. [NOTICE](NOTICE) gives
-the attribution and license terms for each, and
-[reference/REFERENCES.md](reference/REFERENCES.md) records the sources.
-
-Part of the Kite family: [KiteCore](https://github.com/yuroyami/KiteCore),
-[ImageKodec](https://github.com/yuroyami/ImageKodec),
-[KitePDF](https://github.com/yuroyami/KitePDF),
-[ArchiveKodec](https://github.com/yuroyami/ArchiveKodec),
-[KiteQR](https://github.com/yuroyami/KiteQR).
+Part of the Kite family: [KitePlayer](https://github.com/yuroyami/KitePlayer),
+[ImageKodec](https://github.com/yuroyami/ImageKodec) and
+[ArchiveKodec](https://github.com/yuroyami/ArchiveKodec).

@@ -78,6 +78,7 @@ plugins:
 
 nav:
   - Home: index.md
+  - All modules: modules.md
   - Tasks:
       - tasks/index.md
       - Decode a file to PCM: tasks/decode.md
