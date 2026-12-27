@@ -1,4 +1,9 @@
-# KiteAudio
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="art/readme/hero-dark.svg">
+    <img src="art/readme/hero-light.svg" width="100%" alt="KiteAudio, audio in pure Kotlin for Kotlin Multiplatform. Three areas: codecs (MP3, FLAC, Opus, WAV and more), MIDI and synth (MIDI files and SoundFonts), input and output (microphone and speaker). The artifacts are io.github.yuroyami:kiteaudio-codec, kiteaudio-midi, kiteaudio-synth, kiteaudio-input and kiteaudio-output, version 0.5.0.">
+  </picture>
+</p>
 
 Audio libraries written in Kotlin for Kotlin Multiplatform. KiteAudio decodes and encodes
 audio files, reads and writes MIDI, renders SoundFont instruments to PCM, plays PCM on an
